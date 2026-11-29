@@ -145,11 +145,9 @@ export function OneRMReportCard({
       {/* 현재 1RM 대형 표시 */}
       <div className="flex flex-col gap-2">
         <p
-          className="font-display tabular-nums leading-none"
+          className="font-display tabular-nums leading-none text-white"
           style={{
             fontSize: 54,
-            color: VOLT,
-            textShadow: `0 0 20px ${VOLT_GLOW}`,
             letterSpacing: "-0.025em",
           }}
         >
@@ -167,7 +165,7 @@ export function OneRMReportCard({
           <div className="rounded-2xl p-3.5" style={{ background: "rgba(0,0,0,0.3)", border: "1px solid var(--pt-5)" }}>
             <p className="text-[10px] font-cond text-ink-3 leading-none mb-1.5">누적 증량</p>
             <div className="flex items-baseline gap-1">
-              <span className="font-mono-num font-extrabold tabular-nums" style={{ fontSize: 20, color: VOLT }}>
+              <span className="font-mono-num font-extrabold tabular-nums text-white" style={{ fontSize: 20 }}>
                 +{totalGrowthKg}
               </span>
               <span className="text-[11px] font-cond font-bold text-ink-3">kg</span>

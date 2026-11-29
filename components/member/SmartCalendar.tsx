@@ -151,7 +151,7 @@ export function SmartCalendar({ sessions, recordsBySession, personalLogs, onRequ
                 key={iso}
                 onClick={() => setSelectedDate(iso)}
                 className={cn(
-                  "tap-haptic h-11 rounded-xl font-mono-num font-bold text-sm transition-all relative leading-none flex items-center justify-center tabular-nums",
+                  "tap-haptic h-11 rounded-xl transition-all flex flex-col items-center justify-center gap-1",
                   isToday ? "text-volt" : "text-ink-1"
                 )}
                 style={{
@@ -161,8 +161,8 @@ export function SmartCalendar({ sessions, recordsBySession, personalLogs, onRequ
                     : "1px solid transparent",
                 }}
               >
-                {day}
-                <div className="absolute bottom-1.5 left-1/2 -translate-x-1/2 flex items-center gap-0.5">
+                <span className="font-mono-num font-bold text-sm leading-none tabular-nums">{day}</span>
+                <div className="flex items-center justify-center gap-0.5" style={{ height: 6 }}>
                   {record?.type === "pt" && <Dot color="var(--volt)" />}
                   {record?.type === "personal" && <Dot color="#5BA8FF" />}
                   {record?.type === "both" && (

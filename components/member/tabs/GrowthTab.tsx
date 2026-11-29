@@ -196,7 +196,6 @@ export function GrowthTab({
               {sbdConfig.map((name) => {
                 const active = selectedEx === name;
                 const p = liftProgress.get(name);
-                const change = p?.latest && p?.previous ? p.latest.orm - p.previous.orm : null;
                 return (
                   <button
                     key={name}
@@ -208,20 +207,7 @@ export function GrowthTab({
                         : { background: "var(--pt-1)", border: "1px solid var(--pt-5)" }
                     }
                   >
-                    <div className="flex items-center justify-between gap-1 mb-1">
-                      <span className="text-[10px] font-cond font-semibold text-ink-3 truncate">{name}</span>
-                      {change !== null && change !== 0 && (
-                        <span
-                          className="font-mono-num font-bold text-[9px] px-1 rounded shrink-0 tabular-nums"
-                          style={{
-                            color: change > 0 ? "var(--volt)" : "var(--ink-3)",
-                            background: change > 0 ? "rgba(211,255,82,0.1)" : "rgba(255,255,255,0.05)",
-                          }}
-                        >
-                          {change > 0 ? "+" : ""}{change}kg
-                        </span>
-                      )}
-                    </div>
+                    <span className="block text-[10px] font-cond font-semibold text-ink-3 truncate mb-1">{name}</span>
                     <div className="flex items-baseline gap-0.5">
                       <span
                         className="font-mono-num font-extrabold tabular-nums"
@@ -330,17 +316,9 @@ function StrengthSummary({
         borderColor: "var(--volt-glow-2)",
       }}
     >
-      <div className="flex items-baseline justify-between gap-3">
-        <span className="font-cond font-bold text-ink-0" style={{ fontSize: 14 }}>
-          근력 수준
-        </span>
-        <span
-          className="font-display tabular-nums leading-none"
-          style={{ fontSize: 32, color: "var(--volt)", textShadow: "0 0 14px var(--volt-glow-2)" }}
-        >
-          TOP {topPct}%
-        </span>
-      </div>
+      <span className="font-cond font-bold text-ink-0" style={{ fontSize: 14 }}>
+        근력 수준
+      </span>
       <p className="text-xs text-ink-1 leading-relaxed">
         3대 운동 기준 상위{" "}
         <span className="font-bold" style={{ color: "var(--volt)" }}>
