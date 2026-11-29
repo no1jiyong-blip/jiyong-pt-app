@@ -169,6 +169,7 @@ export default function MemberDashboard() {
               sessions={sessions}
               recordsBySession={recordsBySession}
               personalLogs={personalLogs}
+              homework={homework}
               onUpdate={refresh}
             />
           )}
