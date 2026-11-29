@@ -10,7 +10,7 @@ import {
   ALL_EXERCISES, type PersonalLog, type Session,
   type ExerciseRecord, type Member, calcOneRM,
 } from "@/lib/types";
-import { getTodayISO, hapticTick } from "@/lib/utils";
+import { getTodayISO } from "@/lib/utils";
 import { Confetti } from "@/components/shared/Confetti";
 import { TabHeader } from "@/components/member/TabHeader";
 
@@ -315,11 +315,96 @@ function buildQuickSummary(categories: QuickCategoryKey[], lowerParts: string[],
     .join(" + ");
 }
 
-/* 토스식 쫀득한 스프링 터치 — 버튼 크기/폭에 따라 눌림 강도를 다르게 준다.
-   전체 폭 CTA는 pressScale 0.975(좌우 출렁임 없이 단단하게), 작은 선택 칩은
-   pressScale 0.955(작은 면적에서도 손맛이 느껴지게)를 호출부에서 지정한다. */
-function useTactileSpring(options?: { pressScale?: number; onPress?: () => void; disabled?: boolean }) {
-  const { pressScale = 0.975, onPress, disabled = false } = options ?? {};
+/* 3단계 피드백 차등 정책
+   - chip:     선택 칩(대분류·세부 부위) — 스프링 모션만, 소리·진동 없음
+   - cta:      단계 이동(출석·다음·이전) — 스프링 + 가벼운 10ms 진동, 소리 없음
+   - complete: 최종 저장/완료(시간 확정·나중에 입력 확정) — 스프링 + 완료 차임 1회 + 마무리 진동 */
+type FeedbackTier = "chip" | "cta" | "complete";
+
+let sharedAudioCtx: AudioContext | null = null;
+
+function canVibrate(): boolean {
+  return typeof navigator !== "undefined" && typeof navigator.vibrate === "function";
+}
+
+function playCompletionChime() {
+  if (typeof window === "undefined") return;
+
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AudioCtx) return;
+
+  if (!sharedAudioCtx) {
+    sharedAudioCtx = new AudioCtx();
+  }
+  if (sharedAudioCtx.state === "suspended") {
+    sharedAudioCtx.resume().catch(() => {});
+  }
+
+  const now = sharedAudioCtx.currentTime;
+
+  const playTone = (freq: number, startOffset: number, duration: number, peakGain: number) => {
+    if (!sharedAudioCtx) return;
+    const osc = sharedAudioCtx.createOscillator();
+    const gain = sharedAudioCtx.createGain();
+
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(freq, now + startOffset);
+
+    gain.gain.setValueAtTime(0.0001, now + startOffset);
+    gain.gain.linearRampToValueAtTime(peakGain, now + startOffset + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + startOffset + duration);
+
+    osc.connect(gain);
+    gain.connect(sharedAudioCtx.destination);
+
+    osc.start(now + startOffset);
+    osc.stop(now + startOffset + duration + 0.02);
+  };
+
+  // 최종 완료 시에만 울리는 맑은 2음 차임
+  playTone(783.99, 0, 0.14, 0.09); // G5
+  playTone(1046.5, 0.075, 0.22, 0.11); // C6
+}
+
+function triggerTierFeedback(tier: FeedbackTier) {
+  if (tier === "chip") {
+    // 칩 선택 시에는 소리·진동 없이 스프링 모션만
+    return;
+  }
+
+  if (tier === "cta") {
+    // 단계 이동 CTA는 가벼운 촉각만 (효과음 없음)
+    if (canVibrate()) {
+      navigator.vibrate?.(10);
+    }
+    return;
+  }
+
+  // 최종 완료/저장 시에만 차임 사운드 + 마무리 진동 리듬
+  playCompletionChime();
+  if (canVibrate()) {
+    navigator.vibrate?.([12, 40, 18]);
+  }
+}
+
+/* 토스식 쫀득한 스프링 터치 — tier에 따라 눌림 강도와 피드백을 다르게 준다.
+   전체 폭 CTA/완료 버튼은 pressScale 0.975(좌우 출렁임 없이 단단하게), 작은 선택
+   칩은 0.955(작은 면적에서도 손맛이 느껴지게)가 기본값이며 호출부에서 덮어쓸 수 있다. */
+function useTactilePress(options?: {
+  tier?: FeedbackTier;
+  pressScale?: number;
+  onPress?: () => void;
+  disabled?: boolean;
+}) {
+  const {
+    tier = "chip",
+    pressScale = tier === "chip" ? 0.955 : 0.975,
+    onPress,
+    disabled = false,
+  } = options ?? {};
+
   const [pressed, setPressed] = useState(false);
 
   const handlers = {
@@ -327,13 +412,14 @@ function useTactileSpring(options?: { pressScale?: number; onPress?: () => void;
       if (disabled) return;
       if (e.pointerType === "mouse" && e.button !== 0) return;
       setPressed(true);
-      hapticTick(10);
     },
     onPointerUp: () => setPressed(false),
     onPointerCancel: () => setPressed(false),
     onPointerLeave: () => setPressed(false),
     onClick: () => {
-      if (!disabled) onPress?.();
+      if (disabled) return;
+      triggerTierFeedback(tier);
+      onPress?.();
     },
   };
 
@@ -342,6 +428,7 @@ function useTactileSpring(options?: { pressScale?: number; onPress?: () => void;
     transition: pressed
       ? "transform 75ms cubic-bezier(0.2, 0, 0, 1)"
       : "transform 340ms cubic-bezier(0.34, 1.48, 0.64, 1)",
+    touchAction: "manipulation",
     WebkitTapHighlightColor: "transparent",
     userSelect: "none",
     willChange: "transform",
@@ -390,19 +477,20 @@ function StepMotionContainer({
   );
 }
 
-/* 전체 폭 CTA 버튼 전용 래퍼 — pressScale 0.975 + 눌림 시 인셋 그림자·명도 하강으로
-   단단한 입체감을 준다. useTactileSpring을 내부에서 사용 */
+/* 전체 폭 CTA/완료 버튼 전용 래퍼 — tier(기본 "cta")에 따라 피드백이 갈리며, 눌림 시
+   인셋 그림자·명도 하강으로 단단한 입체감을 준다. useTactilePress를 내부에서 사용 */
 function PressableButton({
-  onClick, disabled, className = "", style, children, pressScale = 0.975,
+  onClick, disabled, className = "", style, children, tier = "cta", pressScale,
 }: {
   onClick?: () => void;
   disabled?: boolean;
   className?: string;
   style?: React.CSSProperties;
   children: React.ReactNode | ((pressed: boolean) => React.ReactNode);
+  tier?: FeedbackTier;
   pressScale?: number;
 }) {
-  const { pressed, handlers, tactileStyle } = useTactileSpring({ pressScale, onPress: onClick, disabled });
+  const { pressed, handlers, tactileStyle } = useTactilePress({ tier, pressScale, onPress: onClick, disabled });
 
   return (
     <button
@@ -422,14 +510,15 @@ function PressableButton({
   );
 }
 
-/* 토글 선택 칩(대분류·세부 부위·시간 등) 전용 — pressScale 0.955로 작은 면적에서도
-   손맛이 느껴지게 하되, CTA보다 가벼운 위계를 유지하기 위해 인셋 그림자·명도 하강은 주지 않음 */
+/* 토글 선택 칩(대분류·세부 부위·시간 등) 전용 — 기본 tier "chip"(스프링 모션만, 소리·진동
+   없음)이며, 시간 확정처럼 선택 즉시 저장을 끝내는 칩은 tier="complete"로 덮어써 완료
+   차임·진동을 받도록 한다. CTA보다 가벼운 위계를 위해 인셋 그림자·명도 하강은 주지 않음 */
 function QuickChip({
-  label, active, onClick, mono = false, size = "md",
+  label, active, onClick, mono = false, size = "md", tier = "chip",
 }: {
-  label: string; active: boolean; onClick: () => void; mono?: boolean; size?: "md" | "sm";
+  label: string; active: boolean; onClick: () => void; mono?: boolean; size?: "md" | "sm"; tier?: FeedbackTier;
 }) {
-  const { handlers, tactileStyle } = useTactileSpring({ pressScale: 0.955, onPress: onClick });
+  const { handlers, tactileStyle } = useTactilePress({ tier, onPress: onClick });
 
   return (
     <button
@@ -654,14 +743,14 @@ function QuickLogCard({
 
       {/* 이전 단계로 — Step1에서는 더 돌아갈 곳이 없으므로 미표시 */}
       {step !== "attend" && (
-        <button
-          type="button"
+        <PressableButton
           onClick={handleBack}
-          className="tap-haptic flex items-center gap-0.5 text-[11px] font-cond font-bold text-ink-4 relative w-fit -ml-1"
+          tier="cta"
+          className="flex items-center gap-0.5 text-[11px] font-cond font-bold text-ink-4 relative w-fit -ml-1"
         >
           <ChevronLeft size={14} />
           이전
-        </button>
+        </PressableButton>
       )}
 
       <StepMotionContainer stepKey={step} direction={direction}>
@@ -792,7 +881,7 @@ function QuickLogCard({
             </p>
             <div className="grid grid-cols-3 gap-2 relative">
               {QUICK_DURATIONS.map((d) => (
-                <QuickChip key={d} label={d} active={false} mono onClick={() => handleDuration(d)} />
+                <QuickChip key={d} label={d} active={false} mono tier="complete" onClick={() => handleDuration(d)} />
               ))}
             </div>
 
@@ -814,6 +903,7 @@ function QuickLogCard({
             <PressableButton
               onClick={handleSkipDuration}
               disabled={saving}
+              tier="complete"
               className="w-full rounded-xl flex items-center justify-center font-cond font-semibold text-xs text-ink-3 relative"
               style={{ height: 40, background: "var(--pt-3)", border: "1px solid var(--pt-5)" }}
             >
