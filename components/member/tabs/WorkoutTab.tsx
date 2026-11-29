@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import {
   Plus, X, Copy, Trophy, Loader2, Dumbbell, Minus,
   ChevronDown, ChevronRight, ChevronLeft, Check,
@@ -285,43 +285,108 @@ function buildQuickSummary(categories: QuickCategoryKey[], lowerParts: string[],
     .join(" + ");
 }
 
-/* 토스 특유의 쫀득한 눌림(Tactile Press) — pointer 이벤트로 즉각 반응하는 눌림 상태를 직접 제어.
-   CSS :active만으로는 모바일/웹에서 체감이 약하게 묻혀서, 누르는 순간 scale(0.96)+인셋 그림자+
-   명도 하강을 state로 강제 적용하고, 손을 떼면 스프링 트랜지션으로 복원한다. */
+/* 토스식 쫀득한 스프링 터치 — 누를 때(75ms)는 즉각 scale(0.955)로 진입하고,
+   뗄 때(340ms)는 탄성 커브로 복원한다. CSS :active만으로는 체감이 약해서
+   pointer 이벤트로 눌림 상태를 state로 직접 제어한다. */
+function useTactilePress(onPress?: () => void) {
+  const [pressed, setPressed] = useState(false);
+
+  const handlers = {
+    onPointerDown: (e: React.PointerEvent) => {
+      if (e.button !== 0 && e.pointerType === "mouse") return;
+      setPressed(true);
+      hapticTick(10);
+    },
+    onPointerUp: () => {
+      setPressed(false);
+    },
+    onPointerCancel: () => {
+      setPressed(false);
+    },
+    onPointerLeave: () => {
+      setPressed(false);
+    },
+    onClick: () => {
+      onPress?.();
+    },
+  };
+
+  const tactileStyle: React.CSSProperties = {
+    transform: pressed ? "scale(0.955)" : "scale(1)",
+    filter: pressed ? "brightness(0.9)" : "brightness(1)",
+    transition: pressed
+      ? "transform 75ms cubic-bezier(0.2, 0, 0, 1), filter 75ms ease-out"
+      : "transform 340ms cubic-bezier(0.34, 1.48, 0.64, 1), filter 220ms ease-out",
+    WebkitTapHighlightColor: "transparent",
+    userSelect: "none",
+    willChange: "transform",
+  };
+
+  return { pressed, handlers, tactileStyle };
+}
+
+/* 단계 전환(Step 이동 / ← 이전) 시 가로 슬라이드 + 탄성 안착.
+   direction=1(다음)은 오른쪽→왼쪽, direction=-1(이전)은 왼쪽→오른쪽에서 미끄러져 들어온다. */
+function StepMotionContainer({
+  stepKey, direction = 1, children,
+}: {
+  stepKey: string | number;
+  direction?: 1 | -1;
+  children: React.ReactNode;
+}) {
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(false);
+    const raf = requestAnimationFrame(() => {
+      requestAnimationFrame(() => setMounted(true));
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [stepKey]);
+
+  const initialX = direction === 1 ? 18 : -18;
+
+  return (
+    <div
+      key={stepKey}
+      style={{
+        opacity: mounted ? 1 : 0,
+        transform: mounted
+          ? "translate3d(0, 0, 0) scale(1)"
+          : `translate3d(${initialX}px, 0, 0) scale(0.985)`,
+        transition: mounted
+          ? "transform 280ms cubic-bezier(0.22, 1.2, 0.36, 1), opacity 180ms ease-out"
+          : "none",
+        willChange: "transform, opacity",
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
+/* 토스 특유의 쫀득한 눌림(Tactile Press) 공용 버튼 래퍼 — useTactilePress를 내부에서 사용 */
 function PressableButton({
-  onClick, disabled, className = "", style, children, hapticMs = 10,
+  onClick, disabled, className = "", style, children,
 }: {
   onClick?: () => void;
   disabled?: boolean;
   className?: string;
   style?: React.CSSProperties;
   children: React.ReactNode | ((pressed: boolean) => React.ReactNode);
-  hapticMs?: number;
 }) {
-  const [pressed, setPressed] = useState(false);
-
-  const press = () => {
-    if (disabled) return;
-    setPressed(true);
-    hapticTick(hapticMs);
-  };
-  const release = () => setPressed(false);
+  const { pressed, handlers, tactileStyle } = useTactilePress(onClick);
 
   return (
     <button
       type="button"
-      onClick={onClick}
       disabled={disabled}
-      onPointerDown={press}
-      onPointerUp={release}
-      onPointerLeave={release}
-      onPointerCancel={release}
-      className={`select-none [-webkit-tap-highlight-color:transparent] transition-all duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] ${className}`}
+      {...(disabled ? {} : handlers)}
+      className={className}
       style={{
         ...style,
-        transform: pressed ? "scale(0.96)" : "scale(1)",
+        ...tactileStyle,
         boxShadow: pressed ? "inset 0 2px 8px rgba(0,0,0,0.45)" : style?.boxShadow,
-        filter: pressed ? "brightness(0.9)" : undefined,
       }}
     >
       {typeof children === "function" ? children(pressed) : children}
@@ -366,6 +431,7 @@ function QuickLogCard({
   );
 
   const [step, setStep] = useState<QuickStep>(todayLog ? "done" : "attend");
+  const [direction, setDirection] = useState<1 | -1>(1);
   const [logId, setLogId] = useState<string | null>(todayLog?.id ?? null);
   const [categories, setCategories] = useState<QuickCategoryKey[]>([]);
   const [lowerParts, setLowerParts] = useState<string[]>([]);
@@ -387,6 +453,7 @@ function QuickLogCard({
   /* Step 1 — 출석만으로 즉시 저장 (히스토리·출석 캘린더 반영). 이미 출석한 상태(이전 버튼으로
      돌아온 경우)라면 중복 insert 없이 바로 다음 단계로만 이동 */
   const handleAttend = async () => {
+    setDirection(1);
     if (logId) {
       setStep("category");
       return;
@@ -408,6 +475,7 @@ function QuickLogCard({
   /* Step 3 — 운동 시간 선택 즉시 Step1 로그를 종류·부위·시간으로 업데이트 */
   const handleDuration = async (duration: string) => {
     if (!logId) return;
+    setDirection(1);
     setSaving(true);
     const finalSummary = buildQuickSummary(categories, lowerParts, upperParts);
     await supabase
@@ -422,12 +490,14 @@ function QuickLogCard({
 
   /* 바로 직전 단계로 한 단계씩 복귀 (Step3→Step2, Step2→Step1) — 로컬 상태만 변경, 저장된 데이터는 유지 */
   const handleBack = () => {
+    setDirection(-1);
     if (step === "duration") setStep("category");
     else if (step === "category") setStep("attend");
   };
 
   /* 오늘 자 간편 기록/출석을 초기화하고 Step1부터 다시 진행 (완료 화면 전용 — 테스트·재입력용) */
   const handleRestart = async () => {
+    setDirection(-1);
     if (logId) {
       await supabase.from("personal_logs").delete().eq("id", logId);
     }
@@ -442,36 +512,38 @@ function QuickLogCard({
 
   if (step === "done") {
     return (
-      <div className="pt-card flex flex-col gap-3" style={{ padding: 20 }}>
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <span
-              className="w-6 h-6 rounded-full flex items-center justify-center shrink-0"
-              style={{ background: "rgba(211,255,82,0.12)" }}
+      <StepMotionContainer stepKey="done" direction={direction}>
+        <div className="pt-card flex flex-col gap-3" style={{ padding: 20 }}>
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <span
+                className="w-6 h-6 rounded-full flex items-center justify-center shrink-0"
+                style={{ background: "rgba(211,255,82,0.12)" }}
+              >
+                <Check size={14} className="text-volt" strokeWidth={3} />
+              </span>
+              <span className="text-sm font-cond font-bold text-ink-0">오늘 운동 기록 완료</span>
+            </div>
+            <button
+              type="button"
+              onClick={handleRestart}
+              className="tap-haptic text-[11px] font-cond font-bold text-ink-4 shrink-0"
             >
-              <Check size={14} className="text-volt" strokeWidth={3} />
-            </span>
-            <span className="text-sm font-cond font-bold text-ink-0">오늘 운동 기록 완료</span>
+              다시 기록하기
+            </button>
           </div>
+          {summary && (
+            <p className="text-sm font-cond font-semibold text-ink-1 leading-relaxed">{summary}</p>
+          )}
           <button
             type="button"
-            onClick={handleRestart}
-            className="tap-haptic text-[11px] font-cond font-bold text-ink-4 shrink-0"
+            onClick={onOpenDetail}
+            className="tap-haptic text-xs font-cond font-bold text-ink-3 text-left w-fit"
           >
-            다시 기록하기
+            + 종목·무게 상세 기록하기
           </button>
         </div>
-        {summary && (
-          <p className="text-sm font-cond font-semibold text-ink-1 leading-relaxed">{summary}</p>
-        )}
-        <button
-          type="button"
-          onClick={onOpenDetail}
-          className="tap-haptic text-xs font-cond font-bold text-ink-3 text-left w-fit"
-        >
-          + 종목·무게 상세 기록하기
-        </button>
-      </div>
+      </StepMotionContainer>
     );
   }
 
@@ -498,132 +570,137 @@ function QuickLogCard({
         </button>
       )}
 
-      {step === "attend" && (
-        <>
-          <span className="text-[11px] font-cond font-semibold text-ink-3 tabular-nums leading-none relative">
-            {new Date(today).getMonth() + 1}월 {new Date(today).getDate()}일 ({DAYS[new Date(today).getDay()]})
-          </span>
-          <p className="font-bold text-ink-0 leading-snug relative" style={{ fontSize: 17 }}>
-            오늘 운동하러 오셨나요?
-          </p>
-          <PressableButton
-            onClick={handleAttend}
-            disabled={saving}
-            className="w-full rounded-2xl flex items-center justify-between px-5 font-cond font-bold text-sm bg-gradient-to-b from-[#D3FF52]/18 to-[#D3FF52]/06 border border-[#D3FF52]/30 relative"
-            style={{ height: 52, color: "var(--volt)", boxShadow: "inset 0 1px 0 rgba(255,255,255,0.15)" }}
-          >
-            {(pressed) => (
-              <>
-                <span className="flex items-center gap-2.5">
-                  <span
-                    className="w-6 h-6 rounded-full flex items-center justify-center shrink-0 transition-transform duration-150"
-                    style={{ background: "rgba(211,255,82,0.2)", transform: pressed ? "scale(0.95)" : "scale(1)" }}
-                  >
-                    {saving ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} strokeWidth={3} />}
+      <StepMotionContainer stepKey={step} direction={direction}>
+        {step === "attend" && (
+          <div className="flex flex-col gap-4 relative">
+            <span className="text-[11px] font-cond font-semibold text-ink-3 tabular-nums leading-none relative">
+              {new Date(today).getMonth() + 1}월 {new Date(today).getDate()}일 ({DAYS[new Date(today).getDay()]})
+            </span>
+            <p className="font-bold text-ink-0 leading-snug relative" style={{ fontSize: 17 }}>
+              오늘 운동하러 오셨나요?
+            </p>
+            <PressableButton
+              onClick={handleAttend}
+              disabled={saving}
+              className="w-full rounded-2xl flex items-center justify-between px-5 font-cond font-bold text-sm bg-gradient-to-b from-[#D3FF52]/18 to-[#D3FF52]/06 border border-[#D3FF52]/30 relative"
+              style={{ height: 52, color: "var(--volt)", boxShadow: "inset 0 1px 0 rgba(255,255,255,0.15)" }}
+            >
+              {(pressed) => (
+                <>
+                  <span className="flex items-center gap-2.5">
+                    <span
+                      className="w-6 h-6 rounded-full flex items-center justify-center shrink-0 transition-transform duration-150"
+                      style={{ background: "rgba(211,255,82,0.2)", transform: pressed ? "scale(0.95)" : "scale(1)" }}
+                    >
+                      {saving ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} strokeWidth={3} />}
+                    </span>
+                    네, 출석할게요
                   </span>
-                  네, 출석할게요
-                </span>
-                <ChevronRight
-                  size={16}
-                  strokeWidth={2.5}
-                  className="opacity-70 transition-transform duration-150"
-                  style={{ transform: pressed ? "translateX(4px)" : "translateX(0)" }}
+                  <ChevronRight
+                    size={16}
+                    strokeWidth={2.5}
+                    className="opacity-70 transition-transform duration-150"
+                    style={{ transform: pressed ? "translateX(4px)" : "translateX(0)" }}
+                  />
+                </>
+              )}
+            </PressableButton>
+          </div>
+        )}
+
+        {step === "category" && (
+          <div className="flex flex-col gap-3 relative">
+            <p className="font-bold text-ink-0 leading-snug" style={{ fontSize: 17 }}>
+              어떤 운동을 하시나요?
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {QUICK_CATEGORIES.map((cat) => (
+                <QuickChip
+                  key={cat.key}
+                  label={cat.label}
+                  active={categories.includes(cat.key)}
+                  onClick={() => toggleCategory(cat.key)}
                 />
-              </>
+              ))}
+            </div>
+
+            {categories.includes("lower") && (
+              <div className="flex flex-col gap-1.5 anim-fade-slide">
+                <span className="text-[11px] font-cond font-semibold text-ink-3">하체 세부 부위</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {LOWER_PARTS.map((part) => (
+                    <QuickChip
+                      key={part}
+                      label={part}
+                      active={lowerParts.includes(part)}
+                      onClick={() => toggleLowerPart(part)}
+                      size="sm"
+                    />
+                  ))}
+                </div>
+              </div>
             )}
-          </PressableButton>
-        </>
-      )}
 
-      {step === "category" && (
-        <div className="flex flex-col gap-3 relative">
-          <p className="font-bold text-ink-0 leading-snug" style={{ fontSize: 17 }}>
-            어떤 운동을 하시나요?
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {QUICK_CATEGORIES.map((cat) => (
-              <QuickChip
-                key={cat.key}
-                label={cat.label}
-                active={categories.includes(cat.key)}
-                onClick={() => toggleCategory(cat.key)}
+            {categories.includes("upper") && (
+              <div className="flex flex-col gap-1.5 anim-fade-slide">
+                <span className="text-[11px] font-cond font-semibold text-ink-3">상체 세부 부위</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {UPPER_PARTS.map((part) => (
+                    <QuickChip
+                      key={part}
+                      label={part}
+                      active={upperParts.includes(part)}
+                      onClick={() => toggleUpperPart(part)}
+                      size="sm"
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <PressableButton
+              onClick={() => {
+                setDirection(1);
+                setStep("duration");
+              }}
+              disabled={categories.length === 0}
+              className={`w-full rounded-2xl flex items-center justify-center px-5 font-cond font-bold text-sm mt-1 relative ${
+                categories.length > 0
+                  ? "bg-gradient-to-b from-[#D3FF52]/18 to-[#D3FF52]/06 border border-[#D3FF52]/30"
+                  : "border"
+              }`}
+              style={{
+                height: 48,
+                color: categories.length > 0 ? "var(--volt)" : "var(--ink-4)",
+                background: categories.length > 0 ? undefined : "var(--pt-3)",
+                borderColor: categories.length > 0 ? undefined : "var(--pt-5)",
+                boxShadow: categories.length > 0 ? "inset 0 1px 0 rgba(255,255,255,0.15)" : undefined,
+              }}
+            >
+              다음
+              <ChevronRight
+                size={16}
+                strokeWidth={2.5}
+                className="opacity-70 absolute top-1/2 -translate-y-1/2"
+                style={{ right: 20 }}
               />
-            ))}
+            </PressableButton>
           </div>
+        )}
 
-          {categories.includes("lower") && (
-            <div className="flex flex-col gap-1.5 anim-fade-slide">
-              <span className="text-[11px] font-cond font-semibold text-ink-3">하체 세부 부위</span>
-              <div className="flex flex-wrap gap-1.5">
-                {LOWER_PARTS.map((part) => (
-                  <QuickChip
-                    key={part}
-                    label={part}
-                    active={lowerParts.includes(part)}
-                    onClick={() => toggleLowerPart(part)}
-                    size="sm"
-                  />
-                ))}
-              </div>
+        {step === "duration" && (
+          <div className="flex flex-col gap-4 relative">
+            <p className="font-bold text-ink-0 leading-snug relative" style={{ fontSize: 17 }}>
+              운동 시간은 얼마나 되나요?
+            </p>
+            <div className="grid grid-cols-3 gap-2 relative">
+              {QUICK_DURATIONS.map((d) => (
+                <QuickChip key={d} label={d} active={false} mono onClick={() => handleDuration(d)} />
+              ))}
             </div>
-          )}
-
-          {categories.includes("upper") && (
-            <div className="flex flex-col gap-1.5 anim-fade-slide">
-              <span className="text-[11px] font-cond font-semibold text-ink-3">상체 세부 부위</span>
-              <div className="flex flex-wrap gap-1.5">
-                {UPPER_PARTS.map((part) => (
-                  <QuickChip
-                    key={part}
-                    label={part}
-                    active={upperParts.includes(part)}
-                    onClick={() => toggleUpperPart(part)}
-                    size="sm"
-                  />
-                ))}
-              </div>
-            </div>
-          )}
-
-          <PressableButton
-            onClick={() => setStep("duration")}
-            disabled={categories.length === 0}
-            className={`w-full rounded-2xl flex items-center justify-center px-5 font-cond font-bold text-sm mt-1 relative ${
-              categories.length > 0
-                ? "bg-gradient-to-b from-[#D3FF52]/18 to-[#D3FF52]/06 border border-[#D3FF52]/30"
-                : "border"
-            }`}
-            style={{
-              height: 48,
-              color: categories.length > 0 ? "var(--volt)" : "var(--ink-4)",
-              background: categories.length > 0 ? undefined : "var(--pt-3)",
-              borderColor: categories.length > 0 ? undefined : "var(--pt-5)",
-              boxShadow: categories.length > 0 ? "inset 0 1px 0 rgba(255,255,255,0.15)" : undefined,
-            }}
-          >
-            다음
-            <ChevronRight
-              size={16}
-              strokeWidth={2.5}
-              className="opacity-70 absolute top-1/2 -translate-y-1/2"
-              style={{ right: 20 }}
-            />
-          </PressableButton>
-        </div>
-      )}
-
-      {step === "duration" && (
-        <>
-          <p className="font-bold text-ink-0 leading-snug relative" style={{ fontSize: 17 }}>
-            운동 시간은 얼마나 되나요?
-          </p>
-          <div className="grid grid-cols-3 gap-2 relative">
-            {QUICK_DURATIONS.map((d) => (
-              <QuickChip key={d} label={d} active={false} mono onClick={() => handleDuration(d)} />
-            ))}
           </div>
-        </>
-      )}
+        )}
+      </StepMotionContainer>
     </div>
   );
 }
