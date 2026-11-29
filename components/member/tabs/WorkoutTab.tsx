@@ -98,7 +98,7 @@ export function WorkoutTab({ member, sessions, recordsBySession, personalLogs, h
   /* ─── 통합 히스토리 ─── */
   interface HItem {
     id: string; type: "pt" | "personal"; date: string;
-    title: string; subtitle: string;
+    title: string; subtitle: string; tag: string;
     totalSets: number;
     exercises: { name: string; sets: number; reps: number; weight?: number | null }[];
     feedback?: string | null;
@@ -121,13 +121,15 @@ export function WorkoutTab({ member, sessions, recordsBySession, personalLogs, h
         subtitle: [s.session_number ? `${s.session_number}회차` : null, s.time || null]
           .filter(Boolean)
           .join("  ·  "),
+        tag: "PT 수업",
         totalSets: recs.reduce((a, r) => a + (r.sets ?? 0), 0),
         exercises: recs.map(r => ({ name: r.exercise_name, sets: r.sets ?? 0, reps: r.reps ?? 0, weight: r.weight })),
         feedback: s.feedback,
       });
     });
 
-    /* 개인 운동: 날짜별 그룹 */
+    /* 개인 운동: 날짜별 그룹. 간편 기록(출석/카테고리·시간 요약) row는 sets 컬럼을 쓰지 않으므로
+       상세 기록(sets > 0)과 분리해 집계해야 "0 세트"처럼 실제와 어긋나는 표기가 나오지 않는다 */
     const grp = new Map<string, PersonalLog[]>();
     personalLogs.filter(l => !periodStart || l.log_date >= periodStart)
       .forEach(l => {
@@ -136,19 +138,44 @@ export function WorkoutTab({ member, sessions, recordsBySession, personalLogs, h
       });
 
     grp.forEach((logs, date) => {
-      const totalSets = logs.reduce((a, l) => a + (l.sets ?? 0), 0);
+      const detailedRows = logs.filter(l => (l.sets ?? 0) > 0);
+      const quickRow = logs.find(l => !l.sets) ?? null;
+      const isAttendanceOnly = !!quickRow && quickRow.exercise_name === "출석" && !quickRow.memo;
+      const totalSets = detailedRows.reduce((a, l) => a + (l.sets ?? 0), 0);
+
+      let title: string;
+      let subtitle: string;
+      let tag: string;
+
+      if (detailedRows.length > 0) {
+        title = quickRow && !isAttendanceOnly
+          ? (quickRow.workout_memo || quickRow.exercise_name)
+          : (detailedRows[0].workout_memo || detailedRows[0].exercise_name);
+        subtitle = detailedRows.length > 1 ? `${detailedRows.length}종목 · ${totalSets}세트` : `${totalSets}세트`;
+        tag = "개인 운동";
+      } else if (isAttendanceOnly) {
+        title = "출석";
+        subtitle = "출석만 기록";
+        tag = "출석";
+      } else if (quickRow) {
+        title = quickRow.workout_memo || quickRow.exercise_name;
+        subtitle = "간편 기록";
+        tag = "간편 기록";
+      } else {
+        title = "개인 운동";
+        subtitle = `${logs.length}종목`;
+        tag = "개인 운동";
+      }
+
+      const rpeMatch = logs.map(l => l.memo?.match(/RPE (\d+)/)).find(Boolean);
+
       items.push({
         id: `personal-${date}`, type: "personal", date,
-        title: logs[0]?.workout_memo || "개인 운동",
-        subtitle: `${logs.length}종목`,
-        totalSets,
-        exercises: logs.map(l => ({ name: l.exercise_name, sets: l.sets ?? 0, reps: l.reps ?? 0 })),
-        rpe: (() => {
-          const m = logs[0]?.memo?.match(/RPE (\d+)/);
-          return m ? parseInt(m[1]) : null;
-        })(),
-        condScore: logs[0]?.condition_score ?? null,
-        workoutMemo: logs[0]?.workout_memo ?? null,
+        title, subtitle, tag, totalSets,
+        exercises: detailedRows.map(l => ({ name: l.exercise_name, sets: l.sets ?? 0, reps: l.reps ?? 0, weight: l.weight })),
+        rpe: rpeMatch ? parseInt(rpeMatch[1]) : null,
+        condScore: logs.find(l => l.condition_score != null)?.condition_score ?? null,
+        workoutMemo: (quickRow ?? logs[0])?.workout_memo ?? null,
       });
     });
 
@@ -156,6 +183,10 @@ export function WorkoutTab({ member, sessions, recordsBySession, personalLogs, h
       .filter(item => histFilter === "all" || item.type === histFilter)
       .sort((a, b) => b.date.localeCompare(a.date));
   }, [sessions, recordsBySession, personalLogs, histFilter, periodStart]);
+
+  const [historyExpanded, setHistoryExpanded] = useState(false);
+  useEffect(() => setHistoryExpanded(false), [histFilter, periodFilter]);
+  const visibleHistory = historyExpanded ? history : history.slice(0, 3);
 
   return (
     <div className="anim-tab-slide flex flex-col gap-6 px-5 pt-2 pb-36">
@@ -225,14 +256,14 @@ export function WorkoutTab({ member, sessions, recordsBySession, personalLogs, h
         </div>
 
         {/* 타입 필터 */}
-        <div className="grid grid-cols-3 gap-1 p-1.5 rounded-2xl" style={{ background: "rgba(0,0,0,0.6)", border: "1px solid var(--pt-5)" }}>
+        <div className="grid grid-cols-3 gap-1 p-1 rounded-xl" style={{ background: "rgba(0,0,0,0.6)", border: "1px solid var(--pt-5)" }}>
           {([
             ["all",      "전체보기"],
             ["pt",       "PT 수업"],
             ["personal", "개인 운동"],
           ] as [HistoryFilter, string][]).map(([key, label]) => (
             <button key={key} onClick={() => setHistFilter(key)}
-              className="tap-haptic py-2.5 rounded-xl font-cond font-bold text-xs tracking-wide leading-none transition-all flex items-center justify-center"
+              className="tap-haptic py-2 rounded-lg font-cond font-bold text-[11px] tracking-wide leading-none transition-all flex items-center justify-center"
               style={histFilter === key
                 ? { background: "var(--pt-5)", color: key === "pt" ? "var(--volt)" : "var(--ink-0)" }
                 : { color: "var(--ink-3)" }}>
@@ -245,9 +276,9 @@ export function WorkoutTab({ member, sessions, recordsBySession, personalLogs, h
         <div className="grid grid-cols-3 gap-1 p-1 rounded-xl" style={{ background: "rgba(0,0,0,0.4)", border: "1px solid var(--pt-5)" }}>
           {([["all","전체"],["week","이번 주"],["month","이번 달"]] as [PeriodFilter,string][]).map(([key, label]) => (
             <button key={key} onClick={() => setPeriodFilter(key)}
-              className="tap-haptic py-1.5 rounded-lg font-cond font-semibold leading-none transition-all"
+              className="tap-haptic py-1 rounded-lg font-cond font-semibold leading-none transition-all"
               style={{
-                fontSize: 11,
+                fontSize: 10,
                 background: periodFilter === key ? "var(--pt-5)" : "transparent",
                 color: periodFilter === key ? "var(--ink-0)" : "var(--ink-3)",
                 fontWeight: periodFilter === key ? 700 : 500,
@@ -257,10 +288,30 @@ export function WorkoutTab({ member, sessions, recordsBySession, personalLogs, h
           ))}
         </div>
 
-        {/* 카드 목록 */}
-        {history.length === 0
-          ? <div className="pt-card text-center py-8"><p className="text-ink-3 font-cond text-sm">운동 기록이 없습니다</p></div>
-          : <div className="flex flex-col gap-2">{history.map(item => <HistoryCard key={item.id} item={item} />)}</div>}
+        {/* 카드 목록 — 기본 최근 3건만, 더 있으면 펼쳐보기 */}
+        {history.length === 0 ? (
+          <div className="pt-card text-center py-8"><p className="text-ink-3 font-cond text-sm">운동 기록이 없습니다</p></div>
+        ) : (
+          <>
+            <div className="flex flex-col gap-1.5">
+              {visibleHistory.map(item => <HistoryCard key={item.id} item={item} />)}
+            </div>
+            {history.length > 3 && (
+              <button
+                onClick={() => setHistoryExpanded(v => !v)}
+                className="tap-haptic w-full flex items-center justify-center gap-1 py-2.5 rounded-xl font-cond font-bold text-[11px] text-ink-3"
+                style={{ background: "var(--pt-3)", border: "1px solid var(--pt-5)" }}
+              >
+                {historyExpanded ? "간략히 보기" : "전체 내역 보기"}
+                <ChevronDown
+                  size={13}
+                  className="transition-transform"
+                  style={{ transform: historyExpanded ? "rotate(180deg)" : undefined }}
+                />
+              </button>
+            )}
+          </>
+        )}
       </section>
     </div>
   );
@@ -1043,7 +1094,7 @@ function QuickLogCard({
    ════════════════════════════════════════════════════════════════ */
 interface HItem {
   id: string; type: "pt" | "personal"; date: string;
-  title: string; subtitle: string; totalSets: number;
+  title: string; subtitle: string; tag: string; totalSets: number;
   exercises: { name: string; sets: number; reps: number; weight?: number | null }[];
   feedback?: string | null; rpe?: number | null; condScore?: number | null;
 }
@@ -1052,77 +1103,88 @@ function HistoryCard({ item }: { item: HItem }) {
   const [open, setOpen] = useState(false);
   const isPT = item.type === "pt";
   const d = new Date(item.date);
+  const hasSets = item.exercises.length > 0;
+  const expandable = hasSets || !!item.feedback || !!item.rpe || !!item.condScore;
 
   return (
-    <div className="rounded-3xl overflow-hidden transition-all"
+    <div className="rounded-2xl overflow-hidden transition-all"
       style={{
         background: open ? "rgba(20,20,20,0.85)" : "rgba(20,20,20,0.6)",
         border: open ? "1px solid rgba(255,255,255,0.1)" : "1px solid var(--pt-5)",
       }}>
-      <button onClick={() => setOpen(v => !v)} className="tap-haptic w-full flex items-center justify-between gap-3 p-5 text-left">
-        <div className="flex items-center gap-3.5 min-w-0">
+      <button
+        onClick={() => expandable && setOpen(v => !v)}
+        className={`w-full flex items-center justify-between gap-2.5 px-3.5 py-3 text-left ${expandable ? "tap-haptic" : ""}`}
+      >
+        <div className="flex items-center gap-3 min-w-0">
           {/* 날짜 */}
-          <div className="text-center shrink-0" style={{ width: 48 }}>
-            <p className="font-cond font-bold tabular-nums text-ink-0 leading-none" style={{ fontSize: 17 }}>
+          <div className="text-center shrink-0" style={{ width: 38 }}>
+            <p className="font-cond font-bold tabular-nums text-ink-0 leading-none" style={{ fontSize: 14 }}>
               {item.date.slice(5, 7)}.{item.date.slice(8, 10)}
             </p>
-            <p className="text-[10px] font-cond text-ink-3 leading-none mt-1">{DAYS[d.getDay()]}요일</p>
+            <p className="text-[9px] font-cond text-ink-3 leading-none mt-0.5">{DAYS[d.getDay()]}요일</p>
           </div>
 
-          <div style={{ width: 1, height: 32, background: "var(--pt-5)" }} className="shrink-0" />
+          <div style={{ width: 1, height: 26, background: "var(--pt-5)" }} className="shrink-0" />
 
           {/* 내용 */}
-          <div className="min-w-0 flex flex-col gap-1">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full font-cond font-bold text-[9px] leading-none tracking-wider w-fit"
+          <div className="min-w-0 flex flex-col gap-0.5">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="inline-flex items-center px-1.5 py-0.5 rounded-full font-cond font-bold text-[8px] leading-none tracking-wider w-fit"
                 style={isPT
                   ? { background: "rgba(211,255,82,0.1)", color: "var(--volt)", border: "1px solid var(--volt-glow-2)" }
                   : { background: "rgba(255,255,255,0.05)", color: "var(--ink-2)", border: "1px solid var(--pt-5)" }}>
-                {isPT ? "PT 수업" : "개인 운동"}
+                {item.tag}
               </span>
               <span className="font-mono-num font-bold text-ink-3 leading-none" style={{ fontSize: 10 }}>
                 {item.subtitle}
               </span>
             </div>
-            <p className="font-bold text-ink-0 text-sm leading-tight truncate">{item.title}</p>
+            <p className="font-bold text-ink-0 text-[13px] leading-tight truncate">{item.title}</p>
           </div>
         </div>
 
-        {/* SET 배지 + 토글 */}
-        <div className="flex items-center gap-2.5 shrink-0">
-          <div className="flex flex-col items-center justify-center rounded-xl px-3 py-1.5"
-            style={{
-              minWidth: 50,
-              background: isPT ? "rgba(211,255,82,0.06)" : "var(--pt-4)",
-              border: isPT ? "1px solid rgba(211,255,82,0.25)" : "1px solid var(--pt-5)",
-            }}>
-            <span className="font-mono-num font-extrabold leading-none"
-              style={{ fontSize: 16, color: isPT ? "var(--volt)" : "var(--ink-0)" }}>
-              {item.totalSets}
-            </span>
-            <span className="text-[9px] font-cond font-bold uppercase tracking-widest leading-none mt-0.5 text-ink-3">
-              SET
-            </span>
-          </div>
-          <ChevronDown size={16} className="text-ink-3 shrink-0 transition-transform"
-            style={{ transform: open ? "rotate(180deg)" : undefined }} />
+        {/* 세트 배지 + 토글 (세트 데이터가 있을 때만) */}
+        <div className="flex items-center gap-2 shrink-0">
+          {hasSets && (
+            <div className="flex flex-col items-center justify-center rounded-lg px-2.5 py-1"
+              style={{
+                minWidth: 42,
+                background: isPT ? "rgba(211,255,82,0.06)" : "var(--pt-4)",
+                border: isPT ? "1px solid rgba(211,255,82,0.25)" : "1px solid var(--pt-5)",
+              }}>
+              <span className="font-mono-num font-extrabold leading-none"
+                style={{ fontSize: 13, color: isPT ? "var(--volt)" : "var(--ink-0)" }}>
+                {item.totalSets}
+              </span>
+              <span className="text-[8px] font-cond font-bold leading-none mt-0.5 text-ink-3">
+                세트
+              </span>
+            </div>
+          )}
+          {expandable && (
+            <ChevronDown size={14} className="text-ink-3 shrink-0 transition-transform"
+              style={{ transform: open ? "rotate(180deg)" : undefined }} />
+          )}
         </div>
       </button>
 
       {/* 아코디언 */}
-      {open && (
-        <div className="px-5 pb-5 pt-1 flex flex-col gap-2.5" style={{ borderTop: "1px solid rgba(255,255,255,0.05)" }}>
-          <div className="flex flex-col gap-2 pt-3">
-            {item.exercises.map((ex, i) => (
-              <div key={i} className="flex items-center justify-between py-2 px-3 rounded-xl"
-                style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.05)" }}>
-                <span className="font-bold text-ink-0 text-xs truncate">{ex.name}</span>
-                <span className="font-mono-num text-ink-3 tabular-nums shrink-0" style={{ fontSize: 11 }}>
-                  {ex.sets}세트 · {ex.reps}회{ex.weight ? ` · ${ex.weight}kg` : ""}
-                </span>
-              </div>
-            ))}
-          </div>
+      {open && expandable && (
+        <div className="px-3.5 pb-3.5 pt-1 flex flex-col gap-2" style={{ borderTop: "1px solid rgba(255,255,255,0.05)" }}>
+          {hasSets && (
+            <div className="flex flex-col gap-1.5 pt-2.5">
+              {item.exercises.map((ex, i) => (
+                <div key={i} className="flex items-center justify-between py-1.5 px-2.5 rounded-lg"
+                  style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.05)" }}>
+                  <span className="font-bold text-ink-0 text-xs truncate">{ex.name}</span>
+                  <span className="font-mono-num text-ink-3 tabular-nums shrink-0" style={{ fontSize: 11 }}>
+                    {ex.sets}세트 · {ex.reps}회{ex.weight ? ` · ${ex.weight}kg` : ""}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
           {(item.rpe || item.condScore) && (
             <div className="flex gap-4 px-1">
               {item.rpe && <span className="text-[10px] font-cond text-ink-3">RPE <b className="text-volt">{item.rpe}</b></span>}
@@ -1130,7 +1192,7 @@ function HistoryCard({ item }: { item: HItem }) {
             </div>
           )}
           {item.feedback && (
-            <div className="rounded-xl p-3" style={{ background: "rgba(211,255,82,0.06)", border: "1px solid var(--volt-glow-2)" }}>
+            <div className="rounded-xl p-2.5" style={{ background: "rgba(211,255,82,0.06)", border: "1px solid var(--volt-glow-2)" }}>
               <p className="text-[9px] text-volt font-cond font-bold uppercase tracking-wider mb-1.5 leading-none">트레이너 피드백</p>
               <p className="text-xs text-ink-1 leading-relaxed">{item.feedback}</p>
             </div>
