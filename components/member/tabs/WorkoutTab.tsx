@@ -294,23 +294,37 @@ export function WorkoutTab({ member, sessions, recordsBySession, personalLogs, h
 
 /* ════════════════════════════════════════════════════════════════
    간편 기록 카드 — 토스 스타일 단계별(Step-by-step) 대화형 입력
-   Step1 출석 → Step2 운동 종류·부위(중복 선택) → Step3 운동 시간 → 완료
+   Step1 출석 → 출석 완료 확인 카드 → Step2 운동 종류·부위(중복 선택) →
+   Step3 운동 시간 → 완료
    ════════════════════════════════════════════════════════════════ */
-type QuickStep = "attend" | "category" | "duration" | "done";
+type QuickStep = "attend" | "attended" | "category" | "duration" | "done";
 type TargetDateMode = "today" | "yesterday";
 
-const QUICK_CATEGORIES = [
-  { key: "mission", label: "내 루틴·숙제" },
-  { key: "lower", label: "하체운동" },
-  { key: "upper", label: "상체운동" },
-  { key: "combo", label: "전신운동" },
-  { key: "core", label: "코어운동" },
-  { key: "cardio", label: "유산소운동" },
-] as const;
-type QuickCategoryKey = (typeof QUICK_CATEGORIES)[number]["key"];
+const MISSION_CATEGORY = { key: "mission", label: "오늘의 PT 숙제" } as const;
 
-const LOWER_PARTS = ["엉덩이", "뒷허벅지", "앞허벅지"];
-const UPPER_PARTS = ["어깨", "등", "가슴", "팔"];
+const CATEGORY_GROUP_STRENGTH = [
+  { key: "lower", label: "하체" },
+  { key: "back", label: "등" },
+  { key: "chest", label: "가슴" },
+  { key: "shoulder_arm", label: "어깨·팔" },
+  { key: "full_body", label: "전신" },
+] as const;
+
+const CATEGORY_GROUP_FUNCTIONAL = [
+  { key: "core_mobility", label: "코어·교정" },
+  { key: "cardio", label: "유산소" },
+  { key: "stretch_foam", label: "스트레칭·폼롤러" },
+] as const;
+
+const ALL_QUICK_CATEGORIES = [
+  MISSION_CATEGORY,
+  ...CATEGORY_GROUP_STRENGTH,
+  ...CATEGORY_GROUP_FUNCTIONAL,
+] as const;
+type QuickCategoryKey = (typeof ALL_QUICK_CATEGORIES)[number]["key"];
+
+const LOWER_PARTS = ["엉덩이", "앞허벅지", "뒷허벅지", "종아리"];
+const CARDIO_ITEMS = ["런닝머신", "천국의 계단", "사이클", "야외 러닝"];
 
 const DURATION_CHOICES = [
   { value: "under_30", label: "30분 이내" },
@@ -320,12 +334,14 @@ const DURATION_CHOICES = [
   { value: "over_90", label: "90분+" },
 ] as const;
 
-const CONDITION_CHOICES = [
-  { value: "light", label: "가볍게" },
-  { value: "moderate", label: "적당함" },
-  { value: "discomfort", label: "통증·불편감" },
+const FEELING_CHOICES = [
+  { value: "full", label: "제대로 함" },
+  { value: "light", label: "가볍게 풀음" },
+  { value: "barely", label: "겨우 해냄" },
 ] as const;
-type ConditionValue = (typeof CONDITION_CHOICES)[number]["value"];
+type FeelingValue = (typeof FEELING_CHOICES)[number]["value"];
+
+const PAIN_AREAS = ["허리", "무릎", "어깨", "목·승모근", "고관절·발목"];
 
 /* 운동을 아직 끝내지 않은 경우를 위한 시간 선택 보류 마커 — personal_logs.memo에 그대로 저장되어
    새로고침 후에도 "시간 미입력" 상태를 식별할 수 있게 한다 (이전 버전의 "나중에 입력" 마커도 함께 인식) */
@@ -333,18 +349,34 @@ const DURATION_LATER_LABEL = "아직 운동 중";
 const isPendingMemo = (memo?: string | null) =>
   !!memo && (memo.includes(DURATION_LATER_LABEL) || memo.includes("나중에 입력"));
 
+/* memo 문자열에서 "오늘의 느낌"과 "불편 부위"를 복원 (저장 형식: "시간 · 느낌 · 불편: 부위1·부위2") */
+function parseMemo(memo?: string | null): { feeling: FeelingValue | null; painAreas: string[] } {
+  if (!memo) return { feeling: null, painAreas: [] };
+  let feeling: FeelingValue | null = null;
+  let painAreas: string[] = [];
+  memo.split(" · ").forEach((part) => {
+    const match = FEELING_CHOICES.find((f) => f.label === part);
+    if (match) {
+      feeling = match.value;
+    } else if (part.startsWith("불편: ")) {
+      painAreas = part.slice(4).split("·").filter(Boolean);
+    }
+  });
+  return { feeling, painAreas };
+}
+
 function buildQuickSummary(
   categories: QuickCategoryKey[],
   lowerParts: string[],
-  upperParts: string[],
+  cardioItems: string[],
   missionLabel: string | null
 ) {
   return categories
     .map((key) => {
-      const cat = QUICK_CATEGORIES.find((c) => c.key === key)!;
-      if (key === "mission") return missionLabel ? `내 루틴·숙제(${missionLabel})` : cat.label;
+      const cat = ALL_QUICK_CATEGORIES.find((c) => c.key === key)!;
+      if (key === "mission") return missionLabel ? `${cat.label}(${missionLabel})` : cat.label;
       if (key === "lower" && lowerParts.length > 0) return `${cat.label}(${lowerParts.join("·")})`;
-      if (key === "upper" && upperParts.length > 0) return `${cat.label}(${upperParts.join("·")})`;
+      if (key === "cardio" && cardioItems.length > 0) return `${cat.label}(${cardioItems.join("·")})`;
       return cat.label;
     })
     .join(" + ");
@@ -609,28 +641,31 @@ function QuickLogCard({
     );
   }, [personalLogs, targetDate]);
 
-  /* 탭 재진입 시: "아직 운동 중"으로 보류된 기록은 완료 화면이 아니라 바로 Step3(시간 선택)으로
-     복원해 마무리를 유도한다 */
-  const [step, setStep] = useState<QuickStep>(() => {
-    if (!targetLog) return "attend";
-    return isPendingMemo(targetLog.memo) ? "duration" : "done";
-  });
+  /* 로그 상태에 따라 보여줄 단계 결정 — 출석만 하고 세부 기록이 없으면 "attended"(기록 유도 카드)로,
+     시간이 "아직 운동 중"으로 보류된 경우 바로 Step3으로, 그 외 완전히 끝난 기록은 "done"으로 복원 */
+  const resolveStep = (log: PersonalLog | null): QuickStep => {
+    if (!log) return "attend";
+    if (isPendingMemo(log.memo)) return "duration";
+    if (log.exercise_name === "출석" && !log.memo) return "attended";
+    return "done";
+  };
+
+  const [step, setStep] = useState<QuickStep>(() => resolveStep(targetLog));
   const [direction, setDirection] = useState<1 | -1>(1);
   const [logId, setLogId] = useState<string | null>(targetLog?.id ?? null);
   const [categories, setCategories] = useState<QuickCategoryKey[]>([]);
   const [lowerParts, setLowerParts] = useState<string[]>([]);
-  const [upperParts, setUpperParts] = useState<string[]>([]);
+  const [cardioItems, setCardioItems] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [summary, setSummary] = useState<string | null>(
     targetLog
       ? `${targetLog.workout_memo || targetLog.exercise_name}${targetLog.memo ? ` · ${targetLog.memo}` : ""}`
       : null
   );
-  /* memo에 저장해둔 컨디션 값을 복원 (예: "60분 · 통증·불편감" → "discomfort") */
-  const [conditionValue, setConditionValue] = useState<ConditionValue | null>(() => {
-    const tail = targetLog?.memo?.split(" · ").pop();
-    return CONDITION_CHOICES.find((c) => c.label === tail)?.value ?? null;
-  });
+  /* memo에 저장해둔 "오늘의 느낌"·불편 부위를 복원 (예: "60분 · 겨우 해냄 · 불편: 허리·무릎") */
+  const [feelingValue, setFeelingValue] = useState<FeelingValue | null>(() => parseMemo(targetLog?.memo).feeling);
+  const [painAreas, setPainAreas] = useState<string[]>(() => parseMemo(targetLog?.memo).painAreas);
+  const [painExpanded, setPainExpanded] = useState(() => parseMemo(targetLog?.memo).painAreas.length > 0);
 
   /* 종류·부위는 저장했지만 시간은 "아직 운동 중"으로 보류한 상태 — 새로고침해도 memo로 식별됨 */
   const durationPending = isPendingMemo(targetLog?.memo);
@@ -640,40 +675,40 @@ function QuickLogCard({
     const nextMode: TargetDateMode = dateMode === "today" ? "yesterday" : "today";
     const nextDate = nextMode === "today" ? todayISO : yesterdayISO;
     const nextLog = personalLogs.find((l) => l.log_date === nextDate) ?? null;
+    const parsed = parseMemo(nextLog?.memo);
 
     setDateMode(nextMode);
     setDirection(1);
     setLogId(nextLog?.id ?? null);
     setCategories([]);
     setLowerParts([]);
-    setUpperParts([]);
-    if (!nextLog) {
-      setStep("attend");
-      setSummary(null);
-      setConditionValue(null);
-      return;
-    }
-    setSummary(`${nextLog.workout_memo || nextLog.exercise_name}${nextLog.memo ? ` · ${nextLog.memo}` : ""}`);
-    const tail = nextLog.memo?.split(" · ").pop();
-    setConditionValue(CONDITION_CHOICES.find((c) => c.label === tail)?.value ?? null);
-    setStep(isPendingMemo(nextLog.memo) ? "duration" : "done");
+    setCardioItems([]);
+    setFeelingValue(parsed.feeling);
+    setPainAreas(parsed.painAreas);
+    setPainExpanded(parsed.painAreas.length > 0);
+    setSummary(
+      nextLog ? `${nextLog.workout_memo || nextLog.exercise_name}${nextLog.memo ? ` · ${nextLog.memo}` : ""}` : null
+    );
+    setStep(resolveStep(nextLog));
   };
 
   const toggleCategory = (key: QuickCategoryKey) =>
     setCategories((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
   const toggleLowerPart = (part: string) =>
     setLowerParts((prev) => (prev.includes(part) ? prev.filter((p) => p !== part) : [...prev, part]));
-  const toggleUpperPart = (part: string) =>
-    setUpperParts((prev) => (prev.includes(part) ? prev.filter((p) => p !== part) : [...prev, part]));
-  const selectCondition = (value: ConditionValue) =>
-    setConditionValue((prev) => (prev === value ? null : value));
+  const toggleCardioItem = (item: string) =>
+    setCardioItems((prev) => (prev.includes(item) ? prev.filter((p) => p !== item) : [...prev, item]));
+  const selectFeeling = (value: FeelingValue) =>
+    setFeelingValue((prev) => (prev === value ? null : value));
+  const togglePainArea = (area: string) =>
+    setPainAreas((prev) => (prev.includes(area) ? prev.filter((a) => a !== area) : [...prev, area]));
 
   /* Step 1 — 출석만으로 즉시 저장 (히스토리·출석 캘린더 반영). 이미 출석한 상태(이전 버튼으로
-     돌아온 경우)라면 중복 insert 없이 바로 다음 단계로만 이동 */
+     돌아온 경우)라면 중복 insert 없이 바로 출석 완료 확인 카드로만 이동 */
   const handleAttend = async () => {
     setDirection(1);
     if (logId) {
-      setStep("category");
+      setStep("attended");
       return;
     }
     setSaving(true);
@@ -685,24 +720,31 @@ function QuickLogCard({
     setSaving(false);
     if (!error && data) {
       setLogId(data.id);
-      setStep("category");
+      setStep("attended");
       onUpdate();
     }
   };
 
-  /* Step 3 — 시간(또는 "아직 운동 중") 선택 즉시 Step1 로그를 종류·부위·시간(+컨디션)으로 업데이트.
-     categories가 비어 있으면(완료 화면에서 "시간 입력하기"로 재진입한 경우) 이미 저장된
-     workout_memo/exercise_name을 그대로 재사용해 종류·부위 선택을 다시 반복하지 않게 한다. */
+  /* 출석 완료 확인 카드 → Step2(종류·부위) 질문지로 진입 */
+  const handleProceedToCategory = () => {
+    setDirection(1);
+    setStep("category");
+  };
+
+  /* Step 3 — 시간(또는 "아직 운동 중") 선택 즉시 Step1 로그를 종류·부위·시간(+오늘의 느낌·불편
+     부위)으로 업데이트. categories가 비어 있으면(완료 화면에서 "시간 입력하기"로 재진입한 경우)
+     이미 저장된 workout_memo/exercise_name을 그대로 재사용해 종류·부위 선택을 반복하지 않게 한다. */
   const finalizeLog = async (durationLabel: string) => {
     if (!logId) return;
     setDirection(1);
     setSaving(true);
     const finalSummary =
       categories.length > 0
-        ? buildQuickSummary(categories, lowerParts, upperParts, activeMissionLabel)
+        ? buildQuickSummary(categories, lowerParts, cardioItems, activeMissionLabel)
         : targetLog?.workout_memo || targetLog?.exercise_name || "운동";
-    const conditionLabel = conditionValue ? CONDITION_CHOICES.find((c) => c.value === conditionValue)!.label : null;
-    const finalMemo = conditionLabel ? `${durationLabel} · ${conditionLabel}` : durationLabel;
+    const feelingLabel = feelingValue ? FEELING_CHOICES.find((f) => f.value === feelingValue)!.label : null;
+    const painSuffix = painAreas.length > 0 ? `불편: ${painAreas.join("·")}` : null;
+    const finalMemo = [durationLabel, feelingLabel, painSuffix].filter(Boolean).join(" · ");
     await supabase
       .from("personal_logs")
       .update({ exercise_name: finalSummary, workout_memo: finalSummary, memo: finalMemo })
@@ -715,7 +757,7 @@ function QuickLogCard({
   const handleDuration = (duration: string) => finalizeLog(duration);
   const handleSkipDuration = () => finalizeLog(DURATION_LATER_LABEL);
 
-  /* Step 2 원탭 재사용 — 직전 완료 기록의 종류·부위·시간·컨디션을 그대로 복사해 즉시 저장·완료 */
+  /* Step 2 원탭 재사용 — 직전 완료 기록의 종류·부위·시간·느낌·불편 부위를 그대로 복사해 즉시 저장·완료 */
   const handleRepeatLast = async () => {
     if (!logId || !lastCompletedLog) return;
     setDirection(1);
@@ -732,11 +774,12 @@ function QuickLogCard({
     onUpdate();
   };
 
-  /* 바로 직전 단계로 한 단계씩 복귀 (Step3→Step2, Step2→Step1) — 로컬 상태만 변경, 저장된 데이터는 유지 */
+  /* 바로 직전 단계로 한 단계씩 복귀 (Step3→Step2, Step2→출석 완료 확인 카드) — 로컬 상태만 변경,
+     저장된 데이터는 유지 */
   const handleBack = () => {
     setDirection(-1);
     if (step === "duration") setStep("category");
-    else if (step === "category") setStep("attend");
+    else if (step === "category") setStep("attended");
   };
 
   /* 해당 날짜의 간편 기록/출석을 초기화하고 Step1부터 다시 진행 (완료 화면 전용 — 테스트·재입력용) */
@@ -748,9 +791,11 @@ function QuickLogCard({
     setLogId(null);
     setCategories([]);
     setLowerParts([]);
-    setUpperParts([]);
+    setCardioItems([]);
     setSummary(null);
-    setConditionValue(null);
+    setFeelingValue(null);
+    setPainAreas([]);
+    setPainExpanded(false);
     setStep("attend");
     onUpdate();
   };
@@ -852,10 +897,10 @@ function QuickLogCard({
         style={{ background: "radial-gradient(circle at top right, rgba(211,255,82,0.04) 0%, transparent 55%)" }}
       />
 
-      {/* 상단 바 — 좌: 이전 단계(Step1에서는 미표시) / 우: 오늘·어제 날짜 전환 링크(모든 단계 공통) */}
+      {/* 상단 바 — 좌: 이전 단계(Step1·출석 완료 확인 카드에서는 미표시) / 우: 오늘·어제 날짜 전환 링크(모든 단계 공통) */}
       <div className="flex items-center justify-between gap-2 relative">
         <div>
-          {step !== "attend" && (
+          {(step === "category" || step === "duration") && (
             <PressableButton
               onClick={handleBack}
               tier="cta"
@@ -913,6 +958,41 @@ function QuickLogCard({
           </div>
         )}
 
+        {step === "attended" && (
+          <div className="flex flex-col gap-3 relative">
+            <div className="flex items-center gap-2">
+              <span
+                className="w-6 h-6 rounded-full flex items-center justify-center shrink-0"
+                style={{ background: "rgba(211,255,82,0.12)" }}
+              >
+                <Check size={14} className="text-volt" strokeWidth={3} />
+              </span>
+              <span className="text-sm font-cond font-bold text-ink-0">
+                {dateMode === "yesterday" ? "어제 출석 완료" : "오늘 출석 완료"}
+              </span>
+            </div>
+            <p className="text-[12px] font-cond text-ink-3 leading-relaxed">
+              출석이 기록되었어요. {dateMode === "yesterday" ? "어제" : "오늘"} 운동도 이어서 남기면 패턴 관리에 도움이 돼요.
+            </p>
+            <PressableButton
+              onClick={handleProceedToCategory}
+              className="w-full h-12 rounded-xl flex items-center justify-center px-5 font-cond font-bold text-sm bg-gradient-to-b from-[#D3FF52]/20 to-[#D3FF52]/07 border border-[#D3FF52]/35 text-[var(--volt)] shadow-[inset_0_1px_0_rgba(255,255,255,0.15)] relative"
+            >
+              {(pressed) => (
+                <>
+                  {dateMode === "yesterday" ? "어제 운동 기록 남기기" : "오늘 운동 기록 남기기"}
+                  <ChevronRight
+                    size={16}
+                    strokeWidth={2.5}
+                    className="opacity-70 absolute right-4 top-1/2 transition-transform duration-150"
+                    style={{ transform: pressed ? "translateY(-50%) translateX(4px)" : "translateY(-50%)" }}
+                  />
+                </>
+              )}
+            </PressableButton>
+          </div>
+        )}
+
         {step === "category" && (
           <div className="flex flex-col gap-3 relative">
             <span
@@ -953,30 +1033,62 @@ function QuickLogCard({
             <p className="font-bold text-ink-0 leading-snug" style={{ fontSize: 17 }}>
               어떤 운동을 하시나요?
             </p>
-            <div className="flex flex-wrap gap-2">
-              {QUICK_CATEGORIES.map((cat) => (
-                <QuickChip
-                  key={cat.key}
-                  label={cat.label}
-                  active={categories.includes(cat.key)}
-                  onClick={() => toggleCategory(cat.key)}
-                />
-              ))}
-            </div>
 
-            {categories.includes("mission") && activeMissionLabel && (
-              <div
-                className="flex items-center gap-1.5 px-3 py-2 rounded-xl anim-fade-slide"
-                style={{ background: "rgba(211,255,82,0.06)", border: "1px solid rgba(211,255,82,0.2)" }}
-              >
-                <span className="text-[11px] font-cond font-semibold text-ink-2 leading-snug">
-                  이번 주 미션: {activeMissionLabel}
-                </span>
+            {activeMissionLabel && (
+              <div className="flex flex-col gap-1.5">
+                <div className="flex flex-wrap gap-2">
+                  <QuickChip
+                    label={MISSION_CATEGORY.label}
+                    active={categories.includes("mission")}
+                    onClick={() => toggleCategory("mission")}
+                  />
+                </div>
+                {categories.includes("mission") && (
+                  <div
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl anim-fade-slide"
+                    style={{ background: "rgba(211,255,82,0.06)", border: "1px solid rgba(211,255,82,0.2)" }}
+                  >
+                    <span className="text-[11px] font-cond font-semibold text-ink-2 leading-snug">
+                      이번 주 미션: {activeMissionLabel}
+                    </span>
+                  </div>
+                )}
               </div>
             )}
 
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[11px] font-cond font-semibold text-ink-3">근력</span>
+              <div className="flex flex-wrap gap-2">
+                {CATEGORY_GROUP_STRENGTH.map((cat) => (
+                  <QuickChip
+                    key={cat.key}
+                    label={cat.label}
+                    active={categories.includes(cat.key)}
+                    onClick={() => toggleCategory(cat.key)}
+                  />
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[11px] font-cond font-semibold text-ink-3">기능·유산소·회복</span>
+              <div className="flex flex-wrap gap-2">
+                {CATEGORY_GROUP_FUNCTIONAL.map((cat) => (
+                  <QuickChip
+                    key={cat.key}
+                    label={cat.label}
+                    active={categories.includes(cat.key)}
+                    onClick={() => toggleCategory(cat.key)}
+                  />
+                ))}
+              </div>
+            </div>
+
             {categories.includes("lower") && (
-              <div className="flex flex-col gap-1.5 anim-fade-slide">
+              <div
+                className="flex flex-col gap-1.5 anim-fade-slide rounded-xl p-3"
+                style={{ background: "rgba(255,255,255,0.03)" }}
+              >
                 <span className="text-[11px] font-cond font-semibold text-ink-3">하체 세부 부위 (선택)</span>
                 <div className="flex flex-wrap gap-1.5">
                   {LOWER_PARTS.map((part) => (
@@ -992,16 +1104,19 @@ function QuickLogCard({
               </div>
             )}
 
-            {categories.includes("upper") && (
-              <div className="flex flex-col gap-1.5 anim-fade-slide">
-                <span className="text-[11px] font-cond font-semibold text-ink-3">상체 세부 부위 (선택)</span>
+            {categories.includes("cardio") && (
+              <div
+                className="flex flex-col gap-1.5 anim-fade-slide rounded-xl p-3"
+                style={{ background: "rgba(255,255,255,0.03)" }}
+              >
+                <span className="text-[11px] font-cond font-semibold text-ink-3">유산소 종목 (선택)</span>
                 <div className="flex flex-wrap gap-1.5">
-                  {UPPER_PARTS.map((part) => (
+                  {CARDIO_ITEMS.map((item) => (
                     <QuickChip
-                      key={part}
-                      label={part}
-                      active={upperParts.includes(part)}
-                      onClick={() => toggleUpperPart(part)}
+                      key={item}
+                      label={item}
+                      active={cardioItems.includes(item)}
+                      onClick={() => toggleCardioItem(item)}
                       size="sm"
                     />
                   ))}
@@ -1055,21 +1170,53 @@ function QuickLogCard({
             </div>
 
             <div className="flex flex-col gap-1.5 relative">
-              <span className="text-[11px] font-cond font-semibold text-ink-3">오늘 컨디션은 어떠셨나요? (선택)</span>
+              <span className="text-[11px] font-cond font-semibold text-ink-3">오늘의 느낌 (선택)</span>
               <div className="flex gap-1.5">
-                {CONDITION_CHOICES.map((c) => (
+                {FEELING_CHOICES.map((f) => (
                   <QuickChip
-                    key={c.value}
-                    label={c.label}
-                    active={conditionValue === c.value}
-                    onClick={() => selectCondition(c.value)}
+                    key={f.value}
+                    label={f.label}
+                    active={feelingValue === f.value}
+                    onClick={() => selectFeeling(f.value)}
                     size="sm"
                   />
                 ))}
               </div>
-              {conditionValue === "discomfort" && (
+            </div>
+
+            <div className="flex flex-col gap-1.5 relative">
+              <PressableButton
+                onClick={() => setPainExpanded((v) => !v)}
+                tier="cta"
+                className="w-full flex items-center justify-between text-[11px] font-cond font-semibold text-ink-3 relative"
+              >
+                <span>
+                  {painExpanded || painAreas.length > 0
+                    ? "불편하거나 뻐근한 부위"
+                    : "+ 불편하거나 뻐근한 부위 남기기"}
+                </span>
+                <ChevronDown
+                  size={13}
+                  className="transition-transform duration-150"
+                  style={{ transform: painExpanded ? "rotate(180deg)" : "rotate(0deg)" }}
+                />
+              </PressableButton>
+              {painExpanded && (
+                <div className="flex flex-wrap gap-1.5 anim-fade-slide">
+                  {PAIN_AREAS.map((area) => (
+                    <QuickChip
+                      key={area}
+                      label={area}
+                      active={painAreas.includes(area)}
+                      onClick={() => togglePainArea(area)}
+                      size="sm"
+                    />
+                  ))}
+                </div>
+              )}
+              {painAreas.length > 0 && (
                 <p className="text-[11px] font-cond text-ink-3 leading-relaxed anim-fade-slide">
-                  다음 PT 전 트레이너에게 전달돼요
+                  다음 PT 수업 전 트레이너에게 전달돼요
                 </p>
               )}
             </div>
