@@ -110,8 +110,8 @@ function SetField({
               const num = parseInt(e.target.value.replace(/[^0-9]/g, ""), 10);
               onChange(isNaN(num) ? min : Math.max(min, num));
             }}
-            className="font-mono-num font-extrabold text-ink-0 bg-transparent text-center outline-none"
-            style={{ fontSize: 17, width: 36 }}
+            className="font-mono-num font-extrabold text-ink-0 bg-transparent text-center outline-none rounded-md"
+            style={{ fontSize: 17, width: 44, padding: "2px 0" }}
           />
           <span className="text-xs font-normal text-ink-3">{unit}</span>
         </div>
@@ -194,16 +194,25 @@ export function PersonalWorkoutModal({ memberId, pbMap, initialDate, onSaved, on
           </button>
         </div>
 
-        {/* 날짜 */}
-        <input type="date" value={date} onChange={e => setDate(e.target.value)} className="pt-input" />
+        {/* 날짜 — 종목·세트 입력이 더 잘 보이도록 슬림하게 */}
+        <div className="flex flex-col gap-1.5">
+          <label className="text-[10px] font-cond font-bold text-ink-3 uppercase tracking-wider">운동 날짜</label>
+          <input
+            type="date"
+            value={date}
+            onChange={e => setDate(e.target.value)}
+            className="pt-input"
+            style={{ padding: "8px 14px", fontSize: 14 }}
+          />
+        </div>
 
         {/* 운동 종목 */}
         <div className="flex flex-col gap-2">
           <label className="text-[10px] font-cond font-bold text-ink-3 uppercase tracking-wider">운동 종목</label>
-          <div className="flex gap-1.5 overflow-x-auto pb-1" style={{ scrollbarWidth: "none" }}>
+          <div className="flex flex-wrap gap-2">
             {QUICK_EXERCISES.map(item => (
               <button key={item} onClick={() => setExerciseName(item)}
-                className="tap-haptic px-3 py-1.5 rounded-xl text-xs font-cond font-bold shrink-0 transition-colors"
+                className="tap-haptic px-3 py-1.5 rounded-xl text-xs font-cond font-bold transition-colors"
                 style={exerciseName === item
                   ? { background: "var(--volt)", color: "#000" }
                   : { background: "var(--pt-3)", border: "1px solid var(--pt-5)", color: "var(--ink-2)" }}>

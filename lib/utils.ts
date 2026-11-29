@@ -17,8 +17,16 @@ export function formatShortKoreanDate(iso: string): string {
   return `${d.getMonth() + 1}/${d.getDate()} (${days[d.getDay()]})`;
 }
 
+/* 기기의 로컬 날짜 기준 "오늘" — toISOString()은 UTC 날짜를 반환하므로
+   한국(UTC+9)에서 자정~오전 9시 사이에는 실제로는 당일인데도 어제 날짜로
+   읽혀 personal_logs.log_date 매칭이 깨지는 문제가 있었다. 로컬 연/월/일
+   getter로 직접 조합해 기기 시간대 기준 날짜를 그대로 사용한다. */
 export function getTodayISO(): string {
-  return new Date().toISOString().split("T")[0];
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
 }
 
 export function getWeekStartISO(): string {
