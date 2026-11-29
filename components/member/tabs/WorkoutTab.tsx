@@ -200,6 +200,7 @@ export function WorkoutTab({ member, sessions, recordsBySession, personalLogs, h
         {showForm && (
           <PersonalWorkoutModal
             memberId={member.id} pbMap={pbMap}
+            personalLogs={personalLogs} sessions={sessions} recordsBySession={recordsBySession}
             onSaved={() => { setShowForm(false); onUpdate(); }}
             onCancel={() => setShowForm(false)}
             onPB={name => {

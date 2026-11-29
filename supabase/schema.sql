@@ -108,6 +108,7 @@ create table if not exists personal_logs (
 );
 alter table personal_logs add column if not exists workout_memo text;
 alter table personal_logs add column if not exists condition_score smallint check (condition_score between 1 and 10);
+alter table personal_logs add column if not exists weight numeric; -- 세트 중 최고 무게 (상세 기록 모달의 "직전 기록" 프리필·"최고 Xkg" 요약용)
 alter table personal_logs disable row level security;
 create index if not exists idx_personal_logs_member on personal_logs(member_id, log_date desc);
 

@@ -176,6 +176,9 @@ export function HomeTab({ member, sessions, recordsBySession, personalLogs, onUp
         <PersonalWorkoutModal
           memberId={member.id}
           pbMap={pbMap}
+          personalLogs={personalLogs}
+          sessions={sessions}
+          recordsBySession={recordsBySession}
           initialDate={pastLogDate}
           onSaved={() => { setPastLogDate(null); onUpdate(); }}
           onCancel={() => setPastLogDate(null)}

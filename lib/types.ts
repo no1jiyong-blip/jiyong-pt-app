@@ -82,6 +82,7 @@ export interface PersonalLog {
   exercise_name: string;
   reps: number | null;
   sets: number | null;
+  weight: number | null;          // 세트 중 최고 무게
   memo: string | null;
   workout_memo: string | null;   // 카드 대표 메모 (예: 하체운동)
   condition_score: number | null; // 컨디션 1-10
