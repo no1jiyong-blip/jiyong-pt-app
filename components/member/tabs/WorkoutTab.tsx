@@ -92,6 +92,12 @@ export function WorkoutTab({ member, sessions, recordsBySession, personalLogs, o
     return new Set(personalLogs.filter((l) => l.log_date >= start && l.log_date <= today).map((l) => l.log_date)).size;
   }, [personalLogs]);
 
+  /* 오늘 날짜에 이미 완료된 PT 수업이 있는지 — 간편 기록 카드 Step1 문구 분기에 사용 */
+  const hasTodayPtSession = useMemo(() => {
+    const today = getTodayISO();
+    return sessions.some((s) => s.date === today && s.status === "completed");
+  }, [sessions]);
+
   /* 기간 필터 시작일 */
   const periodStart = useMemo(() => {
     const now = new Date();
@@ -205,6 +211,7 @@ export function WorkoutTab({ member, sessions, recordsBySession, personalLogs, o
           onOpenDetail={() => setShowForm(true)}
           weekCount={weekCount}
           monthCount={monthCount}
+          hasTodayPtSession={hasTodayPtSession}
         />
 
         {showForm && (
@@ -283,7 +290,7 @@ type QuickStep = "attend" | "category" | "duration" | "done";
 const QUICK_CATEGORIES = [
   { key: "lower", label: "하체운동" },
   { key: "upper", label: "상체운동" },
-  { key: "combo", label: "상&하체 복합" },
+  { key: "combo", label: "전신운동" },
   { key: "core", label: "코어운동" },
   { key: "cardio", label: "유산소운동" },
 ] as const;
@@ -308,38 +315,33 @@ function buildQuickSummary(categories: QuickCategoryKey[], lowerParts: string[],
     .join(" + ");
 }
 
-/* 토스식 쫀득한 스프링 터치 — 누를 때(75ms)는 즉각 scale(0.955)로 진입하고,
-   뗄 때(340ms)는 탄성 커브로 복원한다. CSS :active만으로는 체감이 약해서
-   pointer 이벤트로 눌림 상태를 state로 직접 제어한다. */
-function useTactilePress(onPress?: () => void) {
+/* 토스식 쫀득한 스프링 터치 — 버튼 크기/폭에 따라 눌림 강도를 다르게 준다.
+   전체 폭 CTA는 pressScale 0.975(좌우 출렁임 없이 단단하게), 작은 선택 칩은
+   pressScale 0.955(작은 면적에서도 손맛이 느껴지게)를 호출부에서 지정한다. */
+function useTactileSpring(options?: { pressScale?: number; onPress?: () => void; disabled?: boolean }) {
+  const { pressScale = 0.975, onPress, disabled = false } = options ?? {};
   const [pressed, setPressed] = useState(false);
 
   const handlers = {
     onPointerDown: (e: React.PointerEvent) => {
-      if (e.button !== 0 && e.pointerType === "mouse") return;
+      if (disabled) return;
+      if (e.pointerType === "mouse" && e.button !== 0) return;
       setPressed(true);
       hapticTick(10);
     },
-    onPointerUp: () => {
-      setPressed(false);
-    },
-    onPointerCancel: () => {
-      setPressed(false);
-    },
-    onPointerLeave: () => {
-      setPressed(false);
-    },
+    onPointerUp: () => setPressed(false),
+    onPointerCancel: () => setPressed(false),
+    onPointerLeave: () => setPressed(false),
     onClick: () => {
-      onPress?.();
+      if (!disabled) onPress?.();
     },
   };
 
   const tactileStyle: React.CSSProperties = {
-    transform: pressed ? "scale(0.955)" : "scale(1)",
-    filter: pressed ? "brightness(0.9)" : "brightness(1)",
+    transform: pressed ? `scale(${pressScale})` : "scale(1)",
     transition: pressed
-      ? "transform 75ms cubic-bezier(0.2, 0, 0, 1), filter 75ms ease-out"
-      : "transform 340ms cubic-bezier(0.34, 1.48, 0.64, 1), filter 220ms ease-out",
+      ? "transform 75ms cubic-bezier(0.2, 0, 0, 1)"
+      : "transform 340ms cubic-bezier(0.34, 1.48, 0.64, 1)",
     WebkitTapHighlightColor: "transparent",
     userSelect: "none",
     willChange: "transform",
@@ -388,17 +390,19 @@ function StepMotionContainer({
   );
 }
 
-/* 토스 특유의 쫀득한 눌림(Tactile Press) 공용 버튼 래퍼 — useTactilePress를 내부에서 사용 */
+/* 전체 폭 CTA 버튼 전용 래퍼 — pressScale 0.975 + 눌림 시 인셋 그림자·명도 하강으로
+   단단한 입체감을 준다. useTactileSpring을 내부에서 사용 */
 function PressableButton({
-  onClick, disabled, className = "", style, children,
+  onClick, disabled, className = "", style, children, pressScale = 0.975,
 }: {
   onClick?: () => void;
   disabled?: boolean;
   className?: string;
   style?: React.CSSProperties;
   children: React.ReactNode | ((pressed: boolean) => React.ReactNode);
+  pressScale?: number;
 }) {
-  const { pressed, handlers, tactileStyle } = useTactilePress(onClick);
+  const { pressed, handlers, tactileStyle } = useTactileSpring({ pressScale, onPress: onClick, disabled });
 
   return (
     <button
@@ -410,6 +414,7 @@ function PressableButton({
         ...style,
         ...tactileStyle,
         boxShadow: pressed ? "inset 0 2px 8px rgba(0,0,0,0.45)" : style?.boxShadow,
+        filter: pressed ? "brightness(0.92)" : undefined,
       }}
     >
       {typeof children === "function" ? children(pressed) : children}
@@ -417,30 +422,35 @@ function PressableButton({
   );
 }
 
+/* 토글 선택 칩(대분류·세부 부위·시간 등) 전용 — pressScale 0.955로 작은 면적에서도
+   손맛이 느껴지게 하되, CTA보다 가벼운 위계를 유지하기 위해 인셋 그림자·명도 하강은 주지 않음 */
 function QuickChip({
   label, active, onClick, mono = false, size = "md",
 }: {
   label: string; active: boolean; onClick: () => void; mono?: boolean; size?: "md" | "sm";
 }) {
+  const { handlers, tactileStyle } = useTactileSpring({ pressScale: 0.955, onPress: onClick });
+
   return (
-    <PressableButton
-      onClick={onClick}
-      className={`rounded-xl font-cond font-bold ${
-        size === "sm" ? "py-2 px-3.5 text-[13px]" : "px-3.5 py-2.5 text-sm"
-      } ${mono ? "tabular-nums" : ""}`}
-      style={
+    <button
+      type="button"
+      {...handlers}
+      className={`rounded-xl font-cond font-bold border ${
+        size === "sm" ? "py-1.5 px-3 text-[13px]" : "px-3.5 py-2.5 text-sm"
+      } ${mono ? "tabular-nums" : ""} ${
         active
-          ? { background: "rgba(211,255,82,0.12)", color: "var(--volt)", border: "1px solid var(--volt-glow-2)" }
-          : { background: "var(--pt-3)", color: "var(--ink-2)", border: "1px solid var(--pt-5)" }
-      }
+          ? "bg-[#D3FF52]/12 border-[#D3FF52]/35 text-[var(--volt)]"
+          : "bg-[#1E1E1E] border-white/10 text-ink-3"
+      }`}
+      style={tactileStyle}
     >
       {label}
-    </PressableButton>
+    </button>
   );
 }
 
 function QuickLogCard({
-  member, personalLogs, onUpdate, onOpenDetail, weekCount, monthCount,
+  member, personalLogs, onUpdate, onOpenDetail, weekCount, monthCount, hasTodayPtSession,
 }: {
   member: Member;
   personalLogs: PersonalLog[];
@@ -448,6 +458,7 @@ function QuickLogCard({
   onOpenDetail: () => void;
   weekCount: number;
   monthCount: number;
+  hasTodayPtSession: boolean;
 }) {
   const today = getTodayISO();
   const todayLog = useMemo(
@@ -455,7 +466,12 @@ function QuickLogCard({
     [personalLogs, today]
   );
 
-  const [step, setStep] = useState<QuickStep>(todayLog ? "done" : "attend");
+  /* 탭 재진입 시: "나중에 입력"으로 보류된 기록은 완료 화면이 아니라 바로 Step3(시간 선택)으로
+     복원해 마무리를 유도한다 */
+  const [step, setStep] = useState<QuickStep>(() => {
+    if (!todayLog) return "attend";
+    return todayLog.memo?.includes(DURATION_LATER) ? "duration" : "done";
+  });
   const [direction, setDirection] = useState<1 | -1>(1);
   const [logId, setLogId] = useState<string | null>(todayLog?.id ?? null);
   const [categories, setCategories] = useState<QuickCategoryKey[]>([]);
@@ -597,7 +613,7 @@ function QuickLogCard({
                 setDirection(1);
                 setStep("duration");
               }}
-              className="w-full h-12 rounded-xl flex items-center justify-center px-5 font-cond font-bold text-xs bg-gradient-to-b from-[#D3FF52]/18 to-[#D3FF52]/06 border border-[#D3FF52]/30 text-[var(--volt)] shadow-[inset_0_1px_0_rgba(255,255,255,0.15)] relative"
+              className="w-full h-12 rounded-xl flex items-center justify-center px-5 font-cond font-bold text-xs bg-gradient-to-b from-[#D3FF52]/20 to-[#D3FF52]/07 border border-[#D3FF52]/35 text-[var(--volt)] shadow-[inset_0_1px_0_rgba(255,255,255,0.15)] relative"
             >
               {(pressed) => (
                 <>
@@ -655,12 +671,12 @@ function QuickLogCard({
               {new Date(today).getMonth() + 1}월 {new Date(today).getDate()}일 ({DAYS[new Date(today).getDay()]})
             </span>
             <p className="font-bold text-ink-0 leading-snug relative" style={{ fontSize: 17 }}>
-              오늘 운동하러 오셨나요?
+              {hasTodayPtSession ? "오늘 수업 외에 개인 운동을 추가로 하셨나요?" : "오늘 운동하러 오셨나요?"}
             </p>
             <PressableButton
               onClick={handleAttend}
               disabled={saving}
-              className="w-full h-12 rounded-xl flex items-center justify-center px-5 font-cond font-bold text-sm bg-gradient-to-b from-[#D3FF52]/18 to-[#D3FF52]/06 border border-[#D3FF52]/30 text-[var(--volt)] shadow-[inset_0_1px_0_rgba(255,255,255,0.15)] relative"
+              className="w-full h-12 rounded-xl flex items-center justify-center px-5 font-cond font-bold text-sm bg-gradient-to-b from-[#D3FF52]/20 to-[#D3FF52]/07 border border-[#D3FF52]/35 text-[var(--volt)] shadow-[inset_0_1px_0_rgba(255,255,255,0.15)] relative"
             >
               {(pressed) => (
                 <>
@@ -687,6 +703,13 @@ function QuickLogCard({
 
         {step === "category" && (
           <div className="flex flex-col gap-3 relative">
+            <span
+              className="inline-flex items-center gap-1 self-start px-2 py-1 rounded-full text-[10px] font-cond font-bold tracking-wide leading-none"
+              style={{ background: "rgba(211,255,82,0.1)", color: "var(--volt)", border: "1px solid rgba(211,255,82,0.25)" }}
+            >
+              <Check size={10} strokeWidth={3} />
+              오늘 출석 기록됨
+            </span>
             <p className="font-bold text-ink-0 leading-snug" style={{ fontSize: 17 }}>
               어떤 운동을 하시나요?
             </p>
@@ -703,7 +726,7 @@ function QuickLogCard({
 
             {categories.includes("lower") && (
               <div className="flex flex-col gap-1.5 anim-fade-slide">
-                <span className="text-[11px] font-cond font-semibold text-ink-3">하체 세부 부위</span>
+                <span className="text-[11px] font-cond font-semibold text-ink-3">하체 세부 부위 (선택)</span>
                 <div className="flex flex-wrap gap-1.5">
                   {LOWER_PARTS.map((part) => (
                     <QuickChip
@@ -720,7 +743,7 @@ function QuickLogCard({
 
             {categories.includes("upper") && (
               <div className="flex flex-col gap-1.5 anim-fade-slide">
-                <span className="text-[11px] font-cond font-semibold text-ink-3">상체 세부 부위</span>
+                <span className="text-[11px] font-cond font-semibold text-ink-3">상체 세부 부위 (선택)</span>
                 <div className="flex flex-wrap gap-1.5">
                   {UPPER_PARTS.map((part) => (
                     <QuickChip
@@ -743,7 +766,7 @@ function QuickLogCard({
               disabled={categories.length === 0}
               className={`w-full h-12 rounded-xl flex items-center justify-center px-5 font-cond font-bold text-sm mt-1 relative ${
                 categories.length > 0
-                  ? "bg-gradient-to-b from-[#D3FF52]/18 to-[#D3FF52]/06 border border-[#D3FF52]/30 text-[var(--volt)] shadow-[inset_0_1px_0_rgba(255,255,255,0.15)]"
+                  ? "bg-gradient-to-b from-[#D3FF52]/20 to-[#D3FF52]/07 border border-[#D3FF52]/35 text-[var(--volt)] shadow-[inset_0_1px_0_rgba(255,255,255,0.15)]"
                   : "bg-white/[0.04] border border-white/10 text-white/35"
               }`}
             >
