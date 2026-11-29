@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, X, Dumbbell, Minus, Loader2, Check, ChevronDown, ChevronRight } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import {
@@ -14,6 +14,10 @@ import {
   genEntryId, formatWeightLabel, normalizeExerciseName,
   findLatestExerciseRecord, buildExerciseHistory, rankExercisesByFrequency,
 } from "@/lib/exerciseHistory";
+import {
+  type DetailModalDraft,
+  saveDetailDraft, loadDetailDraftForDate, clearDetailDraft,
+} from "@/lib/detailWorkoutDraft";
 
 /* ════════════════════════════════════════════════════════════════
    개인 운동 입력 모달 — WORKOUT 탭의 간편 기록 보조 경로, HOME 탭 캘린더의
@@ -175,16 +179,49 @@ export function PersonalWorkoutModal({
   onPB: (n: string) => void;
 }) {
   const [date,            setDate]            = useState(initialDate || getTodayISO());
-  const [exerciseName,    setExerciseName]    = useState("");
-  const [sets,            setSets]            = useState<SetEntry[]>(() => [{ id: genEntryId("set"), weight: 20, reps: 12 }]);
-  const [openSetId,       setOpenSetId]       = useState(sets[0].id);
+
+  /* 오늘 날짜 기록일 때만 작성 중 초안을 복원 — 과거 날짜 백필(HOME 탭)은 대상이 아님 */
+  const [restoredDraft]                       = useState<DetailModalDraft | null>(() => {
+    const todayISO = getTodayISO();
+    if ((initialDate || todayISO) !== todayISO) return null;
+    return loadDetailDraftForDate(todayISO);
+  });
+
+  const [exerciseName,    setExerciseName]    = useState(() => restoredDraft?.activeExerciseName ?? "");
+  const [sets,            setSets]            = useState<SetEntry[]>(() =>
+    restoredDraft && restoredDraft.activeSets.length > 0
+      ? restoredDraft.activeSets
+      : [{ id: genEntryId("set"), weight: 20, reps: 12 }]
+  );
+  const [openSetId,       setOpenSetId]       = useState(sets[sets.length - 1].id);
   const [weightStep,      setWeightStep]      = useState<2.5 | 5>(5);
   const [intensity,       setIntensity]       = useState(6);
   const [condition,       setCondition]       = useState(5);
   const [workoutMemo,     setWorkoutMemo]     = useState("");
   const [detailsExpanded, setDetailsExpanded] = useState(false);
-  const [draftExercises,  setDraftExercises]  = useState<LoggedExerciseDraft[]>([]);
+  const [draftExercises,  setDraftExercises]  = useState<LoggedExerciseDraft[]>(() =>
+    restoredDraft ? restoredDraft.queuedExercises.map((q) => ({ id: q.id, name: q.name, sets: q.sets })) : []
+  );
   const [saving,          setSaving]          = useState(false);
+
+  /* 오늘 날짜로 작성 중일 때만 입력값을 자동 저장 — 모달을 닫거나 다른 화면/탭으로 나갔다가
+     다시 들어와도 이어서 입력할 수 있게 한다. 최종 저장이 성공했을 때만 clearDetailDraft로 비움 */
+  useEffect(() => {
+    const todayISO = getTodayISO();
+    if (date !== todayISO) return;
+    const hasContent = exerciseName.trim().length > 0 || draftExercises.length > 0;
+    if (!hasContent) {
+      clearDetailDraft();
+      return;
+    }
+    saveDetailDraft({
+      date: todayISO,
+      activeExerciseName: exerciseName,
+      activeSets: sets,
+      queuedExercises: draftExercises.map((d) => ({ id: d.id, name: d.name, sets: d.sets })),
+      updatedAt: Date.now(),
+    });
+  }, [date, exerciseName, sets, draftExercises]);
 
   /* 회원의 PT 세션 + 개인 운동 전체 기록 — 개인화 추천·자동완성·직전 기록 프리필에 공용 사용 */
   const exerciseHistory = useMemo(
@@ -317,6 +354,7 @@ export function PersonalWorkoutModal({
 
     setSaving(false);
     if (!error) {
+      clearDetailDraft();
       pending.forEach((d) => {
         const pb = pbMap.get(d.name) ?? 0;
         if (pb > 0 && d.sets.some((s) => calcOneRM(s.weight, s.reps) > pb)) onPB(d.name);

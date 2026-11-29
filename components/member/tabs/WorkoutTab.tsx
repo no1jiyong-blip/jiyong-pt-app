@@ -2,7 +2,7 @@
 
 import { useState, useMemo, useEffect } from "react";
 import {
-  Trophy, Loader2,
+  Trophy, Loader2, Plus, Dumbbell,
   ChevronDown, ChevronRight, ChevronLeft, Check, Zap, Clock,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
@@ -12,6 +12,7 @@ import {
 } from "@/lib/types";
 import { getTodayISO } from "@/lib/utils";
 import { useTactilePress, type FeedbackTier } from "@/lib/tactileFeedback";
+import { computeTodayWorkoutState, isPendingWorkoutMemo, DURATION_LATER_LABEL } from "@/lib/todayWorkoutState";
 import { Confetti } from "@/components/shared/Confetti";
 import { PersonalWorkoutModal } from "@/components/shared/PersonalWorkoutModal";
 import { TabHeader } from "@/components/member/TabHeader";
@@ -315,12 +316,6 @@ type FeelingValue = (typeof FEELING_CHOICES)[number]["value"];
 
 const PAIN_AREAS = ["허리", "무릎", "어깨", "목·승모근", "고관절·발목"];
 
-/* 운동을 아직 끝내지 않은 경우를 위한 시간 선택 보류 마커 — personal_logs.memo에 그대로 저장되어
-   새로고침 후에도 "시간 미입력" 상태를 식별할 수 있게 한다 (이전 버전의 "나중에 입력" 마커도 함께 인식) */
-const DURATION_LATER_LABEL = "아직 운동 중";
-const isPendingMemo = (memo?: string | null) =>
-  !!memo && (memo.includes(DURATION_LATER_LABEL) || memo.includes("나중에 입력"));
-
 /* memo 문자열에서 "오늘의 느낌"과 "불편 부위"를 복원 (저장 형식: "시간 · 느낌 · 불편: 부위1·부위2") */
 function parseMemo(memo?: string | null): { feeling: FeelingValue | null; painAreas: string[] } {
   if (!memo) return { feeling: null, painAreas: [] };
@@ -469,30 +464,39 @@ function QuickLogCard({
 }) {
   const today = getTodayISO();
 
-  const todayLog = useMemo(
-    () => personalLogs.find((l) => l.log_date === today) ?? null,
-    [personalLogs, today]
-  );
+  /* 오늘 날짜의 "완료/진행 중" 여부는 todayLog(간편 기록이 추적하는 단일 row)가
+     아니라 오늘 자 personal_logs 전체에서 파생시킨다 — 상세 기록 모달로 별도
+     종목을 추가해도(= todayLog와 다른 row) 완료 상태가 정확히 반영되고, 탭을
+     벗어났다가 재진입해도(= prop 기반이라 매 렌더마다 최신값) 유지된다 */
+  const todayState = useMemo(() => computeTodayWorkoutState(personalLogs, today), [personalLogs, today]);
+
+  /* 간편 기록이 이어서 다룰 수 있는 "재개 가능한" row — 출석만 한 상태(출석
+     placeholder) 또는 시간 미입력(아직 운동 중) 상태만 해당. 이미 완료된
+     row는 어느 경로로 만들어졌는지 알 수 없으므로 간편 기록이 덮어쓰지 않음 */
+  const todayLog = useMemo(() => {
+    const rows = personalLogs.filter((l) => l.log_date === today);
+    return (
+      rows.find((r) => r.exercise_name === "출석" && !r.memo) ??
+      rows.find((r) => isPendingWorkoutMemo(r.memo)) ??
+      null
+    );
+  }, [personalLogs, today]);
 
   /* 직전 완료 기록(오늘이 아닌 가장 최근의 완전히 끝난 기록) — Step2 원탭 재사용 버튼용 */
   const lastCompletedLog = useMemo(() => {
     return (
       [...personalLogs]
-        .filter((l) => l.log_date !== today && l.exercise_name !== "출석" && !isPendingMemo(l.memo))
+        .filter((l) => l.log_date !== today && l.exercise_name !== "출석" && !isPendingWorkoutMemo(l.memo))
         .sort((a, b) => b.log_date.localeCompare(a.log_date))[0] ?? null
     );
   }, [personalLogs, today]);
 
-  /* 로그 상태에 따라 보여줄 단계 결정 — 출석만 하고 세부 기록이 없으면 "attended"(기록 유도 카드)로,
-     시간이 "아직 운동 중"으로 보류된 경우 바로 Step3으로, 그 외 완전히 끝난 기록은 "done"으로 복원 */
-  const resolveStep = (log: PersonalLog | null): QuickStep => {
-    if (!log) return "attend";
-    if (isPendingMemo(log.memo)) return "duration";
-    if (log.exercise_name === "출석" && !log.memo) return "attended";
-    return "done";
-  };
-
-  const [step, setStep] = useState<QuickStep>(() => resolveStep(todayLog));
+  const [step, setStep] = useState<QuickStep>(() => {
+    if (!todayLog) return "attend";
+    if (isPendingWorkoutMemo(todayLog.memo)) return "duration";
+    if (todayLog.exercise_name === "출석" && !todayLog.memo) return "attended";
+    return "attend";
+  });
   const [direction, setDirection] = useState<1 | -1>(1);
   const [logId, setLogId] = useState<string | null>(todayLog?.id ?? null);
   const [categories, setCategories] = useState<QuickCategoryKey[]>([]);
@@ -511,7 +515,7 @@ function QuickLogCard({
   const [painExpanded, setPainExpanded] = useState(() => parseMemo(todayLog?.memo).painAreas.length > 0);
 
   /* 종류·부위는 저장했지만 시간은 "아직 운동 중"으로 보류한 상태 — 새로고침해도 memo로 식별됨 */
-  const durationPending = isPendingMemo(todayLog?.memo);
+  const durationPending = todayState.inProgress;
 
   const toggleCategory = (key: QuickCategoryKey) =>
     setCategories((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
@@ -605,49 +609,45 @@ function QuickLogCard({
     else if (step === "category") setStep("attended");
   };
 
-  /* 오늘 자 간편 기록/출석을 초기화하고 Step1부터 다시 진행 (완료 화면 전용 — 테스트·재입력용) */
-  const handleRestart = async () => {
-    setDirection(-1);
-    if (logId) {
-      await supabase.from("personal_logs").delete().eq("id", logId);
+  /* 완료 카드에서 "기록 추가하기" — 간편 기록이 아직 끝내지 못한 row(출석만 했거나 시간
+     미입력)를 들고 있으면 그대로 이어서 마무리하고, 이미 완료된 상태라면(오늘 다른 기록이
+     먼저 완료된 경우 포함) logId를 비워 새 간편 기록 row부터 시작한다 */
+  const handleAddMore = () => {
+    setDirection(1);
+    if (todayLog && logId === todayLog.id) {
+      setStep(isPendingWorkoutMemo(todayLog.memo) ? "duration" : "category");
+      return;
     }
     setLogId(null);
     setCategories([]);
     setLowerParts([]);
     setCardioItems([]);
     setMissionItems([]);
-    setSummary(null);
     setFeelingValue(null);
     setPainAreas([]);
     setPainExpanded(false);
     setStep("attend");
-    onUpdate();
   };
 
-  if (step === "done") {
+  /* step === "done"(방금 저장해 아직 personalLogs prop이 갱신되기 전인 순간의 로컬 상태)과
+     todayState.workoutCompleted(prop 기반, 재진입·새로고침에도 유지되는 값) 중 하나라도 true면
+     완료 카드를 보여준다 — 저장 직후 반영 지연으로 잠깐 빈 화면이 뜨는 것을 막는다 */
+  if (step === "done" || todayState.workoutCompleted) {
+    const displaySummary = summary ?? todayState.summaryText ?? null;
     return (
       <StepMotionContainer stepKey="done" direction={direction}>
         <div className="pt-card flex flex-col gap-3" style={{ padding: 20 }}>
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <span
-                className="w-6 h-6 rounded-full flex items-center justify-center shrink-0"
-                style={{ background: "rgba(211,255,82,0.12)" }}
-              >
-                <Check size={14} className="text-volt" strokeWidth={3} />
-              </span>
-              <span className="text-sm font-cond font-bold text-ink-0">오늘 운동 기록 완료</span>
-            </div>
-            <button
-              type="button"
-              onClick={handleRestart}
-              className="tap-haptic text-[11px] font-cond font-bold text-ink-4 shrink-0"
+          <div className="flex items-center gap-2">
+            <span
+              className="w-6 h-6 rounded-full flex items-center justify-center shrink-0"
+              style={{ background: "rgba(211,255,82,0.12)" }}
             >
-              다시 기록하기
-            </button>
+              <Check size={14} className="text-volt" strokeWidth={3} />
+            </span>
+            <span className="text-sm font-cond font-bold text-ink-0">오늘 운동 기록 완료</span>
           </div>
-          {summary && (
-            <p className="text-sm font-cond font-semibold text-ink-1 leading-relaxed">{summary}</p>
+          {displaySummary && (
+            <p className="text-sm font-cond font-semibold text-ink-1 leading-relaxed">{displaySummary}</p>
           )}
 
           {weekCount > 0 && (
@@ -662,35 +662,26 @@ function QuickLogCard({
             </div>
           )}
 
-          {durationPending && (
+          <div className="flex gap-2 pt-1">
             <PressableButton
-              onClick={() => {
-                setDirection(1);
-                setStep("duration");
-              }}
-              className="w-full h-12 rounded-xl flex items-center justify-center px-5 font-cond font-bold text-xs bg-gradient-to-b from-[#D3FF52]/20 to-[#D3FF52]/07 border border-[#D3FF52]/35 text-[var(--volt)] shadow-[inset_0_1px_0_rgba(255,255,255,0.15)] relative"
+              onClick={handleAddMore}
+              tier="cta"
+              className="flex-1 rounded-xl flex items-center justify-center gap-1.5 font-cond font-bold text-xs bg-[#D3FF52]/08 border border-[#D3FF52]/20 text-[var(--volt)]"
+              style={{ height: 44 }}
             >
-              {(pressed) => (
-                <>
-                  운동 다 하셨나요? 시간 입력하기
-                  <ChevronRight
-                    size={14}
-                    strokeWidth={2.5}
-                    className="opacity-70 absolute right-4 top-1/2 transition-transform duration-150"
-                    style={{ transform: pressed ? "translateY(-50%) translateX(4px)" : "translateY(-50%)" }}
-                  />
-                </>
-              )}
+              <Plus size={13} strokeWidth={3} />
+              기록 추가하기
             </PressableButton>
-          )}
-
-          <button
-            type="button"
-            onClick={onOpenDetail}
-            className="tap-haptic text-xs font-cond font-bold text-ink-3 text-left w-fit"
-          >
-            + 종목·무게 상세 기록하기
-          </button>
+            <PressableButton
+              onClick={onOpenDetail}
+              tier="cta"
+              className="flex-1 rounded-xl flex items-center justify-center gap-1.5 font-cond font-bold text-xs bg-[#D3FF52]/08 border border-[#D3FF52]/20 text-[var(--volt)]"
+              style={{ height: 44 }}
+            >
+              <Dumbbell size={13} />
+              상세 종목 기록
+            </PressableButton>
+          </div>
         </div>
       </StepMotionContainer>
     );
