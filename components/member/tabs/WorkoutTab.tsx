@@ -330,14 +330,16 @@ function PressableButton({
 }
 
 function QuickChip({
-  label, active, onClick, mono = false,
+  label, active, onClick, mono = false, size = "md",
 }: {
-  label: string; active: boolean; onClick: () => void; mono?: boolean;
+  label: string; active: boolean; onClick: () => void; mono?: boolean; size?: "md" | "sm";
 }) {
   return (
     <PressableButton
       onClick={onClick}
-      className={`px-3.5 py-2.5 rounded-xl text-sm font-cond font-bold ${mono ? "tabular-nums" : ""}`}
+      className={`rounded-xl font-cond font-bold ${
+        size === "sm" ? "py-2 px-3.5 text-[13px]" : "px-3.5 py-2.5 text-sm"
+      } ${mono ? "tabular-nums" : ""}`}
       style={
         active
           ? { background: "rgba(211,255,82,0.12)", color: "var(--volt)", border: "1px solid var(--volt-glow-2)" }
@@ -534,11 +536,11 @@ function QuickLogCard({
       )}
 
       {step === "category" && (
-        <>
-          <p className="font-bold text-ink-0 leading-snug relative" style={{ fontSize: 17 }}>
+        <div className="flex flex-col gap-3 relative">
+          <p className="font-bold text-ink-0 leading-snug" style={{ fontSize: 17 }}>
             어떤 운동을 하시나요?
           </p>
-          <div className="flex flex-wrap gap-2 relative">
+          <div className="flex flex-wrap gap-2">
             {QUICK_CATEGORIES.map((cat) => (
               <QuickChip
                 key={cat.key}
@@ -550,15 +552,16 @@ function QuickLogCard({
           </div>
 
           {categories.includes("lower") && (
-            <div className="flex flex-col gap-2 anim-fade-slide relative">
-              <span className="text-[11px] font-cond font-semibold text-ink-3">어느 부위인가요?</span>
-              <div className="flex flex-wrap gap-2">
+            <div className="flex flex-col gap-1.5 anim-fade-slide">
+              <span className="text-[11px] font-cond font-semibold text-ink-3">하체 세부 부위</span>
+              <div className="flex flex-wrap gap-1.5">
                 {LOWER_PARTS.map((part) => (
                   <QuickChip
                     key={part}
                     label={part}
                     active={lowerParts.includes(part)}
                     onClick={() => toggleLowerPart(part)}
+                    size="sm"
                   />
                 ))}
               </div>
@@ -566,15 +569,16 @@ function QuickLogCard({
           )}
 
           {categories.includes("upper") && (
-            <div className="flex flex-col gap-2 anim-fade-slide relative">
-              <span className="text-[11px] font-cond font-semibold text-ink-3">어느 부위인가요?</span>
-              <div className="flex flex-wrap gap-2">
+            <div className="flex flex-col gap-1.5 anim-fade-slide">
+              <span className="text-[11px] font-cond font-semibold text-ink-3">상체 세부 부위</span>
+              <div className="flex flex-wrap gap-1.5">
                 {UPPER_PARTS.map((part) => (
                   <QuickChip
                     key={part}
                     label={part}
                     active={upperParts.includes(part)}
                     onClick={() => toggleUpperPart(part)}
+                    size="sm"
                   />
                 ))}
               </div>
@@ -584,13 +588,13 @@ function QuickLogCard({
           <PressableButton
             onClick={() => setStep("duration")}
             disabled={categories.length === 0}
-            className={`w-full rounded-2xl flex items-center justify-between px-5 font-cond font-bold text-sm mt-1 relative ${
+            className={`w-full rounded-2xl flex items-center justify-center px-5 font-cond font-bold text-sm mt-1 relative ${
               categories.length > 0
                 ? "bg-gradient-to-b from-[#D3FF52]/18 to-[#D3FF52]/06 border border-[#D3FF52]/30"
                 : "border"
             }`}
             style={{
-              height: 52,
+              height: 48,
               color: categories.length > 0 ? "var(--volt)" : "var(--ink-4)",
               background: categories.length > 0 ? undefined : "var(--pt-3)",
               borderColor: categories.length > 0 ? undefined : "var(--pt-5)",
@@ -598,9 +602,14 @@ function QuickLogCard({
             }}
           >
             다음
-            <ChevronRight size={16} strokeWidth={2.5} className="opacity-70" />
+            <ChevronRight
+              size={16}
+              strokeWidth={2.5}
+              className="opacity-70 absolute top-1/2 -translate-y-1/2"
+              style={{ right: 20 }}
+            />
           </PressableButton>
-        </>
+        </div>
       )}
 
       {step === "duration" && (
