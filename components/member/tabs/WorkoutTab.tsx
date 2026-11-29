@@ -75,6 +75,23 @@ export function WorkoutTab({ member, sessions, recordsBySession, personalLogs, o
     return map;
   }, [sessions, recordsBySession]);
 
+  /* 이번 주 개인 운동 일수(중복 날짜 제거) — 섹션 뱃지 & 완료 화면 성취 문구에 공통으로 사용 */
+  const weekCount = useMemo(() => {
+    const today = getTodayISO();
+    const d = new Date(today);
+    const dow = d.getDay();
+    d.setDate(d.getDate() - (dow === 0 ? 6 : dow - 1));
+    const start = d.toISOString().slice(0, 10);
+    return new Set(personalLogs.filter((l) => l.log_date >= start && l.log_date <= today).map((l) => l.log_date)).size;
+  }, [personalLogs]);
+
+  /* 이번 달 개인 운동 일수(중복 날짜 제거) */
+  const monthCount = useMemo(() => {
+    const today = getTodayISO();
+    const start = `${today.slice(0, 7)}-01`;
+    return new Set(personalLogs.filter((l) => l.log_date >= start && l.log_date <= today).map((l) => l.log_date)).size;
+  }, [personalLogs]);
+
   /* 기간 필터 시작일 */
   const periodStart = useMemo(() => {
     const now = new Date();
@@ -176,7 +193,7 @@ export function WorkoutTab({ member, sessions, recordsBySession, personalLogs, o
           </span>
           <span className="px-2.5 py-1 rounded-full text-[10px] font-cond font-bold leading-none tabular-nums"
             style={{ background: "var(--pt-3)", color: "var(--ink-2)", border: "1px solid var(--pt-5)" }}>
-            {personalLogs.length}건 기록됨
+            이번 주 {weekCount}회 운동
           </span>
         </div>
 
@@ -186,6 +203,8 @@ export function WorkoutTab({ member, sessions, recordsBySession, personalLogs, o
           personalLogs={personalLogs}
           onUpdate={onUpdate}
           onOpenDetail={() => setShowForm(true)}
+          weekCount={weekCount}
+          monthCount={monthCount}
         />
 
         {showForm && (
@@ -421,12 +440,14 @@ function QuickChip({
 }
 
 function QuickLogCard({
-  member, personalLogs, onUpdate, onOpenDetail,
+  member, personalLogs, onUpdate, onOpenDetail, weekCount, monthCount,
 }: {
   member: Member;
   personalLogs: PersonalLog[];
   onUpdate: () => void;
   onOpenDetail: () => void;
+  weekCount: number;
+  monthCount: number;
 }) {
   const today = getTodayISO();
   const todayLog = useMemo(
@@ -454,20 +475,6 @@ function QuickLogCard({
 
   /* 종류·부위는 저장했지만 시간은 "나중에 입력"으로 보류한 상태 — 새로고침해도 memo로 식별됨 */
   const durationPending = !!todayLog?.memo?.includes(DURATION_LATER);
-
-  /* 이번 주 / 이번 달 개인 운동 일수(누적 기록 기반 성취 문구용) — 날짜 중복 제거해 "일" 단위로 집계 */
-  const weekCount = useMemo(() => {
-    const d = new Date(today);
-    const dow = d.getDay();
-    d.setDate(d.getDate() - (dow === 0 ? 6 : dow - 1));
-    const start = d.toISOString().slice(0, 10);
-    return new Set(personalLogs.filter((l) => l.log_date >= start && l.log_date <= today).map((l) => l.log_date)).size;
-  }, [personalLogs, today]);
-
-  const monthCount = useMemo(() => {
-    const start = `${today.slice(0, 7)}-01`;
-    return new Set(personalLogs.filter((l) => l.log_date >= start && l.log_date <= today).map((l) => l.log_date)).size;
-  }, [personalLogs, today]);
 
   const toggleCategory = (key: QuickCategoryKey) =>
     setCategories((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
@@ -590,11 +597,19 @@ function QuickLogCard({
                 setDirection(1);
                 setStep("duration");
               }}
-              className="w-full rounded-xl flex items-center justify-between px-4 font-cond font-bold text-xs bg-gradient-to-b from-[#D3FF52]/14 to-[#D3FF52]/05 border border-[#D3FF52]/25 relative"
-              style={{ height: 40, color: "var(--volt)" }}
+              className="w-full h-12 rounded-xl flex items-center justify-center px-5 font-cond font-bold text-xs bg-gradient-to-b from-[#D3FF52]/18 to-[#D3FF52]/06 border border-[#D3FF52]/30 text-[var(--volt)] shadow-[inset_0_1px_0_rgba(255,255,255,0.15)] relative"
             >
-              <span>운동 다 하셨나요? 시간 입력하기</span>
-              <ChevronRight size={14} strokeWidth={2.5} className="opacity-70" />
+              {(pressed) => (
+                <>
+                  운동 다 하셨나요? 시간 입력하기
+                  <ChevronRight
+                    size={14}
+                    strokeWidth={2.5}
+                    className="opacity-70 absolute right-4 top-1/2 transition-transform duration-150"
+                    style={{ transform: pressed ? "translateY(-50%) translateX(4px)" : "translateY(-50%)" }}
+                  />
+                </>
+              )}
             </PressableButton>
           )}
 
@@ -612,8 +627,8 @@ function QuickLogCard({
 
   return (
     <div
-      className="pt-card flex flex-col gap-4 relative overflow-hidden"
-      style={{ padding: 20, borderTop: "1px solid rgba(255,255,255,0.1)" }}
+      className="pt-card flex flex-col gap-3 relative overflow-hidden"
+      style={{ paddingTop: 18, paddingBottom: 18, paddingLeft: 20, paddingRight: 20, borderTop: "1px solid rgba(255,255,255,0.1)" }}
     >
       {/* 우측 상단 아주 은은한 포인트 광원 — Step1~3 공통 표면 디테일 */}
       <div
@@ -635,7 +650,7 @@ function QuickLogCard({
 
       <StepMotionContainer stepKey={step} direction={direction}>
         {step === "attend" && (
-          <div className="flex flex-col gap-4 relative">
+          <div className="flex flex-col gap-3 relative">
             <span className="text-[11px] font-cond font-semibold text-ink-3 tabular-nums leading-none relative">
               {new Date(today).getMonth() + 1}월 {new Date(today).getDate()}일 ({DAYS[new Date(today).getDay()]})
             </span>
@@ -645,8 +660,7 @@ function QuickLogCard({
             <PressableButton
               onClick={handleAttend}
               disabled={saving}
-              className="w-full rounded-2xl flex items-center justify-between px-5 font-cond font-bold text-sm bg-gradient-to-b from-[#D3FF52]/18 to-[#D3FF52]/06 border border-[#D3FF52]/30 relative"
-              style={{ height: 52, color: "var(--volt)", boxShadow: "inset 0 1px 0 rgba(255,255,255,0.15)" }}
+              className="w-full h-12 rounded-xl flex items-center justify-center px-5 font-cond font-bold text-sm bg-gradient-to-b from-[#D3FF52]/18 to-[#D3FF52]/06 border border-[#D3FF52]/30 text-[var(--volt)] shadow-[inset_0_1px_0_rgba(255,255,255,0.15)] relative"
             >
               {(pressed) => (
                 <>
@@ -662,8 +676,8 @@ function QuickLogCard({
                   <ChevronRight
                     size={16}
                     strokeWidth={2.5}
-                    className="opacity-70 transition-transform duration-150"
-                    style={{ transform: pressed ? "translateX(4px)" : "translateX(0)" }}
+                    className="opacity-70 absolute right-4 top-1/2 transition-transform duration-150"
+                    style={{ transform: pressed ? "translateY(-50%) translateX(4px)" : "translateY(-50%)" }}
                   />
                 </>
               )}
@@ -727,26 +741,23 @@ function QuickLogCard({
                 setStep("duration");
               }}
               disabled={categories.length === 0}
-              className={`w-full rounded-2xl flex items-center justify-center px-5 font-cond font-bold text-sm mt-1 relative ${
+              className={`w-full h-12 rounded-xl flex items-center justify-center px-5 font-cond font-bold text-sm mt-1 relative ${
                 categories.length > 0
-                  ? "bg-gradient-to-b from-[#D3FF52]/18 to-[#D3FF52]/06 border border-[#D3FF52]/30"
-                  : "border"
+                  ? "bg-gradient-to-b from-[#D3FF52]/18 to-[#D3FF52]/06 border border-[#D3FF52]/30 text-[var(--volt)] shadow-[inset_0_1px_0_rgba(255,255,255,0.15)]"
+                  : "bg-white/[0.04] border border-white/10 text-white/35"
               }`}
-              style={{
-                height: 48,
-                color: categories.length > 0 ? "var(--volt)" : "var(--ink-4)",
-                background: categories.length > 0 ? undefined : "var(--pt-3)",
-                borderColor: categories.length > 0 ? undefined : "var(--pt-5)",
-                boxShadow: categories.length > 0 ? "inset 0 1px 0 rgba(255,255,255,0.15)" : undefined,
-              }}
             >
-              다음
-              <ChevronRight
-                size={16}
-                strokeWidth={2.5}
-                className="opacity-70 absolute top-1/2 -translate-y-1/2"
-                style={{ right: 20 }}
-              />
+              {(pressed) => (
+                <>
+                  다음
+                  <ChevronRight
+                    size={16}
+                    strokeWidth={2.5}
+                    className="opacity-70 absolute right-4 top-1/2 transition-transform duration-150"
+                    style={{ transform: pressed ? "translateY(-50%) translateX(4px)" : "translateY(-50%)" }}
+                  />
+                </>
+              )}
             </PressableButton>
           </div>
         )}
