@@ -273,6 +273,10 @@ type QuickCategoryKey = (typeof QUICK_CATEGORIES)[number]["key"];
 const LOWER_PARTS = ["엉덩이", "뒷허벅지", "앞허벅지"];
 const UPPER_PARTS = ["어깨", "등", "가슴", "팔"];
 const QUICK_DURATIONS = ["20분", "30분", "40분", "50분", "60분", "90분 이상"];
+/* 운동을 아직 끝내지 않은 경우를 위한 시간 선택 보류 마커 — personal_logs.memo에 그대로 저장되어
+   새로고침 후에도 "시간 미입력" 상태를 식별할 수 있게 한다 */
+const DURATION_LATER = "나중에 입력";
+const CONDITION_TAGS = ["가뿐함", "보통", "피곤함"] as const;
 
 function buildQuickSummary(categories: QuickCategoryKey[], lowerParts: string[], upperParts: string[]) {
   return categories
@@ -442,6 +446,28 @@ function QuickLogCard({
       ? `${todayLog.workout_memo || todayLog.exercise_name}${todayLog.memo ? ` · ${todayLog.memo}` : ""}`
       : null
   );
+  /* memo에 저장해둔 컨디션 태그를 복원 (예: "60분 · 가뿐함" → "가뿐함") */
+  const [conditionTag, setConditionTag] = useState<string | null>(() => {
+    const tail = todayLog?.memo?.split(" · ").pop();
+    return tail && (CONDITION_TAGS as readonly string[]).includes(tail) ? tail : null;
+  });
+
+  /* 종류·부위는 저장했지만 시간은 "나중에 입력"으로 보류한 상태 — 새로고침해도 memo로 식별됨 */
+  const durationPending = !!todayLog?.memo?.includes(DURATION_LATER);
+
+  /* 이번 주 / 이번 달 개인 운동 일수(누적 기록 기반 성취 문구용) — 날짜 중복 제거해 "일" 단위로 집계 */
+  const weekCount = useMemo(() => {
+    const d = new Date(today);
+    const dow = d.getDay();
+    d.setDate(d.getDate() - (dow === 0 ? 6 : dow - 1));
+    const start = d.toISOString().slice(0, 10);
+    return new Set(personalLogs.filter((l) => l.log_date >= start && l.log_date <= today).map((l) => l.log_date)).size;
+  }, [personalLogs, today]);
+
+  const monthCount = useMemo(() => {
+    const start = `${today.slice(0, 7)}-01`;
+    return new Set(personalLogs.filter((l) => l.log_date >= start && l.log_date <= today).map((l) => l.log_date)).size;
+  }, [personalLogs, today]);
 
   const toggleCategory = (key: QuickCategoryKey) =>
     setCategories((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
@@ -449,6 +475,8 @@ function QuickLogCard({
     setLowerParts((prev) => (prev.includes(part) ? prev.filter((p) => p !== part) : [...prev, part]));
   const toggleUpperPart = (part: string) =>
     setUpperParts((prev) => (prev.includes(part) ? prev.filter((p) => p !== part) : [...prev, part]));
+  const selectCondition = (tag: string) =>
+    setConditionTag((prev) => (prev === tag ? null : tag));
 
   /* Step 1 — 출석만으로 즉시 저장 (히스토리·출석 캘린더 반영). 이미 출석한 상태(이전 버튼으로
      돌아온 경우)라면 중복 insert 없이 바로 다음 단계로만 이동 */
@@ -472,21 +500,29 @@ function QuickLogCard({
     }
   };
 
-  /* Step 3 — 운동 시간 선택 즉시 Step1 로그를 종류·부위·시간으로 업데이트 */
-  const handleDuration = async (duration: string) => {
+  /* Step 3 — 시간(또는 "나중에 입력") 선택 즉시 Step1 로그를 종류·부위·시간(+컨디션)으로 업데이트.
+     categories가 비어 있으면(완료 화면에서 "시간 입력하기"로 재진입한 경우) 이미 저장된
+     workout_memo/exercise_name을 그대로 재사용해 종류·부위 선택을 다시 반복하지 않게 한다. */
+  const finalizeLog = async (durationLabel: string) => {
     if (!logId) return;
     setDirection(1);
     setSaving(true);
-    const finalSummary = buildQuickSummary(categories, lowerParts, upperParts);
+    const finalSummary =
+      categories.length > 0
+        ? buildQuickSummary(categories, lowerParts, upperParts)
+        : todayLog?.workout_memo || todayLog?.exercise_name || "운동";
+    const finalMemo = conditionTag ? `${durationLabel} · ${conditionTag}` : durationLabel;
     await supabase
       .from("personal_logs")
-      .update({ exercise_name: finalSummary, workout_memo: finalSummary, memo: duration })
+      .update({ exercise_name: finalSummary, workout_memo: finalSummary, memo: finalMemo })
       .eq("id", logId);
     setSaving(false);
-    setSummary(`${finalSummary} · ${duration}`);
+    setSummary(`${finalSummary} · ${finalMemo}`);
     setStep("done");
     onUpdate();
   };
+  const handleDuration = (duration: string) => finalizeLog(duration);
+  const handleSkipDuration = () => finalizeLog(DURATION_LATER);
 
   /* 바로 직전 단계로 한 단계씩 복귀 (Step3→Step2, Step2→Step1) — 로컬 상태만 변경, 저장된 데이터는 유지 */
   const handleBack = () => {
@@ -535,6 +571,33 @@ function QuickLogCard({
           {summary && (
             <p className="text-sm font-cond font-semibold text-ink-1 leading-relaxed">{summary}</p>
           )}
+
+          {weekCount > 0 && (
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <Trophy size={12} className="text-volt shrink-0" />
+              <span className="text-[11px] font-cond font-bold text-volt leading-none">
+                이번 주 {weekCount}번째 운동 완료!
+              </span>
+              <span className="text-[10px] font-cond text-ink-4 tabular-nums leading-none">
+                · 이번 달 {monthCount}회 달성 중
+              </span>
+            </div>
+          )}
+
+          {durationPending && (
+            <PressableButton
+              onClick={() => {
+                setDirection(1);
+                setStep("duration");
+              }}
+              className="w-full rounded-xl flex items-center justify-between px-4 font-cond font-bold text-xs bg-gradient-to-b from-[#D3FF52]/14 to-[#D3FF52]/05 border border-[#D3FF52]/25 relative"
+              style={{ height: 40, color: "var(--volt)" }}
+            >
+              <span>운동 다 하셨나요? 시간 입력하기</span>
+              <ChevronRight size={14} strokeWidth={2.5} className="opacity-70" />
+            </PressableButton>
+          )}
+
           <button
             type="button"
             onClick={onOpenDetail}
@@ -698,6 +761,30 @@ function QuickLogCard({
                 <QuickChip key={d} label={d} active={false} mono onClick={() => handleDuration(d)} />
               ))}
             </div>
+
+            <div className="flex flex-col gap-1.5 relative">
+              <span className="text-[11px] font-cond font-semibold text-ink-3">오늘 컨디션은 어떠셨나요? (선택)</span>
+              <div className="flex gap-1.5">
+                {CONDITION_TAGS.map((tag) => (
+                  <QuickChip
+                    key={tag}
+                    label={tag}
+                    active={conditionTag === tag}
+                    onClick={() => selectCondition(tag)}
+                    size="sm"
+                  />
+                ))}
+              </div>
+            </div>
+
+            <PressableButton
+              onClick={handleSkipDuration}
+              disabled={saving}
+              className="w-full rounded-xl flex items-center justify-center font-cond font-semibold text-xs text-ink-3 relative"
+              style={{ height: 40, background: "var(--pt-3)", border: "1px solid var(--pt-5)" }}
+            >
+              아직 운동 중 · 나중에 입력
+            </PressableButton>
           </div>
         )}
       </StepMotionContainer>
