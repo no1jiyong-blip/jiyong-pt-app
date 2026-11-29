@@ -397,24 +397,38 @@ function QuickLogCard({
   }
 
   return (
-    <div className="pt-card flex flex-col gap-4" style={{ padding: 20 }}>
+    <div
+      className="pt-card flex flex-col gap-4 relative overflow-hidden"
+      style={{
+        padding: 20,
+        ...(step === "attend" ? { borderTop: "1px solid rgba(255,255,255,0.1)" } : {}),
+      }}
+    >
       {step === "attend" && (
         <>
-          <span className="text-[11px] font-cond font-semibold text-ink-3 tabular-nums leading-none">
+          {/* 우측 상단 아주 은은한 포인트 광원 */}
+          <div
+            className="absolute inset-0 pointer-events-none"
+            style={{ background: "radial-gradient(circle at top right, rgba(211,255,82,0.04) 0%, transparent 55%)" }}
+          />
+
+          <span className="text-[11px] font-cond font-semibold text-ink-3 tabular-nums leading-none relative">
             {new Date(today).getMonth() + 1}월 {new Date(today).getDate()}일 ({DAYS[new Date(today).getDay()]})
           </span>
-          <p className="font-bold text-ink-0 leading-snug" style={{ fontSize: 17 }}>
+          <p className="font-bold text-ink-0 leading-snug relative" style={{ fontSize: 17 }}>
             오늘 운동하러 오셨나요?
           </p>
           <button
             type="button"
             onClick={handleAttend}
             disabled={saving}
-            className="w-full rounded-2xl flex items-center justify-between px-5 font-cond font-bold text-sm transition-transform duration-150 active:scale-[0.98] bg-gradient-to-b from-[#D3FF52]/18 to-[#D3FF52]/06 border border-[#D3FF52]/30 shadow-[inset_0_1px_0_rgba(255,255,255,0.15)]"
+            className="w-full rounded-2xl flex items-center justify-between px-5 font-cond font-bold text-sm transition-transform duration-150 active:scale-[0.98] bg-gradient-to-b from-[#D3FF52]/18 to-[#D3FF52]/06 border border-[#D3FF52]/30 shadow-[inset_0_1px_0_rgba(255,255,255,0.15)] relative"
             style={{ height: 52, color: "var(--volt)" }}
           >
-            <span className="flex items-center gap-2">
-              {saving ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} strokeWidth={3} />}
+            <span className="flex items-center gap-2.5">
+              <span className="w-6 h-6 rounded-full flex items-center justify-center shrink-0 bg-[#D3FF52]/20">
+                {saving ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} strokeWidth={3} />}
+              </span>
               네, 출석할게요
             </span>
             <ChevronRight size={16} strokeWidth={2.5} className="opacity-70" />

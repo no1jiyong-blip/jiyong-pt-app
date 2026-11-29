@@ -155,65 +155,76 @@ export function HomeTab({ member, sessions, recordsBySession, personalLogs }: Pr
         />
       </section>
 
-      {/* ─── 5. 다음 수업 — 섹션 제목(카드 바깥) + 메인 하이라이트 카드 ─── */}
-      {nextSession && (
-        <section className="flex flex-col gap-4">
-          <h2 className="font-cond font-bold text-ink-0" style={{ fontSize: 17 }}>
-            다음 수업
-          </h2>
+      {/* ─── 5. 다음 수업 — 섹션 제목(카드 바깥) + 메인 하이라이트 카드 (일정 없어도 프레임은 항상 노출) ─── */}
+      <section className="flex flex-col gap-4">
+        <h2 className="font-cond font-bold text-ink-0" style={{ fontSize: 17 }}>
+          다음 수업
+        </h2>
 
-          <div
-            className="flex flex-col gap-4"
-            style={{
-              padding: 22,
-              borderRadius: 24,
-              background: "linear-gradient(160deg, rgba(211,255,82,0.07) 0%, #141414 65%)",
-              border: "1px solid rgba(211,255,82,0.2)",
-            }}
-          >
-            {/* 상단 메타 한 줄 + D-Day */}
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-[11px] font-cond font-semibold text-ink-3 tabular-nums leading-none">
-                {new Date(nextSession.date).getMonth() + 1}월 {new Date(nextSession.date).getDate()}일
-                {" "}({DAY_NAME_KO[new Date(nextSession.date).getDay()].charAt(0)})
-                {nextSession.time ? ` · ${nextSession.time}` : ""}
-                {nextSession.session_number ? ` · ${nextSession.session_number}회차` : ""}
-              </span>
-              {dDay !== null && (
-                <span
-                  className="font-cond font-extrabold tabular-nums leading-none shrink-0"
-                  style={{ fontSize: 16, color: "var(--volt)" }}
-                >
-                  {dDay <= 0 ? "D-DAY" : `D-${dDay}`}
+        <div
+          className="flex flex-col gap-4"
+          style={{
+            padding: 22,
+            borderRadius: 24,
+            background: "linear-gradient(160deg, rgba(211,255,82,0.07) 0%, #141414 65%)",
+            border: "1px solid rgba(211,255,82,0.2)",
+          }}
+        >
+          {nextSession ? (
+            <>
+              {/* 상단 메타 한 줄 + D-Day */}
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[11px] font-cond font-semibold text-ink-3 tabular-nums leading-none">
+                  {new Date(nextSession.date).getMonth() + 1}월 {new Date(nextSession.date).getDate()}일
+                  {" "}({DAY_NAME_KO[new Date(nextSession.date).getDay()].charAt(0)})
+                  {nextSession.time ? ` · ${nextSession.time}` : ""}
+                  {nextSession.session_number ? ` · ${nextSession.session_number}회차` : ""}
                 </span>
-              )}
-            </div>
-
-            {/* 운동 컨셉 — 카드의 단독 메인 타이틀 */}
-            <h3
-              className="font-extrabold text-ink-0 leading-tight truncate"
-              style={{ fontSize: 28, letterSpacing: "-0.02em" }}
-            >
-              {nextSession.title || "PT 수업"}
-            </h3>
-
-            {/* 예정 종목 — 긴 문장형 종목명도 자연스럽게 줄바꿈되는 무채색 텍스트 행 리스트 */}
-            {plannedExerciseNames.length > 0 && (
-              <div className="flex flex-col pt-1" style={{ borderTop: "1px solid rgba(255,255,255,0.08)" }}>
-                {plannedExerciseNames.map((name, i) => (
-                  <p
-                    key={name}
-                    className="text-sm font-cond font-semibold text-ink-1 leading-snug py-2"
-                    style={i > 0 ? { borderTop: "1px solid rgba(255,255,255,0.06)" } : undefined}
+                {dDay !== null && (
+                  <span
+                    className="font-cond font-extrabold tabular-nums leading-none shrink-0"
+                    style={{ fontSize: 16, color: "var(--volt)" }}
                   >
-                    {name}
-                  </p>
-                ))}
+                    {dDay <= 0 ? "D-DAY" : `D-${dDay}`}
+                  </span>
+                )}
               </div>
-            )}
-          </div>
-        </section>
-      )}
+
+              {/* 운동 컨셉 — 카드의 단독 메인 타이틀 */}
+              <h3
+                className="font-extrabold text-ink-0 leading-tight truncate"
+                style={{ fontSize: 28, letterSpacing: "-0.02em" }}
+              >
+                {nextSession.title || "PT 수업"}
+              </h3>
+
+              {/* 예정 종목 — 긴 문장형 종목명도 자연스럽게 줄바꿈되는 무채색 텍스트 행 리스트 */}
+              {plannedExerciseNames.length > 0 && (
+                <div className="flex flex-col pt-1" style={{ borderTop: "1px solid rgba(255,255,255,0.08)" }}>
+                  {plannedExerciseNames.map((name, i) => (
+                    <p
+                      key={name}
+                      className="text-sm font-cond font-semibold text-ink-1 leading-snug py-2"
+                      style={i > 0 ? { borderTop: "1px solid rgba(255,255,255,0.06)" } : undefined}
+                    >
+                      {name}
+                    </p>
+                  ))}
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="flex flex-col items-center justify-center text-center gap-1.5 py-6">
+              <p className="text-sm font-cond font-semibold text-ink-2">
+                아직 다음 수업 일정이 등록되지 않았어요
+              </p>
+              <p className="text-xs font-cond text-ink-4">
+                트레이너가 일정을 등록하면 이곳에서 확인할 수 있어요
+              </p>
+            </div>
+          )}
+        </div>
+      </section>
     </div>
   );
 }
