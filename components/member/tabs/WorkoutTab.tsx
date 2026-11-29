@@ -10,7 +10,7 @@ import {
   ALL_EXERCISES, type PersonalLog, type Session,
   type ExerciseRecord, type Member, calcOneRM,
 } from "@/lib/types";
-import { getTodayISO } from "@/lib/utils";
+import { getTodayISO, hapticTick } from "@/lib/utils";
 import { Confetti } from "@/components/shared/Confetti";
 import { TabHeader } from "@/components/member/TabHeader";
 
@@ -274,6 +274,10 @@ const LOWER_PARTS = ["엉덩이", "뒷허벅지", "앞허벅지"];
 const UPPER_PARTS = ["어깨", "등", "가슴", "팔"];
 const QUICK_DURATIONS = ["20분", "30분", "40분", "50분", "60분", "90분 이상"];
 
+/* 토스 특유의 쫀득한 눌림(Tactile Press) — 버튼/선택 칩 공용 */
+const PRESS_FX =
+  "select-none [-webkit-tap-highlight-color:transparent] transition-all duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.965] active:shadow-[inset_0_2px_8px_rgba(0,0,0,0.45)] active:brightness-90";
+
 function buildQuickSummary(categories: QuickCategoryKey[], lowerParts: string[], upperParts: string[]) {
   return categories
     .map((key) => {
@@ -290,11 +294,15 @@ function QuickChip({
 }: {
   label: string; active: boolean; onClick: () => void; mono?: boolean;
 }) {
+  const handleClick = () => {
+    hapticTick(10);
+    onClick();
+  };
   return (
     <button
       type="button"
-      onClick={onClick}
-      className={`tap-haptic px-3.5 py-2.5 rounded-xl text-sm font-cond font-bold transition-all ${mono ? "tabular-nums" : ""}`}
+      onClick={handleClick}
+      className={`px-3.5 py-2.5 rounded-xl text-sm font-cond font-bold ${PRESS_FX} ${mono ? "tabular-nums" : ""}`}
       style={
         active
           ? { background: "rgba(211,255,82,0.12)", color: "var(--volt)", border: "1px solid var(--volt-glow-2)" }
@@ -354,6 +362,10 @@ function QuickLogCard({
       onUpdate();
     }
   };
+  const handleAttendClick = () => {
+    hapticTick(10);
+    handleAttend();
+  };
 
   /* Step 3 — 운동 시간 선택 즉시 Step1 로그를 종류·부위·시간으로 업데이트 */
   const handleDuration = async (duration: string) => {
@@ -369,18 +381,45 @@ function QuickLogCard({
     setStep("done");
     onUpdate();
   };
+  const handleDurationClick = (duration: string) => {
+    hapticTick(10);
+    handleDuration(duration);
+  };
+
+  /* 오늘 자 간편 기록/출석을 초기화하고 Step1부터 다시 진행 (테스트·재입력용) */
+  const handleRestart = async () => {
+    if (logId) {
+      await supabase.from("personal_logs").delete().eq("id", logId);
+    }
+    setLogId(null);
+    setCategories([]);
+    setLowerParts([]);
+    setUpperParts([]);
+    setSummary(null);
+    setStep("attend");
+    onUpdate();
+  };
 
   if (step === "done") {
     return (
       <div className="pt-card flex flex-col gap-3" style={{ padding: 20 }}>
-        <div className="flex items-center gap-2">
-          <span
-            className="w-6 h-6 rounded-full flex items-center justify-center shrink-0"
-            style={{ background: "rgba(211,255,82,0.12)" }}
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <span
+              className="w-6 h-6 rounded-full flex items-center justify-center shrink-0"
+              style={{ background: "rgba(211,255,82,0.12)" }}
+            >
+              <Check size={14} className="text-volt" strokeWidth={3} />
+            </span>
+            <span className="text-sm font-cond font-bold text-ink-0">오늘 운동 기록 완료</span>
+          </div>
+          <button
+            type="button"
+            onClick={handleRestart}
+            className="tap-haptic text-[11px] font-cond font-bold text-ink-4 shrink-0"
           >
-            <Check size={14} className="text-volt" strokeWidth={3} />
-          </span>
-          <span className="text-sm font-cond font-bold text-ink-0">오늘 운동 기록 완료</span>
+            다시 기록하기
+          </button>
         </div>
         {summary && (
           <p className="text-sm font-cond font-semibold text-ink-1 leading-relaxed">{summary}</p>
@@ -420,24 +459,37 @@ function QuickLogCard({
           </p>
           <button
             type="button"
-            onClick={handleAttend}
+            onClick={handleAttendClick}
             disabled={saving}
-            className="w-full rounded-2xl flex items-center justify-between px-5 font-cond font-bold text-sm transition-transform duration-150 active:scale-[0.98] bg-gradient-to-b from-[#D3FF52]/18 to-[#D3FF52]/06 border border-[#D3FF52]/30 shadow-[inset_0_1px_0_rgba(255,255,255,0.15)] relative"
+            className={`group w-full rounded-2xl flex items-center justify-between px-5 font-cond font-bold text-sm bg-gradient-to-b from-[#D3FF52]/18 to-[#D3FF52]/06 border border-[#D3FF52]/30 shadow-[inset_0_1px_0_rgba(255,255,255,0.15)] relative ${PRESS_FX}`}
             style={{ height: 52, color: "var(--volt)" }}
           >
             <span className="flex items-center gap-2.5">
-              <span className="w-6 h-6 rounded-full flex items-center justify-center shrink-0 bg-[#D3FF52]/20">
+              <span className="w-6 h-6 rounded-full flex items-center justify-center shrink-0 bg-[#D3FF52]/20 transition-transform duration-150 group-active:scale-95">
                 {saving ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} strokeWidth={3} />}
               </span>
               네, 출석할게요
             </span>
-            <ChevronRight size={16} strokeWidth={2.5} className="opacity-70" />
+            <ChevronRight
+              size={16}
+              strokeWidth={2.5}
+              className="opacity-70 transition-transform duration-150 group-active:translate-x-1"
+            />
           </button>
         </>
       )}
 
       {step === "category" && (
         <>
+          <div className="flex items-center justify-end">
+            <button
+              type="button"
+              onClick={handleRestart}
+              className="tap-haptic text-[11px] font-cond font-bold text-ink-4"
+            >
+              처음부터
+            </button>
+          </div>
           <p className="font-bold text-ink-0 leading-snug" style={{ fontSize: 17 }}>
             어떤 운동을 하시나요?
           </p>
@@ -486,9 +538,12 @@ function QuickLogCard({
 
           <button
             type="button"
-            onClick={() => setStep("duration")}
+            onClick={() => {
+              hapticTick(10);
+              setStep("duration");
+            }}
             disabled={categories.length === 0}
-            className="tap-haptic w-full rounded-2xl flex items-center justify-center font-cond font-bold text-sm mt-1"
+            className={`w-full rounded-2xl flex items-center justify-center font-cond font-bold text-sm mt-1 ${PRESS_FX}`}
             style={{
               height: 52,
               background: categories.length > 0 ? "var(--volt)" : "var(--pt-3)",
@@ -502,6 +557,22 @@ function QuickLogCard({
 
       {step === "duration" && (
         <>
+          <div className="flex items-center justify-between">
+            <button
+              type="button"
+              onClick={() => setStep("category")}
+              className="tap-haptic text-[11px] font-cond font-bold text-ink-4"
+            >
+              ← 이전
+            </button>
+            <button
+              type="button"
+              onClick={handleRestart}
+              className="tap-haptic text-[11px] font-cond font-bold text-ink-4"
+            >
+              처음부터
+            </button>
+          </div>
           <p className="font-bold text-ink-0 leading-snug" style={{ fontSize: 17 }}>
             운동 시간은 얼마나 되나요?
           </p>
@@ -510,9 +581,9 @@ function QuickLogCard({
               <button
                 key={d}
                 type="button"
-                onClick={() => handleDuration(d)}
+                onClick={() => handleDurationClick(d)}
                 disabled={saving}
-                className="tap-haptic py-3 rounded-xl text-sm font-cond font-bold tabular-nums"
+                className={`py-3 rounded-xl text-sm font-cond font-bold tabular-nums ${PRESS_FX}`}
                 style={{ background: "var(--pt-3)", color: "var(--ink-1)", border: "1px solid var(--pt-5)" }}
               >
                 {d}
