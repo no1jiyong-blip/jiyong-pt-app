@@ -10,6 +10,8 @@ interface Props {
   sessions: Session[];
   recordsBySession: Record<string, ExerciseRecord[]>;
   personalLogs: PersonalLog[];
+  /** 지나간 날짜의 "이 날의 개인 운동 기록하기" 버튼 탭 시 해당 날짜(YYYY-MM-DD)를 전달 */
+  onRequestPersonalLog: (date: string) => void;
 }
 
 type AttendanceType = "pt" | "personal" | "both";
@@ -18,7 +20,7 @@ interface AttendanceRecord {
   title: string;
 }
 
-export function SmartCalendar({ sessions, recordsBySession, personalLogs }: Props) {
+export function SmartCalendar({ sessions, recordsBySession, personalLogs, onRequestPersonalLog }: Props) {
   const today = getTodayISO();
   const [current, setCurrent] = useState(new Date());
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
@@ -190,6 +192,10 @@ export function SmartCalendar({ sessions, recordsBySession, personalLogs }: Prop
           records={selectedRecords}
           personalLogs={selectedPersonalLogs}
           onClose={() => setSelectedDate(null)}
+          onRequestPersonalLog={(date) => {
+            setSelectedDate(null);
+            onRequestPersonalLog(date);
+          }}
         />
       )}
     </>
@@ -212,14 +218,17 @@ function DayModal({
   records,
   personalLogs,
   onClose,
+  onRequestPersonalLog,
 }: {
   date: string;
   session: Session | null;
   records: ExerciseRecord[];
   personalLogs: PersonalLog[];
   onClose: () => void;
+  onRequestPersonalLog: (date: string) => void;
 }) {
   const hasAnything = !!session || personalLogs.length > 0;
+  const isPastDate = date < getTodayISO();
 
   return (
     <div
@@ -400,6 +409,15 @@ function DayModal({
               </div>
             )}
           </>
+        )}
+
+        {isPastDate && (
+          <button
+            onClick={() => onRequestPersonalLog(date)}
+            className="tap-haptic w-full h-12 rounded-xl flex items-center justify-center gap-1.5 font-cond font-bold text-sm bg-gradient-to-b from-[#D3FF52]/20 to-[#D3FF52]/07 border border-[#D3FF52]/35 text-volt shadow-[inset_0_1px_0_rgba(255,255,255,0.15)]"
+          >
+            + 이 날의 개인 운동 기록하기
+          </button>
         )}
       </div>
     </div>

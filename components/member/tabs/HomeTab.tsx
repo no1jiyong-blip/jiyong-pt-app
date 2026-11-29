@@ -1,21 +1,37 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import type { Member, Session, ExerciseRecord, PersonalLog } from "@/lib/types";
+import { calcOneRM } from "@/lib/types";
 import { getTodayISO, DAY_NAME_KO } from "@/lib/utils";
 import { SmartCalendar } from "@/components/member/SmartCalendar";
 import { TabHeader } from "@/components/member/TabHeader";
+import { PersonalWorkoutModal } from "@/components/shared/PersonalWorkoutModal";
 
 interface Props {
   member: Member;
   sessions: Session[];
   recordsBySession: Record<string, ExerciseRecord[]>;
   personalLogs: PersonalLog[];
+  onUpdate: () => void;
 }
 
-export function HomeTab({ member, sessions, recordsBySession, personalLogs }: Props) {
+export function HomeTab({ member, sessions, recordsBySession, personalLogs, onUpdate }: Props) {
   const today = getTodayISO();
+  const [pastLogDate, setPastLogDate] = useState<string | null>(null);
+
+  /* PB 맵 — 과거 날짜 개인 운동 기록 모달의 PB 판정용 */
+  const pbMap = useMemo(() => {
+    const map = new Map<string, number>();
+    sessions.filter((s) => s.status === "completed").forEach((s) => {
+      (recordsBySession[s.id] ?? []).forEach((r) => {
+        const orm = calcOneRM(r.weight ?? 0, r.reps ?? 0);
+        if (orm > 0 && orm > (map.get(r.exercise_name) ?? 0)) map.set(r.exercise_name, orm);
+      });
+    });
+    return map;
+  }, [sessions, recordsBySession]);
   const remaining = member.total_sessions - member.used_sessions;
   const used = member.used_sessions;
   const total = member.total_sessions;
@@ -152,8 +168,20 @@ export function HomeTab({ member, sessions, recordsBySession, personalLogs }: Pr
           sessions={sessions}
           recordsBySession={recordsBySession}
           personalLogs={personalLogs}
+          onRequestPersonalLog={(date) => setPastLogDate(date)}
         />
       </section>
+
+      {pastLogDate && (
+        <PersonalWorkoutModal
+          memberId={member.id}
+          pbMap={pbMap}
+          initialDate={pastLogDate}
+          onSaved={() => { setPastLogDate(null); onUpdate(); }}
+          onCancel={() => setPastLogDate(null)}
+          onPB={() => {}}
+        />
+      )}
 
       {/* ─── 5. 다음 수업 — 섹션 제목(카드 바깥) + 메인 하이라이트 카드 (일정 없어도 프레임은 항상 노출) ─── */}
       <section className="flex flex-col gap-4">
