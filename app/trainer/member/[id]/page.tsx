@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import {
   ArrowLeft, Plus, Trash2, Save, CheckCircle2, Check, Circle,
   User, Dumbbell, Target, Activity, ChevronDown, ChevronUp,
-  Loader2, AlertTriangle, Zap, KeyRound, Pencil, X as XIcon,
+  Loader2, KeyRound, Pencil, X as XIcon,
+  CalendarDays,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { getCurrentUser } from "@/lib/auth";
@@ -20,10 +21,12 @@ import {
 } from "@/lib/utils";
 import type { InBodyValues } from "@/lib/inbody";
 import { parseMemo } from "@/lib/workoutMemo";
+import { useTactilePress } from "@/lib/tactileFeedback";
 import { Avatar } from "@/components/ui/avatar";
 import { Input } from "@/components/ui/input";
 import { LiveRecordModal } from "@/components/trainer/LiveRecordModal";
 import { ResetMemberPasswordModal } from "@/components/trainer/ResetMemberPasswordModal";
+import { SessionEditModal } from "@/components/trainer/SessionEditModal";
 import { HeroSBDChart } from "@/components/shared/HeroSBDChart";
 import { SupportCarousel } from "@/components/shared/SupportCarousel";
 import { MuscleBalanceRadar } from "@/components/shared/MuscleBalanceRadar";
@@ -65,6 +68,7 @@ export default function TrainerMemberDetailPage({
   const [benchmarks, setBenchmarks] = useState<BenchmarkData[]>([]);
   const [qualities, setQualities] = useState<SessionQuality[]>([]);
   const [editingSession, setEditingSession] = useState<Session | null>(null);
+  const [showSessionEdit, setShowSessionEdit] = useState(false);
 
   const loadData = useCallback(async () => {
     const [{ data: m }, { data: s }, { data: hw }, { data: bm }, { data: pl }] =
@@ -170,9 +174,10 @@ export default function TrainerMemberDetailPage({
               </h1>
             </div>
           </div>
-          {/* 잔여 세션 배지 */}
-          <div
-            className="flex flex-col items-center gap-0.5 shrink-0 px-3 py-2 rounded-xl"
+          {/* 잔여 세션 배지 — 탭하면 세션 수정 모달 */}
+          <button
+            onClick={() => setShowSessionEdit(true)}
+            className="tap-haptic flex flex-col items-center gap-0.5 shrink-0 px-3 py-2 rounded-xl"
             style={{
               background: remaining <= 3 ? "rgba(255,59,59,0.10)" : "rgba(211,255,82,0.10)",
               border: `1px solid ${remaining <= 3 ? "rgba(255,59,59,0.4)" : "var(--volt-glow-2)"}`,
@@ -188,7 +193,7 @@ export default function TrainerMemberDetailPage({
               {remaining}
             </p>
             <p className="text-[9px] font-cond text-ink-3 leading-none">잔여</p>
-          </div>
+          </button>
         </header>
 
         {/* 탭 바 */}
@@ -266,6 +271,14 @@ export default function TrainerMemberDetailPage({
           onSaved={loadData}
         />
       )}
+
+      {showSessionEdit && (
+        <SessionEditModal
+          member={member}
+          onClose={() => setShowSessionEdit(false)}
+          onSaved={loadData}
+        />
+      )}
     </main>
   );
 }
@@ -282,66 +295,31 @@ function HomeTab({
   personalLogs: PersonalLog[];
   onUpdate: () => void;
 }) {
-  const [totalSessions, setTotalSessions] = useState(member.total_sessions);
-  const [usedSessions, setUsedSessions] = useState(member.used_sessions);
-  const [savingSession, setSavingSession] = useState(false);
-  const [deducting, setDeducting] = useState(false);
-  const [savedFlash, setSavedFlash] = useState(false);
   const [showResetPassword, setShowResetPassword] = useState(false);
   const [programTrack, setProgramTrack] = useState(member.program_track);
   const [savingTrack, setSavingTrack] = useState(false);
 
   // member prop이 바뀌면 (onUpdate 후) local state 동기화
   useEffect(() => {
-    setTotalSessions(member.total_sessions);
-    setUsedSessions(member.used_sessions);
     setProgramTrack(member.program_track);
-  }, [member.total_sessions, member.used_sessions, member.program_track]);
+  }, [member.program_track]);
 
-  const changeProgramTrack = async (track: Member["program_track"]) => {
-    if (track === programTrack || savingTrack) return;
+  const changeProgramTrack = async () => {
+    if (savingTrack) return;
+    const next: Member["program_track"] = programTrack === "rehab_senior" ? "strength" : "rehab_senior";
     setSavingTrack(true);
     const { error } = await supabase
       .from("members")
-      .update({ program_track: track })
+      .update({ program_track: next })
       .eq("id", member.id);
     setSavingTrack(false);
     if (error) { alert(`변경 실패: ${error.message}`); return; }
-    setProgramTrack(track);
+    setProgramTrack(next);
     onUpdate();
   };
 
-  const saveSessionCounts = async () => {
-    setSavingSession(true);
-    const { error } = await supabase
-      .from("members")
-      .update({ total_sessions: totalSessions, used_sessions: usedSessions })
-      .eq("id", member.id);
-    setSavingSession(false);
-    if (error) { alert(`저장 실패: ${error.message}`); return; }
-    setSavedFlash(true);
-    setTimeout(() => setSavedFlash(false), 2500);
-    onUpdate();
-  };
-
-  const deductOneSession = async () => {
-    if (usedSessions >= totalSessions) {
-      alert("잔여 세션이 없습니다."); return;
-    }
-    setDeducting(true);
-    const newUsed = usedSessions + 1;
-    const { error } = await supabase
-      .from("members")
-      .update({ used_sessions: newUsed })
-      .eq("id", member.id);
-    setDeducting(false);
-    if (error) { alert(`차감 실패: ${error.message}`); return; }
-    setUsedSessions(newUsed);
-    onUpdate();
-  };
-
-  const remaining = totalSessions - usedSessions;
-  const pct = totalSessions > 0 ? Math.round((usedSessions / totalSessions) * 100) : 0;
+  const remaining = member.total_sessions - member.used_sessions;
+  const pct = member.total_sessions > 0 ? Math.round((member.used_sessions / member.total_sessions) * 100) : 0;
 
   const recentCompleted = sessions
     .filter((s) => s.status === "completed")
@@ -356,55 +334,68 @@ function HomeTab({
 
   return (
     <div className="px-5 flex flex-col gap-7">
-      {/* 현황 요약 — 이번 주 숙제 완료율 · 최근 컨디션/불편 부위 */}
-      {(weekHomework.length > 0 || recentCondition) && (
-        <section className="flex flex-col gap-4">
-          <SectionTitle bar="blue" en="STATUS" ko="현황 요약" />
-          <div className="grid grid-cols-2 gap-3">
-            <div className="pt-card flex flex-col gap-1.5" style={{ padding: 18 }}>
-              <p className="text-[9px] font-cond text-ink-3 uppercase tracking-wider leading-none">이번 주 숙제</p>
-              <p className="font-display tabular-nums leading-none" style={{ fontSize: 24, color: "var(--volt)" }}>
-                {weekHwDone}
-                <span className="text-ink-3 text-sm">/{weekHomework.length}</span>
-              </p>
-            </div>
-            <div className="pt-card flex flex-col gap-1.5" style={{ padding: 18 }}>
-              <p className="text-[9px] font-cond text-ink-3 uppercase tracking-wider leading-none">최근 컨디션·불편 부위</p>
-              <p className="text-sm font-cond font-bold text-ink-0 leading-tight">
-                {recentCondition?.feeling ? FEELING_LABEL[recentCondition.feeling] ?? recentCondition.feeling : "—"}
-              </p>
-              {recentCondition && recentCondition.painAreas.length > 0 && (
-                <p className="text-xs font-cond leading-tight" style={{ color: "var(--warn)" }}>
-                  불편: {recentCondition.painAreas.join("·")}
-                </p>
-              )}
-            </div>
-          </div>
-        </section>
-      )}
-
-      {/* 회원 기본 정보 */}
+      {/* 회원 기본 정보 — 외곽선 없이 여백으로만 구획, 핵심 수치가 최우선 */}
       <section className="flex flex-col gap-4">
         <SectionTitle bar="volt" en="MEMBER INFO" ko="회원 기본 정보" />
-        <div
-          className="pt-card flex flex-col gap-4"
-          style={{ padding: 22 }}
-        >
-          <div className="grid grid-cols-2 gap-3 text-sm">
+
+        <div className="flex flex-col gap-5">
+          {/* 남은 횟수 + 프로그램 트랙 — 최우선 배치 */}
+          <div className="flex flex-col gap-2.5">
+            <div className="flex items-center justify-between gap-3">
+              <p className="font-cond font-bold text-ink-0 text-[15px] leading-none">
+                남은 횟수: <span className="text-volt tabular-nums">{remaining}</span>/{member.total_sessions} 세션
+                <span className="text-ink-3 ml-1">({pct}%)</span>
+              </p>
+              <button
+                onClick={changeProgramTrack}
+                disabled={savingTrack}
+                className="tap-haptic inline-flex items-center gap-1 px-2 py-1 rounded-md font-cond font-bold text-[10px] leading-none shrink-0"
+                style={
+                  programTrack === "rehab_senior"
+                    ? { background: "rgba(255,255,255,0.06)", color: "var(--ink-2)" }
+                    : { background: "rgba(211,255,82,0.1)", color: "var(--volt)" }
+                }
+              >
+                {programTrack === "rehab_senior" ? "시니어·재활" : "근력·퍼포먼스"}
+              </button>
+            </div>
+            <div className="progress-track" style={{ height: 5 }}>
+              <div className="progress-fill" style={{ width: `${pct}%` }} />
+            </div>
+            {(weekHomework.length > 0 || recentCondition) && (
+              <div className="flex items-center gap-3 flex-wrap text-[11px] font-cond text-ink-3 leading-none">
+                {weekHomework.length > 0 && (
+                  <span>
+                    이번 주 숙제 <b className="text-ink-1 tabular-nums">{weekHwDone}/{weekHomework.length}</b>
+                  </span>
+                )}
+                {recentCondition?.feeling && (
+                  <span>
+                    컨디션 <b className="text-ink-1">{FEELING_LABEL[recentCondition.feeling] ?? recentCondition.feeling}</b>
+                  </span>
+                )}
+                {recentCondition && recentCondition.painAreas.length > 0 && (
+                  <span style={{ color: "var(--warn)" }}>불편: {recentCondition.painAreas.join("·")}</span>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* 생년월일 · 성별 · 목표 · 시작일 — 한 줄씩, 외곽선 없이 */}
+          <div className="flex flex-col gap-2.5">
             {[
-              ["이름", member.name],
+              ["생년월일", getAge(member.birth_date) ? `${member.birth_date} (만 ${getAge(member.birth_date)}세)` : member.birth_date ?? "—"],
               ["성별", member.gender === "male" ? "남성" : member.gender === "female" ? "여성" : "—"],
-              ["생년월일", member.birth_date ?? "—"],
-              ["연령대", getAge(member.birth_date) ? `만 ${getAge(member.birth_date)}세` : "—"],
               ["목표", member.goal ?? "—"],
               ["시작일", member.start_date ?? "—"],
             ].map(([label, value]) => (
-              <div key={label} className="flex flex-col gap-1">
-                <p className="text-[9px] font-cond text-ink-3 uppercase tracking-wider leading-none">{label}</p>
-                <p className="text-sm font-cond font-bold text-ink-0 leading-tight">{value}</p>
+              <div key={label} className="flex items-center justify-between gap-3 text-sm">
+                <span className="text-ink-3 font-cond shrink-0">{label}</span>
+                <span className="font-cond font-semibold text-ink-0 text-right truncate">{value}</span>
               </div>
             ))}
           </div>
+
           {member.notes && (
             <div
               className="rounded-xl p-3 border"
@@ -415,38 +406,11 @@ function HomeTab({
             </div>
           )}
 
-          {/* 프로그램 트랙 — 회원 앱 GROWTH 화면 최상단 구성을 결정 */}
-          <div className="flex flex-col gap-2">
-            <p className="text-[9px] font-cond text-ink-3 uppercase tracking-wider leading-none">프로그램 트랙</p>
-            <div className="grid grid-cols-2 gap-2">
-              {([
-                ["rehab_senior", "시니어·재활"],
-                ["strength", "근력·퍼포먼스"],
-              ] as [Member["program_track"], string][]).map(([key, label]) => {
-                const active = programTrack === key;
-                return (
-                  <button
-                    key={key}
-                    disabled={savingTrack}
-                    onClick={() => changeProgramTrack(key)}
-                    className="tap-haptic py-2.5 rounded-xl font-cond font-bold text-xs transition-all"
-                    style={active
-                      ? { background: "rgba(211,255,82,0.12)", color: "var(--volt)", border: "1px solid var(--volt-glow-2)" }
-                      : { background: "var(--pt-1)", color: "var(--ink-3)", border: "1px solid var(--pt-5)" }}
-                  >
-                    {label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
           <button
             onClick={() => setShowResetPassword(true)}
-            className="btn-ghost"
-            style={{ minHeight: 48 }}
+            className="tap-haptic flex items-center justify-center gap-1.5 py-2 text-xs font-cond font-semibold text-ink-3 hover:text-ink-1 transition-colors"
           >
-            <KeyRound size={14} />
+            <KeyRound size={12} />
             비밀번호 재설정
           </button>
         </div>
@@ -460,119 +424,33 @@ function HomeTab({
         />
       )}
 
-      {/* 세션 관리 */}
-      <section className="flex flex-col gap-4">
-        <SectionTitle bar="volt" en="SESSION CONTROL" ko="등록 세션 관리" />
-
-        {/* 원터치 차감 */}
-        <button
-          onClick={deductOneSession}
-          disabled={deducting || remaining <= 0}
-          className="tap-haptic rounded-2xl flex items-center justify-center gap-3 font-display tracking-wider"
-          style={{
-            background: remaining <= 0 ? "var(--pt-4)" : "var(--grad-volt)",
-            color: remaining <= 0 ? "var(--ink-3)" : "#000",
-            height: 64, fontSize: 17,
-            boxShadow: remaining > 0 ? "0 6px 24px var(--volt-glow-2), inset 0 1px 0 rgba(255,255,255,0.3)" : undefined,
-            border: remaining <= 0 ? "1px solid var(--pt-5)" : undefined,
-          }}
-        >
-          {deducting ? <Loader2 size={20} className="animate-spin" /> : <Zap size={20} strokeWidth={2.5} />}
-          PT 수업 완료 (1회 차감)
-        </button>
-
-        {remaining <= 3 && remaining > 0 && (
-          <div
-            className="rounded-xl px-4 py-3 flex items-center gap-2.5 border"
-            style={{ background: "rgba(255,59,59,0.08)", borderColor: "rgba(255,59,59,0.3)" }}
-          >
-            <AlertTriangle size={14} className="text-danger shrink-0" />
-            <p className="text-xs text-danger font-cond leading-relaxed">
-              잔여 세션 {remaining}회 — 재등록을 안내해 주세요
-            </p>
-          </div>
-        )}
-
-        {/* 세션 수동 수정 폼 */}
-        <div className="pt-card flex flex-col gap-5" style={{ padding: 22 }}>
-          <p className="text-[10px] font-cond text-ink-2 uppercase tracking-wider leading-none">수동 조정</p>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div className="flex flex-col gap-2">
-              <label className="text-[10px] font-cond text-ink-3 uppercase tracking-wider leading-none">총 등록 횟수</label>
-              <input
-                type="number"
-                value={totalSessions}
-                onChange={(e) => setTotalSessions(Number(e.target.value))}
-                className="pt-input text-center font-display"
-                style={{ fontSize: 24 }}
-              />
-            </div>
-            <div className="flex flex-col gap-2">
-              <label className="text-[10px] font-cond text-ink-3 uppercase tracking-wider leading-none">사용 횟수</label>
-              <input
-                type="number"
-                value={usedSessions}
-                onChange={(e) => setUsedSessions(Number(e.target.value))}
-                className="pt-input text-center font-display"
-                style={{ fontSize: 24 }}
-              />
-            </div>
-          </div>
-
-          {/* 진행률 바 미리보기 */}
-          <div className="flex flex-col gap-2">
-            <div className="flex justify-between text-[10px] font-cond text-ink-3 leading-none">
-              <span>잔여 {remaining}회</span>
-              <span>{pct}% 진행</span>
-            </div>
-            <div className="progress-track">
-              <div className="progress-fill" style={{ width: `${pct}%` }} />
-            </div>
-          </div>
-
-          <button
-            onClick={saveSessionCounts}
-            disabled={savingSession}
-            className="btn-volt"
-            style={{ minHeight: 48 }}
-          >
-            <Save size={14} />
-            {savingSession ? "저장 중..." : savedFlash ? "✓ 저장됨!" : "세션 수 저장"}
-          </button>
-        </div>
-      </section>
-
-      {/* 최근 수업 이력 */}
+      {/* 최근 수업 이력 — 단일 서페이스 + 구분선 */}
       {recentCompleted.length > 0 && (
         <section className="flex flex-col gap-4">
           <SectionTitle bar="blue" en="RECENT SESSIONS" ko="최근 완료 수업" />
-          <div className="flex flex-col gap-2.5">
-            {recentCompleted.map((s) => (
-              <div key={s.id} className="pt-card flex items-center gap-3" style={{ padding: 16 }}>
-                <div
-                  className="w-10 h-10 rounded-full flex items-center justify-center font-display text-sm leading-none shrink-0"
-                  style={{ background: "var(--pt-4)", color: "var(--ink-1)" }}
-                >
-                  {s.session_number ?? "—"}
+          <div className="rounded-2xl overflow-hidden border border-white/[0.06]" style={{ background: "#141414" }}>
+            <div className="divide-y divide-white/[0.06]">
+              {recentCompleted.map((s) => (
+                <div key={s.id} className="flex items-center gap-3 px-4 py-3">
+                  <div
+                    className="w-9 h-9 rounded-full flex items-center justify-center font-display text-sm leading-none shrink-0"
+                    style={{ background: "var(--pt-4)", color: "var(--ink-1)" }}
+                  >
+                    {s.session_number ?? "—"}
+                  </div>
+                  <div className="flex-1 min-w-0 flex flex-col gap-1">
+                    <p className="font-cond font-bold text-ink-0 text-sm leading-none truncate">
+                      {s.title || "운동 기록"}
+                    </p>
+                    <p className="text-[10px] font-cond text-ink-3 leading-none">
+                      {formatShortKoreanDate(s.date)}
+                      {s.time && <span className="ml-2">{s.time}</span>}
+                    </p>
+                  </div>
+                  <Check size={14} className="text-volt shrink-0" />
                 </div>
-                <div className="flex-1 min-w-0 flex flex-col gap-1">
-                  <p className="font-cond font-bold text-ink-0 text-sm leading-none truncate">
-                    {s.title || "운동 기록"}
-                  </p>
-                  <p className="text-[10px] font-cond text-ink-3 leading-none">
-                    {formatShortKoreanDate(s.date)}
-                    {s.time && <span className="ml-2">{s.time}</span>}
-                  </p>
-                </div>
-                <span
-                  className="px-2.5 py-1 rounded-full text-[9px] font-cond font-bold leading-none shrink-0"
-                  style={{ background: "rgba(211,255,82,0.12)", color: "var(--volt)", border: "1px solid var(--volt-glow-2)" }}
-                >
-                  완료
-                </span>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
         </section>
       )}
@@ -739,18 +617,19 @@ function WorkoutTab({
     <div className="px-5 flex flex-col gap-7">
       {/* PT 수업 추가 */}
       <section className="flex flex-col gap-4">
-        <h2 className="font-cond font-bold text-ink-0" style={{ fontSize: 17 }}>
-          PT 수업 일지 관리
-        </h2>
-
-        <button
-          onClick={() => setShowNewSession((v) => !v)}
-          className="tap-haptic btn-volt"
-          style={{ minHeight: 50 }}
-        >
-          <Plus size={16} strokeWidth={3} />
-          {showNewSession ? "취소" : "새 수업 일정 추가"}
-        </button>
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="font-cond font-bold text-ink-0" style={{ fontSize: 17 }}>
+            PT 수업 일지 관리
+          </h2>
+          <button
+            onClick={() => setShowNewSession((v) => !v)}
+            className="tap-haptic flex items-center gap-1 px-3 py-1.5 rounded-full font-cond font-bold text-[11px] leading-none shrink-0"
+            style={{ background: "rgba(211,255,82,0.1)", color: "var(--volt)", border: "1px solid var(--volt-glow-2)" }}
+          >
+            <Plus size={13} strokeWidth={3} />
+            {showNewSession ? "취소" : "새 수업"}
+          </button>
+        </div>
 
         {showNewSession && (
           <div className="pt-card flex flex-col gap-4 anim-fade-slide" style={{ padding: 20 }}>
@@ -772,67 +651,60 @@ function WorkoutTab({
           </div>
         )}
 
-        {/* 예정/완료 세션 목록 */}
-        <div className="flex flex-col gap-2.5">
-          {sessions.slice(0, 10).map((s) => (
-            <div
-              key={s.id}
-              className="pt-card"
-              style={{ padding: 14 }}
-            >
-              <div className="flex items-center gap-3">
-                <span className="w-9 h-9 rounded-full bg-pt-4 flex items-center justify-center font-display text-sm text-ink-2 shrink-0">
-                  {s.session_number ?? "?"}
-                </span>
-                <div className="flex-1 min-w-0 flex flex-col gap-1">
-                  <p className="font-cond font-bold text-ink-0 text-sm leading-none truncate">
-                    {s.title || "제목 없음"}
-                  </p>
-                  <p className="text-[10px] font-cond text-ink-3 leading-none">
-                    {formatShortKoreanDate(s.date)}{s.time && ` · ${s.time}`}
-                  </p>
-                </div>
+        {/* 예정/완료 세션 목록 — 한 줄 압축 행 */}
+        <div className="rounded-2xl overflow-hidden border border-white/[0.06]" style={{ background: "#141414" }}>
+          <div className="divide-y divide-white/[0.06]">
+            {sessions.slice(0, 10).map((s) => {
+              const recs = recordsBySession[s.id] ?? [];
+              const totalSets = recs.reduce((a, r) => a + (r.sets ?? 0), 0);
+              const maxWeight = recs.reduce((a, r) => Math.max(a, r.weight ?? 0), 0);
+              const detail = s.status === "completed" && totalSets > 0
+                ? `${totalSets}세트 · 최고 ${maxWeight}kg`
+                : s.status === "completed" ? "기록 없음"
+                : s.status === "cancelled" ? "결석"
+                : "예정";
 
-                {/* 예정 → 출석 완료 버튼 */}
-                {s.status === "scheduled" ? (
-                  <button
-                    onClick={() => completeSession(s)}
-                    disabled={completingId === s.id}
-                    className="tap-haptic flex items-center gap-1.5 px-3 py-2 rounded-xl font-cond font-bold text-[11px] leading-none shrink-0"
-                    style={{
-                      background: "var(--grad-volt)", color: "#000",
-                      boxShadow: "0 2px 10px var(--volt-glow-2)", minWidth: 80,
-                    }}
-                  >
-                    {completingId === s.id
-                      ? <Loader2 size={11} className="animate-spin" />
-                      : <CheckCircle2 size={11} strokeWidth={2.5} />}
-                    {completingId === s.id ? "처리중" : "출석 완료"}
-                  </button>
-                ) : (
-                  <span
-                    className="text-[9px] font-cond font-bold leading-none px-2 py-1 rounded-full shrink-0"
-                    style={
-                      s.status === "completed"
-                        ? { background: "rgba(211,255,82,0.12)", color: "var(--volt)" }
-                        : { background: "var(--pt-3)", color: "var(--ink-3)" }
-                    }
-                  >
-                    {s.status === "completed" ? "완료" : "결석"}
+              return (
+                <div key={s.id} className="flex items-center gap-3 px-4 py-2.5">
+                  <span className="font-cond text-ink-3 text-[11px] tabular-nums shrink-0">
+                    {formatShortKoreanDate(s.date)}
                   </span>
-                )}
+                  <p className="flex-1 min-w-0 text-sm font-cond font-semibold text-ink-0 truncate">
+                    {s.title || "제목 없음"}
+                    <span className="text-ink-3 font-normal"> · {detail}</span>
+                  </p>
 
-                {/* 완료 세션 → 운동 기록 입력 */}
-                <button
-                  onClick={() => onEditSession(s)}
-                  className="tap-haptic w-8 h-8 rounded-lg bg-pt-3 flex items-center justify-center text-ink-2 hover:bg-pt-4 shrink-0"
-                  title="운동 기록 입력/수정"
-                >
-                  <Dumbbell size={13} />
-                </button>
-              </div>
-            </div>
-          ))}
+                  {/* 예정 → 출석 완료 아이콘 버튼 / 완료·결석 → 작은 표시 */}
+                  {s.status === "scheduled" ? (
+                    <button
+                      onClick={() => completeSession(s)}
+                      disabled={completingId === s.id}
+                      title="출석 완료"
+                      className="tap-haptic w-7 h-7 rounded-full flex items-center justify-center shrink-0"
+                      style={{ background: "rgba(211,255,82,0.12)", color: "var(--volt)" }}
+                    >
+                      {completingId === s.id
+                        ? <Loader2 size={13} className="animate-spin" />
+                        : <Check size={14} strokeWidth={3} />}
+                    </button>
+                  ) : s.status === "completed" ? (
+                    <Check size={14} className="text-volt shrink-0" strokeWidth={3} />
+                  ) : (
+                    <XIcon size={14} className="text-ink-4 shrink-0" />
+                  )}
+
+                  {/* 완료 세션 → 운동 기록 입력 */}
+                  <button
+                    onClick={() => onEditSession(s)}
+                    className="tap-haptic w-7 h-7 rounded-lg flex items-center justify-center text-ink-3 hover:text-ink-1 hover:bg-pt-3 shrink-0"
+                    title="운동 기록 입력/수정"
+                  >
+                    <Dumbbell size={13} />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
         </div>
       </section>
 
@@ -1195,6 +1067,8 @@ function MissionTab({
   const [mission, setMission] = useState(member.weekly_mission ?? "");
   const [saving, setSaving] = useState(false);
   const [savedFlash, setSavedFlash] = useState(false);
+  const [assessmentOpen, setAssessmentOpen] = useState(false);
+  const [missionOpen, setMissionOpen] = useState(false);
 
   // member prop이 바뀌면 폼 값 동기화
   useEffect(() => {
@@ -1228,52 +1102,79 @@ function MissionTab({
     onUpdate();
   };
 
+  const savePress = useTactilePress({ tier: "complete", pressScale: 0.975, onPress: save, disabled: saving });
+
   return (
     <div className="px-5 flex flex-col gap-7">
-      {/* 재활 소견 */}
-      <section className="flex flex-col gap-4">
-        <SectionTitle bar="volt" en="TRAINER ASSESSMENT" ko="재활 안정성 소견" />
-        <div className="pt-card flex flex-col gap-4" style={{ padding: 22 }}>
-          <p className="text-[10px] font-cond text-ink-3 leading-relaxed">
-            현재는 회원 화면에 표시되지 않는 내부 기록용 메모입니다
+      {/* 재활 소견 — 접기/펼치기 */}
+      <section className="flex flex-col gap-3">
+        <button
+          onClick={() => setAssessmentOpen((v) => !v)}
+          className="tap-haptic flex items-center justify-between gap-3 w-full text-left"
+        >
+          <SectionTitle bar="volt" en="TRAINER ASSESSMENT" ko="재활 안정성 소견" />
+          {assessmentOpen ? <ChevronUp size={16} className="text-ink-3 shrink-0" /> : <ChevronDown size={16} className="text-ink-3 shrink-0" />}
+        </button>
+        {!assessmentOpen && (
+          <p className="text-xs text-ink-3 leading-relaxed truncate pl-5">
+            {assessment || "탭해서 작성하기"}
           </p>
-          <textarea
-            value={assessment}
-            onChange={(e) => setAssessment(e.target.value)}
-            placeholder="예: 요추 안정성 향상 중. 스쿼트 시 골반 틸팅 감소 확인..."
-            className="pt-input"
-            style={{ minHeight: 110, resize: "vertical", lineHeight: 1.7, paddingTop: 14 }}
-          />
-        </div>
+        )}
+        {assessmentOpen && (
+          <div className="flex flex-col gap-3 anim-fade-slide">
+            <p className="text-[10px] font-cond text-ink-3 leading-relaxed">
+              현재는 회원 화면에 표시되지 않는 내부 기록용 메모입니다
+            </p>
+            <textarea
+              value={assessment}
+              onChange={(e) => setAssessment(e.target.value)}
+              placeholder="예: 요추 안정성 향상 중. 스쿼트 시 골반 틸팅 감소 확인..."
+              className="pt-input"
+              style={{ minHeight: 110, resize: "vertical", lineHeight: 1.7, paddingTop: 14 }}
+            />
+          </div>
+        )}
       </section>
 
-      {/* 이번 주 핵심 미션 */}
-      <section className="flex flex-col gap-4">
-        <SectionTitle bar="blue" en="WEEKLY MISSION" ko="이번 주 핵심 미션" />
-        <div className="pt-card flex flex-col gap-4" style={{ padding: 22 }}>
-          <textarea
-            value={mission}
-            onChange={(e) => setMission(e.target.value)}
-            placeholder="예: 스쿼트 복압 유지 3초 버티기 + 수면 7시간 이상"
-            className="pt-input"
-            style={{ minHeight: 80, resize: "vertical", lineHeight: 1.7, paddingTop: 14 }}
-          />
-        </div>
+      {/* 이번 주 핵심 미션 — 접기/펼치기 */}
+      <section className="flex flex-col gap-3">
+        <button
+          onClick={() => setMissionOpen((v) => !v)}
+          className="tap-haptic flex items-center justify-between gap-3 w-full text-left"
+        >
+          <SectionTitle bar="blue" en="WEEKLY MISSION" ko="이번 주 핵심 미션" />
+          {missionOpen ? <ChevronUp size={16} className="text-ink-3 shrink-0" /> : <ChevronDown size={16} className="text-ink-3 shrink-0" />}
+        </button>
+        {!missionOpen && (
+          <p className="text-xs text-ink-3 leading-relaxed truncate pl-5">
+            {mission || "탭해서 작성하기"}
+          </p>
+        )}
+        {missionOpen && (
+          <div className="anim-fade-slide">
+            <textarea
+              value={mission}
+              onChange={(e) => setMission(e.target.value)}
+              placeholder="예: 스쿼트 복압 유지 3초 버티기 + 수면 7시간 이상"
+              className="pt-input"
+              style={{ minHeight: 80, resize: "vertical", lineHeight: 1.7, paddingTop: 14 }}
+            />
+          </div>
+        )}
       </section>
 
-      {/* 저장 버튼 */}
+      {/* 저장 버튼 — 맑은 틴트 그라데이션 + 스프링 프레스 */}
       <button
-        onClick={save}
-        disabled={saving}
-        className="tap-haptic rounded-2xl flex items-center justify-center gap-2.5 font-display tracking-wider"
+        {...savePress.handlers}
+        className="rounded-2xl flex items-center justify-center gap-2.5 font-display tracking-wider"
         style={{
+          ...savePress.tactileStyle,
           minHeight: 60, fontSize: 16,
-          background: savedFlash ? "linear-gradient(135deg, #4ade80 0%, #22c55e 100%)" : "var(--grad-volt)",
-          color: "#000",
-          boxShadow: savedFlash
-            ? "0 6px 24px rgba(74,222,128,0.4)"
-            : "0 6px 24px var(--volt-glow-2), inset 0 1px 0 rgba(255,255,255,0.3)",
-          transition: "background 0.3s, box-shadow 0.3s",
+          background: savedFlash
+            ? "linear-gradient(135deg, rgba(74,222,128,0.20) 0%, rgba(74,222,128,0.07) 100%)"
+            : "linear-gradient(135deg, rgba(211,255,82,0.15) 0%, rgba(211,255,82,0.05) 100%)",
+          border: `1px solid ${savedFlash ? "rgba(74,222,128,0.35)" : "rgba(211,255,82,0.35)"}`,
+          color: savedFlash ? "#4ade80" : "var(--volt)",
         }}
       >
         {saving ? (
@@ -1455,7 +1356,15 @@ function BodyTab({
         <div className="pt-card flex flex-col gap-5" style={{ padding: 22 }}>
           <div className="flex flex-col gap-2">
             <label className="text-[9px] font-cond text-ink-3 uppercase tracking-wider leading-none">측정 날짜</label>
-            <Input type="date" value={form.measured_at} onChange={(e) => setForm((f) => ({ ...f, measured_at: e.target.value }))} />
+            <div className="relative">
+              <Input
+                type="date"
+                value={form.measured_at}
+                onChange={(e) => setForm((f) => ({ ...f, measured_at: e.target.value }))}
+                style={{ paddingRight: 40 }}
+              />
+              <CalendarDays size={16} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-ink-3 pointer-events-none" />
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
@@ -1474,7 +1383,8 @@ function BodyTab({
                 <input
                   type="number"
                   step="0.1"
-                  placeholder="0"
+                  inputMode="decimal"
+                  placeholder="—"
                   value={form[key]}
                   onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))}
                   className="pt-input text-center"
