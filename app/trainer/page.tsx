@@ -219,6 +219,7 @@ export default function TrainerDashboard() {
                           key={s.id}
                           member={m}
                           session={s}
+                          homework={homework}
                           onUpdate={loadData}
                           onOpenLiveRecord={() => {
                             setLiveSession(s);

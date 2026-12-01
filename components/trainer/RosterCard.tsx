@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   Check,
   X,
@@ -14,7 +15,8 @@ import {
   ListChecks,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
-import type { Member, Session } from "@/lib/types";
+import type { Member, Session, Homework } from "@/lib/types";
+import { getWeekStartISO } from "@/lib/utils";
 import { useTactilePress } from "@/lib/tactileFeedback";
 import { Avatar } from "@/components/ui/avatar";
 import { Input } from "@/components/ui/input";
@@ -23,6 +25,7 @@ import { AssignHomeworkSheet } from "@/components/trainer/AssignHomeworkSheet";
 interface Props {
   member: Member;
   session: Session;
+  homework: Homework[];
   onUpdate: () => void;
   onOpenLiveRecord: () => void;
 }
@@ -30,9 +33,11 @@ interface Props {
 export function RosterCard({
   member,
   session,
+  homework,
   onUpdate,
   onOpenLiveRecord,
 }: Props) {
+  const router = useRouter();
   const [showReschedule, setShowReschedule] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
   const [showAssignHomework, setShowAssignHomework] = useState(false);
@@ -41,6 +46,12 @@ export function RosterCard({
   const [busy, setBusy] = useState<string | null>(null);
 
   const remaining = member.total_sessions - member.used_sessions;
+
+  /* 이번 주 숙제 배정 현황 — 숙제 배정 버튼에 가볍게 함께 표시 */
+  const weekHomework = homework.filter(
+    (h) => h.member_id === member.id && h.week_start === getWeekStartISO()
+  );
+  const weekHwDone = weekHomework.filter((h) => h.is_completed).length;
 
   const liveRecordPress = useTactilePress({ tier: "cta", pressScale: 0.975, onPress: onOpenLiveRecord });
 
@@ -128,20 +139,25 @@ export function RosterCard({
         )}
       </div>
 
-      {/* Header */}
+      {/* Header — 이름/아바타를 누르면 회원 상세 화면으로 이동 */}
       <div className="px-5 py-4 flex items-center gap-4" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
-        <Avatar name={member.name} size={48} />
-        <div className="flex-1 min-w-0 flex flex-col gap-1.5">
-          <p className="font-cond font-bold text-ink-0 text-base leading-none">
-            {member.name}
-          </p>
-          <p className="text-ink-2 text-xs font-cond flex items-center gap-2 leading-none">
-            <Clock size={12} />
-            {session.time ?? "—"}
-            <span className="text-ink-3">|</span>
-            <span>Session {session.session_number ?? "?"}</span>
-          </p>
-        </div>
+        <button
+          onClick={() => router.push(`/trainer/member/${member.id}`)}
+          className="tap-haptic flex-1 min-w-0 flex items-center gap-4 text-left"
+        >
+          <Avatar name={member.name} size={48} />
+          <div className="flex-1 min-w-0 flex flex-col gap-1.5">
+            <p className="font-cond font-bold text-ink-0 text-base leading-none">
+              {member.name}
+            </p>
+            <p className="text-ink-2 text-xs font-cond flex items-center gap-1.5 leading-none whitespace-nowrap">
+              <Clock size={12} className="shrink-0" />
+              <span className="tabular-nums">{session.time ?? "—"}</span>
+              <span className="text-ink-3">·</span>
+              <span>{session.session_number ?? "?"}회차</span>
+            </p>
+          </div>
+        </button>
         {session.status === "completed" && (
           <span
             className="px-3 py-1.5 rounded-full text-[10px] font-cond font-bold tracking-wider leading-none shrink-0"
@@ -223,29 +239,40 @@ export function RosterCard({
           실시간 운동 기록
         </button>
 
-        <button
-          onClick={toggleAttendance}
-          disabled={busy !== null}
-          className="disabled:opacity-40 rounded-xl flex items-center justify-center gap-2 font-cond font-bold text-sm transition-colors border border-white/[0.06] bg-pt-2 hover:bg-pt-4 text-ink-1"
-          style={{ minHeight: 52 }}
-        >
-          {busy === "completed" || busy === "scheduled" ? (
-            <Loader2 size={16} className="animate-spin" />
-          ) : session.status === "completed" ? (
-            <Undo2 size={16} />
-          ) : (
-            <Check size={16} />
-          )}
-          {session.status === "completed" ? "완료 취소" : "출석 완료"}
-        </button>
+        {session.status === "completed" ? (
+          /* 완료 취소 — 되돌리기는 자주 쓰지 않는 보조 동작이라 실시간 기록보다 가벼운 무게로 */
+          <button
+            onClick={toggleAttendance}
+            disabled={busy !== null}
+            className="disabled:opacity-40 flex items-center justify-center gap-1.5 py-1.5 text-xs font-cond font-semibold text-ink-3 hover:text-ink-1 transition-colors"
+          >
+            {busy === "scheduled" ? <Loader2 size={13} className="animate-spin" /> : <Undo2 size={13} />}
+            완료 취소
+          </button>
+        ) : (
+          <button
+            onClick={toggleAttendance}
+            disabled={busy !== null}
+            className="disabled:opacity-40 rounded-xl flex items-center justify-center gap-2 font-cond font-bold text-sm transition-colors border border-white/[0.06] bg-pt-2 hover:bg-pt-4 text-ink-1"
+            style={{ minHeight: 52 }}
+          >
+            {busy === "completed" ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />}
+            출석 완료
+          </button>
+        )}
 
-        {/* 주간 숙제 배정 — 출석과 분리된 선택적 액션 */}
+        {/* 주간 숙제 배정 — 출석과 분리된 선택적 액션. 이미 배정된 게 있으면 현황을 함께 표시 */}
         <button
           onClick={() => setShowAssignHomework(true)}
           className="tap-haptic flex items-center justify-center gap-1.5 py-1.5 text-xs font-cond font-semibold text-ink-3 hover:text-ink-1 transition-colors"
         >
           <ListChecks size={13} />
           이번 주 숙제 배정
+          {weekHomework.length > 0 && (
+            <span className="tabular-nums text-ink-4">
+              · {weekHwDone}/{weekHomework.length} 완료
+            </span>
+          )}
         </button>
       </div>
 
