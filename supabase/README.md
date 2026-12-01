@@ -11,10 +11,11 @@
 2. `schema.sql` 전체 내용을 붙여넣고 **Run**
 3. 여러 번 실행해도 안전합니다 (전부 `IF NOT EXISTS` 처리됨 — 데이터 삭제 없음)
 
-## 포함된 테이블 (9개)
+## 포함된 테이블 (10개)
 
 `members`, `users`, `sessions`, `exercise_records`, `homework`,
-`personal_logs`, `benchmark_data`, `session_quality`, `body_measurements`
+`personal_logs`, `benchmark_data`, `session_quality`, `body_measurements`,
+`registration_events`
 
 ## 포함된 시드 데이터
 

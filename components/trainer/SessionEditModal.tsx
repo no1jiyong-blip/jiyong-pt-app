@@ -46,8 +46,22 @@ export function SessionEditModal({ member, onClose, onSaved }: Props) {
       .from("members")
       .update({ total_sessions: totalSessions, used_sessions: usedSessions })
       .eq("id", member.id);
+    if (error) {
+      setSaving(false);
+      alert(`저장 실패: ${error.message}`);
+      return;
+    }
+
+    // 총 등록 횟수가 늘어났다면 재등록으로 간주해 로그를 남김 (통계 탭 재등록률 집계용)
+    const sessionsAdded = totalSessions - member.total_sessions;
+    if (sessionsAdded > 0) {
+      await supabase.from("registration_events").insert({
+        member_id: member.id,
+        sessions_added: sessionsAdded,
+      });
+    }
+
     setSaving(false);
-    if (error) { alert(`저장 실패: ${error.message}`); return; }
     setSavedFlash(true);
     setTimeout(() => setSavedFlash(false), 2000);
     onSaved();

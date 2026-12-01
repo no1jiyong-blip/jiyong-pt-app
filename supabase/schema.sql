@@ -170,8 +170,21 @@ create table if not exists body_measurements (
 alter table body_measurements disable row level security;
 create index if not exists idx_body_measurements_member on body_measurements(member_id, measured_at desc);
 
+-- ─── 10. registration_events : 재등록 발생 로그 (통계 탭 "재등록률" 집계용) ─
+-- 트레이너가 세션 수정 모달에서 총 등록 횟수를 늘릴 때마다 한 줄씩 자동 기록됨.
+-- 이 테이블 도입 이전 시점의 재등록은 소급 기록되지 않음.
+create table if not exists registration_events (
+  id              uuid primary key default gen_random_uuid(),
+  member_id       uuid not null references members(id) on delete cascade,
+  event_date      date not null default current_date,
+  sessions_added  integer not null,
+  created_at      timestamptz default now()
+);
+alter table registration_events disable row level security;
+create index if not exists idx_registration_events_member on registration_events(member_id, event_date desc);
+
 -- ════════════════════════════════════════════════════════════════
--- 10. ACSM 벤치마크 기준값 시딩 (실제 서비스 로직에 필요한 참조 데이터,
+-- 11. ACSM 벤치마크 기준값 시딩 (실제 서비스 로직에 필요한 참조 데이터,
 --     회원 더미 데이터 아님 — 근력 비교 차트가 이 값을 기준으로 동작합니다)
 -- ════════════════════════════════════════════════════════════════
 insert into benchmark_data (gender, age_group, exercise_name, beginner_kg, intermediate_kg, advanced_kg, elite_kg) values
@@ -234,7 +247,7 @@ insert into benchmark_data (gender, age_group, exercise_name, beginner_kg, inter
 on conflict (gender, age_group, exercise_name) do nothing;
 
 -- ════════════════════════════════════════════════════════════════
--- 11. 트레이너 프로필 행 부트스트랩
+-- 12. 트레이너 프로필 행 부트스트랩
 --     (더미 데이터 아님. 단, 이것만으로는 로그인이 안 됩니다 —
 --      Supabase Auth 쪽에 admin@ptcoachpro.internal 계정을 만들고
 --      이 행의 id를 그 계정 id로 연결해야 함. supabase/README.md의
@@ -245,7 +258,7 @@ values ('admin', 'trainer')
 on conflict (username) do nothing;
 
 -- ════════════════════════════════════════════════════════════════
--- 12. FK CASCADE 보정
+-- 13. FK CASCADE 보정
 --     "create table if not exists"는 이미 존재하는 테이블에는 영향을
 --     주지 않기 때문에, 이 파일에 on delete cascade를 나중에 추가해도
 --     예전에 이미 만들어진 운영 DB 테이블에는 반영되지 않았음.
@@ -281,13 +294,18 @@ alter table body_measurements drop constraint if exists body_measurements_member
 alter table body_measurements add constraint body_measurements_member_id_fkey
   foreign key (member_id) references members(id) on delete cascade;
 
--- ─── 13. 검증 ──────────────────────────────────────────────────
+alter table registration_events drop constraint if exists registration_events_member_id_fkey;
+alter table registration_events add constraint registration_events_member_id_fkey
+  foreign key (member_id) references members(id) on delete cascade;
+
+-- ─── 14. 검증 ──────────────────────────────────────────────────
 select table_name
 from information_schema.tables
 where table_schema = 'public'
   and table_name in (
     'members','users','sessions','exercise_records','homework',
-    'personal_logs','benchmark_data','session_quality','body_measurements'
+    'personal_logs','benchmark_data','session_quality','body_measurements',
+    'registration_events'
   )
 order by table_name;
 -- ✅ 위 9개 테이블이 전부 나오면 정상입니다.

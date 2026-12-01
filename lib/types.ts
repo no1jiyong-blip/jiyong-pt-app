@@ -84,6 +84,16 @@ export interface Homework {
   created_at: string;
 }
 
+/* 재등록 발생 로그 — 트레이너가 세션 수(총 등록 횟수)를 늘릴 때마다 한 줄씩 기록되어
+   통계 탭의 "재등록률" 집계에 쓰인다. 이 테이블 도입 이전 데이터는 없음(과거분 소급 불가) */
+export interface RegistrationEvent {
+  id: string;
+  member_id: string;
+  event_date: string; // 'YYYY-MM-DD'
+  sessions_added: number;
+  created_at: string;
+}
+
 export interface PersonalLog {
   id: string;
   member_id: string;

@@ -73,8 +73,9 @@ https://console.anthropic.com/ 에서 발급).
 
 ## 데이터베이스 & 인증
 
-9개 테이블: `users`, `members`, `sessions`, `exercise_records`, `homework`,
-`personal_logs`, `benchmark_data`, `session_quality`, `body_measurements`.
+10개 테이블: `users`, `members`, `sessions`, `exercise_records`, `homework`,
+`personal_logs`, `benchmark_data`, `session_quality`, `body_measurements`,
+`registration_events`(재등록 발생 로그 — 통계 탭 재등록률 집계용).
 스키마 변경이 필요하면 `supabase/schema.sql`을 직접 수정하고, 실행 방법은
 `supabase/README.md` 참고.
 
