@@ -109,9 +109,26 @@ export function RosterCard({
   };
 
   return (
-    <div className="pt-card flex flex-col gap-5">
+    <div className="rounded-2xl border border-white/[0.06] flex flex-col" style={{ background: "#141414" }}>
+      {/* 잔여 횟수 — 박스 없이, 카드 최상단에서 가장 먼저 읽히는 흰색 타이포 */}
+      <div className="px-5 pt-5 pb-4 flex flex-col gap-1.5">
+        <div className="flex items-baseline gap-1.5">
+          <span className="font-display tabular-nums text-white leading-none" style={{ fontSize: 34 }}>
+            {remaining}
+          </span>
+          <span className="font-cond font-semibold text-ink-3 text-sm leading-none">
+            회 / 전체 {member.total_sessions}회
+          </span>
+        </div>
+        {remaining <= 2 && (
+          <p className="text-[11px] font-cond text-ink-3 leading-snug">
+            잔여 세션이 얼마 남지 않았어요 — 재등록을 안내해보세요
+          </p>
+        )}
+      </div>
+
       {/* Header */}
-      <div className="flex items-center gap-4">
+      <div className="px-5 py-4 flex items-center gap-4" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
         <Avatar name={member.name} size={48} />
         <div className="flex-1 min-w-0 flex flex-col gap-1.5">
           <p className="font-cond font-bold text-ink-0 text-base leading-none">
@@ -188,64 +205,41 @@ export function RosterCard({
         </div>
       </div>
 
-      {/* 잔여 횟수 — 가장 먼저 눈에 들어오는 핵심 수치 + 저잔량 재등록 힌트 */}
-      <div
-        className="rounded-2xl px-5 py-4 flex flex-col gap-2"
-        style={{
-          background: "linear-gradient(135deg, var(--pt-2) 0%, var(--pt-3) 100%)",
-          border: "1px solid var(--pt-5)",
-        }}
-      >
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-xs text-ink-2 font-cond leading-none tracking-wider uppercase">
-            잔여 횟수
-          </span>
-          <span className="font-display flex items-baseline gap-1.5 leading-none">
-            <span className="text-volt tabular-nums" style={{ fontSize: 30 }}>{remaining}</span>
-            <span className="text-ink-3 text-sm">/ {member.total_sessions}</span>
-          </span>
-        </div>
-        {remaining <= 2 && (
-          <p className="text-[11px] font-cond text-ink-3 leading-snug">
-            잔여 세션이 얼마 남지 않았어요 — 재등록을 안내해보세요
-          </p>
-        )}
+      {/* 1순위 실시간 운동 기록 → 2순위 수업 완료 및 출석 — 실제 현장 순서대로 배치 */}
+      <div className="px-5 pt-4 pb-5 flex flex-col gap-3" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+        <button
+          {...liveRecordPress.handlers}
+          className="rounded-xl flex items-center justify-center gap-2 font-cond font-bold text-sm"
+          style={{
+            ...liveRecordPress.tactileStyle,
+            background: "linear-gradient(135deg, rgba(211,255,82,0.20) 0%, rgba(211,255,82,0.07) 100%)",
+            border: "1px solid rgba(211,255,82,0.35)",
+            color: "var(--volt)",
+            minHeight: 52,
+          }}
+        >
+          <Play size={14} />
+          실시간 운동 기록
+        </button>
+
+        <button
+          onClick={markCompleted}
+          disabled={busy !== null || session.status === "completed"}
+          className="disabled:opacity-40 rounded-xl flex items-center justify-center gap-2 font-cond font-bold text-sm transition-colors border border-white/[0.06] bg-pt-2 hover:bg-pt-4 text-ink-1"
+          style={{ minHeight: 52 }}
+        >
+          {busy === "completed" ? (
+            <Loader2 size={16} className="animate-spin" />
+          ) : (
+            <Check size={16} />
+          )}
+          수업 완료 및 출석
+        </button>
       </div>
 
-      {/* Live record — 수업 중 먼저 쓰는 메인 CTA (선행) */}
-      <button
-        {...liveRecordPress.handlers}
-        className="rounded-xl flex items-center justify-center gap-2 font-cond font-bold text-sm"
-        style={{
-          ...liveRecordPress.tactileStyle,
-          background: "linear-gradient(135deg, rgba(211,255,82,0.20) 0%, rgba(211,255,82,0.07) 100%)",
-          border: "1px solid rgba(211,255,82,0.35)",
-          color: "var(--volt)",
-          minHeight: 52,
-        }}
-      >
-        <Play size={14} />
-        실시간 운동 기록
-      </button>
-
-      {/* 출석완료 — 수업 마무리 시 자연스럽게 잇는 후행 액션 */}
-      <button
-        onClick={markCompleted}
-        disabled={busy !== null || session.status === "completed"}
-        className="disabled:opacity-40 rounded-xl flex items-center justify-center gap-2 font-cond font-bold text-sm transition-colors border border-pt-5 bg-pt-2 hover:bg-pt-4 text-ink-0"
-        style={{ minHeight: 52 }}
-      >
-        {busy === "completed" ? (
-          <Loader2 size={16} className="animate-spin" />
-        ) : (
-          <Check size={16} />
-        )}
-        출석완료
-      </button>
-
       {showReschedule && (
-        <div className="bg-pt-2 rounded-xl p-5 flex flex-col gap-4 anim-fade-slide border border-pt-5">
-          <div className="grid grid-cols-2 gap-3">
+        <div className="px-5 pb-5 flex flex-col gap-4 anim-fade-slide" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+          <div className="grid grid-cols-2 gap-3 pt-4">
             <Input
               type="date"
               value={newDate}

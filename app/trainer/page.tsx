@@ -2,12 +2,12 @@
 
 import { useEffect, useState, useCallback, useMemo } from "react";
 import { useRouter } from "next/navigation";
-import { Users, Plus, LogOut, Settings, Search } from "lucide-react";
+import { Users, LogOut, Settings, Search } from "lucide-react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { getCurrentUser, logout } from "@/lib/auth";
 import type { Member, Session, Homework, PersonalLog } from "@/lib/types";
-import { formatKoreanDate, getTodayISO, getWeekStartISO } from "@/lib/utils";
+import { getTodayISO, getWeekStartISO } from "@/lib/utils";
 import { parseMemo } from "@/lib/workoutMemo";
 import { Calendar } from "@/components/trainer/Calendar";
 import { RosterCard } from "@/components/trainer/RosterCard";
@@ -117,7 +117,7 @@ export default function TrainerDashboard() {
   }
 
   return (
-    <main className="min-h-screen bg-pt-0">
+    <main className="min-h-screen bg-pt-1">
       <div className="pt-container pb-16">
         {/* Header */}
         <header className="px-6 pt-10 pb-2 flex items-start justify-between gap-3 safe-pt">
@@ -164,29 +164,8 @@ export default function TrainerDashboard() {
                 sessions={sessions}
                 selectedDate={selectedDate}
                 onSelectDate={setSelectedDate}
+                onAddSession={() => setShowAddSession(true)}
               />
-
-              <div
-                className="rounded-2xl flex items-center justify-between gap-3"
-                style={{ padding: "14px 16px", background: "#141414", border: "1px solid var(--pt-5)" }}
-              >
-                <div className="min-w-0 flex flex-col gap-0.5">
-                  <p className="font-cond font-bold text-ink-0 text-sm leading-tight truncate">
-                    {formatKoreanDate(selectedDate)}
-                  </p>
-                  <p className="text-[11px] font-cond text-ink-3 leading-none tabular-nums">
-                    {todaysSessions.length}개의 수업 예정
-                  </p>
-                </div>
-                <button
-                  onClick={() => setShowAddSession(true)}
-                  className="tap-haptic shrink-0 flex items-center gap-1 px-3 py-2 rounded-xl font-cond font-bold text-xs transition-colors"
-                  style={{ background: "rgba(211,255,82,0.1)", color: "var(--volt)", border: "1px solid var(--volt-glow-2)" }}
-                >
-                  <Plus size={14} />
-                  추가
-                </button>
-              </div>
             </div>
 
             {/* RIGHT: Roster */}
@@ -236,11 +215,11 @@ export default function TrainerDashboard() {
               </span>
             </h2>
 
-            {/* 검색 + 트랙 필터 */}
+            {/* 검색 + 트랙 필터 — 굵은 외곽선 없이 가볍게 */}
             <div className="flex flex-col gap-2.5">
               <div
-                className="flex items-center gap-2 rounded-xl px-3.5"
-                style={{ background: "#141414", border: "1px solid var(--pt-5)", height: 44 }}
+                className="flex items-center gap-2 rounded-xl px-3.5 border border-white/[0.06]"
+                style={{ background: "#141414", height: 44 }}
               >
                 <Search size={15} className="text-ink-3 shrink-0" />
                 <input
@@ -261,11 +240,11 @@ export default function TrainerDashboard() {
                     <button
                       key={key}
                       onClick={() => setTrackFilter(key)}
-                      className="tap-haptic rounded-full px-3 py-1.5 font-cond font-bold text-[11px] leading-none transition-colors"
+                      className={`tap-haptic rounded-full px-3 py-1.5 font-cond font-bold text-[11px] leading-none transition-colors border ${active ? "" : "border-white/[0.06]"}`}
                       style={
                         active
-                          ? { background: "rgba(211,255,82,0.1)", color: "var(--volt)", border: "1px solid var(--volt-glow-2)" }
-                          : { background: "transparent", color: "var(--ink-3)", border: "1px solid var(--pt-5)" }
+                          ? { background: "rgba(211,255,82,0.1)", color: "var(--volt)", borderColor: "var(--volt-glow-2)" }
+                          : { background: "transparent", color: "var(--ink-3)" }
                       }
                     >
                       {label}
@@ -275,7 +254,7 @@ export default function TrainerDashboard() {
               </div>
             </div>
 
-            <div className="rounded-2xl overflow-hidden" style={{ background: "#141414", border: "1px solid var(--pt-5)" }}>
+            <div className="rounded-2xl overflow-hidden border border-white/[0.06]" style={{ background: "#141414" }}>
               {filteredMembers.length === 0 ? (
                 <div className="text-center py-9">
                   <p className="text-ink-3 font-cond text-sm">조건에 맞는 회원이 없습니다</p>
@@ -325,15 +304,13 @@ export default function TrainerDashboard() {
                         </div>
                       )}
                     </div>
-                    {/* 잔여 횟수 — 가장 먼저 파악할 수 있도록 크게 강조 */}
-                    <div className="flex flex-col items-end shrink-0">
+                    {/* 잔여 횟수 — 우측 끝에 한눈에 정렬 */}
+                    <span className="shrink-0 flex items-baseline gap-1">
                       <span className="font-display tabular-nums leading-none" style={{ fontSize: 22, color: "var(--volt)" }}>
                         {m.total_sessions - m.used_sessions}
                       </span>
-                      <span className="text-[10px] font-cond text-ink-3 leading-none mt-0.5">
-                        / {m.total_sessions}회
-                      </span>
-                    </div>
+                      <span className="text-xs font-cond font-semibold text-ink-3 leading-none">회 남음</span>
+                    </span>
                   </Link>
                   );
                 })}
