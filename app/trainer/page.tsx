@@ -94,11 +94,11 @@ export default function TrainerDashboard() {
           <div className="flex items-center gap-2 mt-1 shrink-0">
             <button
               onClick={() => setShowAddMember(true)}
-              className="w-12 h-12 rounded-full flex items-center justify-center glow-volt-strong"
-              style={{ background: "var(--grad-volt)", color: "#000" }}
+              className="w-12 h-12 rounded-full flex items-center justify-center transition-colors"
+              style={{ background: "rgba(211,255,82,0.1)", border: "1px solid var(--volt-glow-2)", color: "var(--volt)" }}
               aria-label="새 회원 등록"
             >
-              <Users size={18} strokeWidth={2.5} />
+              <Users size={18} />
             </button>
             <button
               onClick={() => setShowChangePassword(true)}
@@ -128,26 +128,27 @@ export default function TrainerDashboard() {
                 onSelectDate={setSelectedDate}
               />
 
-              <div className="pt-card flex flex-col gap-3">
-                <p className="text-xs text-ink-2 font-cond tracking-wide-2 uppercase leading-none">
-                  선택된 날짜
-                </p>
-                <p className="font-display text-2xl text-ink-0 tracking-wider leading-none">
-                  {formatKoreanDate(selectedDate)}
-                </p>
-                <p className="font-display text-volt text-sm leading-none mt-1">
-                  {todaysSessions.length}개의 수업 예정
-                </p>
-              </div>
-
-              <button
-                onClick={() => setShowAddSession(true)}
-                className="btn-ghost"
-                style={{ padding: "16px 24px", minHeight: 56 }}
+              <div
+                className="rounded-2xl flex items-center justify-between gap-3"
+                style={{ padding: "14px 16px", background: "#141414", border: "1px solid var(--pt-5)" }}
               >
-                <Plus size={16} />
-                수업 일정 추가
-              </button>
+                <div className="min-w-0 flex flex-col gap-0.5">
+                  <p className="font-cond font-bold text-ink-0 text-sm leading-tight truncate">
+                    {formatKoreanDate(selectedDate)}
+                  </p>
+                  <p className="text-[11px] font-cond text-ink-3 leading-none tabular-nums">
+                    {todaysSessions.length}개의 수업 예정
+                  </p>
+                </div>
+                <button
+                  onClick={() => setShowAddSession(true)}
+                  className="tap-haptic shrink-0 flex items-center gap-1 px-3 py-2 rounded-xl font-cond font-bold text-xs transition-colors"
+                  style={{ background: "rgba(211,255,82,0.1)", color: "var(--volt)", border: "1px solid var(--volt-glow-2)" }}
+                >
+                  <Plus size={14} />
+                  추가
+                </button>
+              </div>
             </div>
 
             {/* RIGHT: Roster */}
@@ -194,28 +195,42 @@ export default function TrainerDashboard() {
               전체 회원
             </h2>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {members.map((m) => (
-                <Link
-                  key={m.id}
-                  href={`/trainer/member/${m.id}`}
-                  className="pt-card hover:border-volt-soft transition-colors flex items-center gap-4"
-                >
-                  <Avatar name={m.name} size={52} />
-                  <div className="flex-1 min-w-0 flex flex-col gap-2">
-                    <p className="font-cond font-bold text-ink-0 text-base leading-none">
-                      {m.name}
-                    </p>
-                    <p className="text-xs text-ink-2 font-cond leading-none">
-                      잔여{" "}
-                      <span className="text-volt font-bold">
-                        {m.total_sessions - m.used_sessions}
-                      </span>{" "}
-                      / {m.total_sessions}
-                    </p>
-                  </div>
-                </Link>
-              ))}
+            <div className="rounded-2xl overflow-hidden" style={{ background: "#141414", border: "1px solid var(--pt-5)" }}>
+              <div className="divide-y divide-white/[0.06]">
+                {members.map((m) => (
+                  <Link
+                    key={m.id}
+                    href={`/trainer/member/${m.id}`}
+                    className="tap-haptic flex items-center gap-3.5 px-4 py-3 transition-colors active:bg-white/[0.03]"
+                  >
+                    <Avatar name={m.name} size={40} />
+                    <div className="flex-1 min-w-0 flex flex-col gap-1">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <p className="font-cond font-bold text-ink-0 text-sm leading-none truncate">
+                          {m.name}
+                        </p>
+                        <span
+                          className="inline-flex items-center px-1.5 py-0.5 rounded-md font-cond font-bold text-[9px] leading-none shrink-0"
+                          style={
+                            m.program_track === "rehab_senior"
+                              ? { background: "rgba(255,255,255,0.06)", color: "var(--ink-2)" }
+                              : { background: "rgba(211,255,82,0.1)", color: "var(--volt)" }
+                          }
+                        >
+                          {m.program_track === "rehab_senior" ? "시니어·재활" : "근력"}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-ink-3 font-cond leading-none">
+                        잔여{" "}
+                        <span className="text-volt font-bold tabular-nums">
+                          {m.total_sessions - m.used_sessions}
+                        </span>{" "}
+                        / {m.total_sessions}
+                      </p>
+                    </div>
+                  </Link>
+                ))}
+              </div>
             </div>
           </section>
         </div>

@@ -9,9 +9,11 @@ import {
   Play,
   Trash2,
   Loader2,
+  MoreHorizontal,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import type { Member, Session } from "@/lib/types";
+import { useTactilePress } from "@/lib/tactileFeedback";
 import { Avatar } from "@/components/ui/avatar";
 import { Input } from "@/components/ui/input";
 
@@ -29,11 +31,14 @@ export function RosterCard({
   onOpenLiveRecord,
 }: Props) {
   const [showReschedule, setShowReschedule] = useState(false);
+  const [showMenu, setShowMenu] = useState(false);
   const [newDate, setNewDate] = useState(session.date);
   const [newTime, setNewTime] = useState(session.time ?? "10:00");
   const [busy, setBusy] = useState<string | null>(null);
 
   const remaining = member.total_sessions - member.used_sessions;
+
+  const liveRecordPress = useTactilePress({ tier: "cta", pressScale: 0.975, onPress: onOpenLiveRecord });
 
   const updateStatus = async (newStatus: "completed" | "cancelled") => {
     if (busy) return;
@@ -118,6 +123,43 @@ export function RosterCard({
             결석
           </span>
         )}
+
+        {/* 일정 변경 · 삭제 — 오터치 방지를 위해 보조 메뉴로 가라앉힘 */}
+        <div className="relative shrink-0">
+          <button
+            onClick={() => setShowMenu((v) => !v)}
+            className="w-9 h-9 rounded-full flex items-center justify-center text-ink-3 hover:text-ink-0 hover:bg-pt-3 transition-colors"
+            aria-label="더보기"
+          >
+            <MoreHorizontal size={16} />
+          </button>
+          {showMenu && (
+            <>
+              <div className="fixed inset-0 z-10" onClick={() => setShowMenu(false)} />
+              <div
+                className="absolute right-0 top-full mt-1.5 z-20 w-36 rounded-xl overflow-hidden anim-fade-slide"
+                style={{ background: "#1c1c1c", border: "1px solid var(--pt-5)" }}
+              >
+                <button
+                  onClick={() => { setShowMenu(false); setShowReschedule((v) => !v); }}
+                  className="w-full flex items-center gap-2 px-3.5 py-2.5 text-xs font-cond font-semibold text-ink-1 hover:bg-pt-3 transition-colors"
+                >
+                  <CalendarDays size={14} />
+                  일정 변경
+                </button>
+                <button
+                  onClick={() => { setShowMenu(false); deleteSession(); }}
+                  disabled={busy !== null}
+                  className="w-full flex items-center gap-2 px-3.5 py-2.5 text-xs font-cond font-semibold text-danger hover:bg-pt-3 transition-colors"
+                  style={{ borderTop: "1px solid var(--pt-5)" }}
+                >
+                  <Trash2 size={14} />
+                  삭제
+                </button>
+              </div>
+            </>
+          )}
+        </div>
       </div>
 
       {/* Remaining */}
@@ -167,36 +209,6 @@ export function RosterCard({
         </button>
       </div>
 
-      {/* Reschedule + Delete */}
-      <div className="flex gap-3">
-        <button
-          onClick={() => setShowReschedule((v) => !v)}
-          className="flex-1 bg-pt-2 hover:bg-pt-4 rounded-xl flex items-center justify-center gap-2 font-cond font-bold text-sm text-ink-1 transition-colors border border-pt-5"
-          style={{ minHeight: 52 }}
-        >
-          <CalendarDays size={16} />
-          일정 변경
-        </button>
-        <button
-          onClick={deleteSession}
-          disabled={busy !== null}
-          className="rounded-xl flex items-center justify-center transition-colors"
-          style={{
-            backgroundColor: "var(--danger-glow)",
-            border: "1px solid rgba(255,59,59,0.3)",
-            color: "var(--danger)",
-            width: 52,
-            minHeight: 52,
-          }}
-        >
-          {busy === "delete" ? (
-            <Loader2 size={16} className="animate-spin" />
-          ) : (
-            <Trash2 size={16} />
-          )}
-        </button>
-      </div>
-
       {showReschedule && (
         <div className="bg-pt-2 rounded-xl p-5 flex flex-col gap-4 anim-fade-slide border border-pt-5">
           <div className="grid grid-cols-2 gap-3">
@@ -231,18 +243,19 @@ export function RosterCard({
         </div>
       )}
 
-      {/* Live record */}
+      {/* Live record — 맑은 틴트 그라데이션 CTA + 토스식 스프링 프레스 */}
       <button
-        onClick={onOpenLiveRecord}
-        className="rounded-xl flex items-center justify-center gap-2 font-cond font-bold text-sm transition-colors"
+        {...liveRecordPress.handlers}
+        className="rounded-xl flex items-center justify-center gap-2 font-cond font-bold text-sm"
         style={{
-          background: "var(--grad-volt)",
-          color: "#000",
+          ...liveRecordPress.tactileStyle,
+          background: "linear-gradient(135deg, rgba(211,255,82,0.20) 0%, rgba(211,255,82,0.07) 100%)",
+          border: "1px solid rgba(211,255,82,0.35)",
+          color: "var(--volt)",
           minHeight: 52,
-          boxShadow: "0 4px 18px var(--volt-glow)",
         }}
       >
-        <Play size={14} fill="#000" />
+        <Play size={14} />
         실시간 운동 기록
       </button>
     </div>
