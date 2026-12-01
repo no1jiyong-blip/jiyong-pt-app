@@ -316,7 +316,7 @@ export default function TrainerDashboard() {
                           <ExpiryBadge membershipEndDate={m.membership_end_date} />
                         </div>
                         {stats && (stats.hwTotal > 0 || stats.painNote) && (
-                          <div className="flex items-center gap-2 flex-wrap">
+                          <div className="flex items-center gap-2 flex-wrap mt-0.5">
                             {stats.hwTotal > 0 && (
                               <span className="text-[10px] font-cond text-ink-3 leading-none">
                                 숙제{" "}
@@ -324,6 +324,9 @@ export default function TrainerDashboard() {
                                   {stats.hwDone}/{stats.hwTotal}
                                 </span>
                               </span>
+                            )}
+                            {stats.hwTotal > 0 && stats.painNote && (
+                              <span className="text-ink-4 text-[10px] leading-none">·</span>
                             )}
                             {stats.painNote && (
                               <span className="text-[10px] font-cond leading-none" style={{ color: "var(--warn)" }}>

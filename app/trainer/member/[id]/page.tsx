@@ -307,14 +307,16 @@ function HomeTab({
   const [showResetPassword, setShowResetPassword] = useState(false);
   const [programTrack, setProgramTrack] = useState(member.program_track);
   const [savingTrack, setSavingTrack] = useState(false);
+  const [startDate, setStartDate] = useState(member.start_date ?? "");
   const [endDate, setEndDate] = useState(member.membership_end_date ?? "");
-  const [savingEndDate, setSavingEndDate] = useState(false);
+  const [savingPeriod, setSavingPeriod] = useState(false);
 
   // member prop이 바뀌면 (onUpdate 후) local state 동기화
   useEffect(() => {
     setProgramTrack(member.program_track);
+    setStartDate(member.start_date ?? "");
     setEndDate(member.membership_end_date ?? "");
-  }, [member.program_track, member.membership_end_date]);
+  }, [member.program_track, member.start_date, member.membership_end_date]);
 
   const changeProgramTrack = async () => {
     if (savingTrack) return;
@@ -330,16 +332,17 @@ function HomeTab({
     onUpdate();
   };
 
-  const saveEndDate = async () => {
-    setSavingEndDate(true);
+  const savePeriod = async () => {
+    setSavingPeriod(true);
     const { error } = await supabase
       .from("members")
-      .update({ membership_end_date: endDate || null })
+      .update({ start_date: startDate || null, membership_end_date: endDate || null })
       .eq("id", member.id);
-    setSavingEndDate(false);
+    setSavingPeriod(false);
     if (error) { alert(`저장 실패: ${error.message}`); return; }
     onUpdate();
   };
+  const periodChanged = startDate !== (member.start_date ?? "") || endDate !== (member.membership_end_date ?? "");
 
   const dLeft = member.membership_end_date ? daysUntilISO(member.membership_end_date) : null;
   const expiryLabel =
@@ -418,7 +421,6 @@ function HomeTab({
               ["생년월일", getAge(member.birth_date) ? `${member.birth_date} (만 ${getAge(member.birth_date)}세)` : member.birth_date ?? "—"],
               ["성별", member.gender === "male" ? "남성" : member.gender === "female" ? "여성" : "—"],
               ["목표", member.goal ?? "—"],
-              ["시작일", member.start_date ?? "—"],
             ].map(([label, value]) => (
               <div key={label} className="flex items-center justify-between gap-3 text-sm">
                 <span className="text-ink-3 font-cond shrink-0">{label}</span>
@@ -427,10 +429,10 @@ function HomeTab({
             ))}
           </div>
 
-          {/* 수강 만료일 — D-day/임박 표시 + 수정 */}
+          {/* 수강 기간 — 시작일·만료일 함께 수정, 만료일엔 D-day/임박 표시 */}
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between gap-3">
-              <span className="text-ink-3 font-cond text-sm shrink-0">수강 만료일</span>
+              <span className="text-ink-3 font-cond text-sm shrink-0">수강 기간</span>
               {expiryLabel && (
                 <span
                   className="font-cond font-bold text-[11px] leading-none"
@@ -440,22 +442,26 @@ function HomeTab({
                 </span>
               )}
             </div>
-            <div className="flex items-center gap-2">
-              <Input
-                type="date"
-                value={endDate}
-                onChange={(e) => setEndDate(e.target.value)}
-                className="flex-1"
-              />
+            <div className="grid grid-cols-2 gap-2">
+              <div className="flex flex-col gap-1">
+                <label className="text-[9px] font-cond text-ink-4 uppercase leading-none">시작일</label>
+                <Input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+              </div>
+              <div className="flex flex-col gap-1">
+                <label className="text-[9px] font-cond text-ink-4 uppercase leading-none">만료일</label>
+                <Input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
+              </div>
+            </div>
+            {periodChanged && (
               <button
-                onClick={saveEndDate}
-                disabled={savingEndDate || endDate === (member.membership_end_date ?? "")}
-                className="tap-haptic shrink-0 px-3 py-2.5 rounded-xl font-cond font-bold text-xs disabled:opacity-40"
+                onClick={savePeriod}
+                disabled={savingPeriod}
+                className="tap-haptic px-3 py-2.5 rounded-xl font-cond font-bold text-xs disabled:opacity-40"
                 style={{ background: "rgba(211,255,82,0.1)", color: "var(--volt)", border: "1px solid var(--volt-glow-2)" }}
               >
-                저장
+                {savingPeriod ? "저장 중..." : "저장"}
               </button>
-            </div>
+            )}
           </div>
 
           {member.notes && (
@@ -992,7 +998,7 @@ function WorkoutTab({
             <p className="text-ink-3 font-cond text-sm">운동 기록이 없습니다</p>
           </div>
         ) : (
-          <div className="flex flex-col gap-2.5">
+          <div className="rounded-2xl overflow-hidden border border-white/[0.06] divide-y divide-white/[0.06]" style={{ background: "#141414" }}>
             {feed.map((item, i) =>
               item.type === "pt" ? (
                 <FeedCard
@@ -1649,45 +1655,39 @@ function FeedCard({
   const isPT = type === "pt";
 
   return (
-    <div
-      className="rounded-2xl overflow-hidden"
-      style={{
-        background: "rgba(18,18,18,0.85)",
-        backdropFilter: "blur(12px)",
-        border: open
-          ? `1px solid ${isPT ? "var(--volt-glow-2)" : "rgba(91,168,255,0.3)"}`
-          : "1px solid var(--pt-5)",
-      }}
-    >
-      <button onClick={() => setOpen((v) => !v)} className="tap-haptic w-full flex items-center gap-3 p-4 text-left">
+    <div>
+      {/* 한 줄 요약 행 — 탭하면 세트/메모 펼침 */}
+      <button onClick={() => setOpen((v) => !v)} className="tap-haptic w-full flex items-center gap-2.5 px-4 py-2.5 text-left active:bg-white/[0.03] transition-colors">
+        <span className="font-cond text-ink-3 text-[11px] tabular-nums shrink-0">
+          {formatShortKoreanDate(date)}
+        </span>
         <span
-          className="px-2.5 py-1.5 rounded-lg font-cond font-bold text-[9px] tracking-wider leading-none shrink-0"
+          className="px-1.5 py-0.5 rounded-md font-cond font-bold text-[9px] leading-none shrink-0"
           style={
             isPT
-              ? { background: "rgba(211,255,82,0.15)", color: "var(--volt)", border: "1px solid var(--volt-glow-2)" }
-              : { background: "rgba(91,168,255,0.12)", color: "#5BA8FF", border: "1px solid rgba(91,168,255,0.3)" }
+              ? { background: "rgba(211,255,82,0.12)", color: "var(--volt)" }
+              : { background: "rgba(91,168,255,0.12)", color: "#5BA8FF" }
           }
         >
-          {isPT ? "PT 수업" : "개인 운동"}
+          {isPT ? "PT" : "개인"}
         </span>
-        <div className="flex-1 min-w-0 flex flex-col gap-1">
-          <p className="text-[10px] font-cond text-ink-3 leading-none">{formatShortKoreanDate(date)}</p>
-          <p className="font-cond font-bold text-ink-0 text-sm leading-tight truncate">{title}</p>
-          <p className="text-[10px] font-cond text-ink-3 leading-none">{subtitle}</p>
-        </div>
+        <p className="flex-1 min-w-0 text-sm font-cond font-semibold text-ink-0 truncate">
+          {title}
+          <span className="text-ink-3 font-normal"> · {subtitle}</span>
+        </p>
         {open ? <ChevronUp size={14} className="text-ink-3 shrink-0" /> : <ChevronDown size={14} className="text-ink-3 shrink-0" />}
       </button>
 
       {open && (
-        <div className="px-4 pb-4 border-t border-pt-5 pt-3 flex flex-col gap-2 anim-fade-slide">
+        <div className="px-4 pb-3 pt-0.5 flex flex-col gap-2 anim-fade-slide">
           {records.map((r, i) => (
-            <div key={i} className="flex items-center justify-between gap-3 py-1.5 border-b border-pt-5 last:border-0">
+            <div key={i} className="flex items-center justify-between gap-3">
               <span className="font-cond font-bold text-ink-0 text-sm">{r.label}</span>
               <span className="text-ink-2 text-xs font-cond shrink-0">{r.detail}</span>
             </div>
           ))}
           {(rpe || condScore) && (
-            <div className="flex gap-4 px-1 pt-1">
+            <div className="flex gap-4">
               {rpe && (
                 <span className="text-[10px] font-cond text-ink-3">
                   RPE <b className="text-volt">{rpe}</b>

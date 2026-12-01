@@ -10,6 +10,8 @@ import {
   Trash2,
   Loader2,
   MoreHorizontal,
+  Undo2,
+  ListChecks,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import type { Member, Session } from "@/lib/types";
@@ -42,15 +44,15 @@ export function RosterCard({
 
   const liveRecordPress = useTactilePress({ tier: "cta", pressScale: 0.975, onPress: onOpenLiveRecord });
 
-  /* 출석완료로 "새로 전환"될 때만 true를 반환 — 그 경우에만 숙제 배정 시트를 띄운다 */
-  const updateStatus = async (newStatus: "completed" | "cancelled"): Promise<boolean> => {
-    if (busy) return false;
+  /* 완료 상태로의 전환/이탈에 맞춰 잔여 세션을 자동으로 차감·복구 */
+  const updateStatus = async (newStatus: "completed" | "cancelled" | "scheduled") => {
+    if (busy) return;
     if (newStatus === "cancelled") {
       const msg =
         session.status === "completed"
           ? "결석 처리하시겠습니까? 이미 차감된 세션 1회가 복구됩니다."
           : "이 수업을 결석 처리하시겠습니까?";
-      if (!confirm(msg)) return false;
+      if (!confirm(msg)) return;
     }
     const wasCompleted = session.status === "completed";
     setBusy(newStatus);
@@ -81,12 +83,11 @@ export function RosterCard({
 
     setBusy(null);
     onUpdate();
-    return !wasCompleted && newStatus === "completed";
   };
 
-  const markCompleted = async () => {
-    const justCompleted = await updateStatus("completed");
-    if (justCompleted) setShowAssignHomework(true);
+  /* 출석 완료 ↔ 되돌리기 — 누를 때마다 잔여 세션이 자동으로 차감/복구됨 */
+  const toggleAttendance = () => {
+    updateStatus(session.status === "completed" ? "scheduled" : "completed");
   };
 
   const reschedule = async () => {
@@ -205,7 +206,7 @@ export function RosterCard({
         </div>
       </div>
 
-      {/* 1순위 실시간 운동 기록 → 2순위 수업 완료 및 출석 — 실제 현장 순서대로 배치 */}
+      {/* 1순위 실시간 운동 기록 → 2순위 출석 완료(토글) → 3순위 숙제 배정(선택) */}
       <div className="px-5 pt-4 pb-5 flex flex-col gap-3" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
         <button
           {...liveRecordPress.handlers}
@@ -223,17 +224,28 @@ export function RosterCard({
         </button>
 
         <button
-          onClick={markCompleted}
-          disabled={busy !== null || session.status === "completed"}
+          onClick={toggleAttendance}
+          disabled={busy !== null}
           className="disabled:opacity-40 rounded-xl flex items-center justify-center gap-2 font-cond font-bold text-sm transition-colors border border-white/[0.06] bg-pt-2 hover:bg-pt-4 text-ink-1"
           style={{ minHeight: 52 }}
         >
-          {busy === "completed" ? (
+          {busy === "completed" || busy === "scheduled" ? (
             <Loader2 size={16} className="animate-spin" />
+          ) : session.status === "completed" ? (
+            <Undo2 size={16} />
           ) : (
             <Check size={16} />
           )}
-          수업 완료 및 출석
+          {session.status === "completed" ? "완료 취소" : "출석 완료"}
+        </button>
+
+        {/* 주간 숙제 배정 — 출석과 분리된 선택적 액션 */}
+        <button
+          onClick={() => setShowAssignHomework(true)}
+          className="tap-haptic flex items-center justify-center gap-1.5 py-1.5 text-xs font-cond font-semibold text-ink-3 hover:text-ink-1 transition-colors"
+        >
+          <ListChecks size={13} />
+          이번 주 숙제 배정
         </button>
       </div>
 
