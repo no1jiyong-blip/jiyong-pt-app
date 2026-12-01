@@ -275,6 +275,7 @@ export default function TrainerMemberDetailPage({
       {editingSession && (
         <LiveRecordModal
           session={editingSession}
+          memberId={id}
           memberName={member.name}
           onClose={() => setEditingSession(null)}
           onSaved={loadData}
@@ -734,9 +735,20 @@ function WorkoutTab({
 
               return (
                 <div key={s.id} className="flex items-center gap-3 px-4 py-2.5">
+                  <span className="font-cond font-bold text-ink-4 text-[10px] tabular-nums shrink-0">
+                    #{s.session_number ?? "–"}
+                  </span>
                   <span className="font-cond text-ink-3 text-[11px] tabular-nums shrink-0">
                     {formatShortKoreanDate(s.date)}
                   </span>
+                  {s.session_type && (
+                    <span
+                      className="px-1.5 py-0.5 rounded-md font-cond font-bold text-[9px] leading-none shrink-0"
+                      style={{ background: "rgba(255,255,255,0.06)", color: "var(--ink-2)" }}
+                    >
+                      {s.session_type === "test" ? "테스트" : "케어"}
+                    </span>
+                  )}
                   <p className="flex-1 min-w-0 text-sm font-cond font-semibold text-ink-0 truncate">
                     {s.title || "제목 없음"}
                     <span className="text-ink-3 font-normal"> · {detail}</span>
@@ -1012,6 +1024,7 @@ function WorkoutTab({
                     detail: `${r.sets ?? 0}세트 × ${r.reps ?? 0}회${r.weight ? ` @ ${r.weight}kg` : ""}`,
                   }))}
                   extra={item.session.feedback}
+                  privateNote={item.session.private_note}
                 />
               ) : (
                 <FeedCard
@@ -1640,7 +1653,7 @@ function SectionTitle({ bar, en, ko }: { bar: "volt" | "blue" | "pink" | "none";
 }
 
 function FeedCard({
-  type, date, title, subtitle, records, extra, rpe, condScore,
+  type, date, title, subtitle, records, extra, rpe, condScore, privateNote,
 }: {
   type: "pt" | "personal";
   date: string;
@@ -1650,6 +1663,7 @@ function FeedCard({
   extra?: string | null;
   rpe?: number | null;
   condScore?: number | null;
+  privateNote?: string | null;
 }) {
   const [open, setOpen] = useState(false);
   const isPT = type === "pt";
@@ -1702,8 +1716,14 @@ function FeedCard({
           )}
           {extra && (
             <div className="mt-1 rounded-xl p-3" style={{ background: "rgba(211,255,82,0.06)", border: "1px solid var(--volt-glow-2)" }}>
-              <p className="text-[9px] text-volt font-cond font-bold uppercase tracking-wider mb-1.5 leading-none">피드백</p>
+              <p className="text-[9px] text-volt font-cond font-bold uppercase tracking-wider mb-1.5 leading-none">피드백 (회원 공개)</p>
               <p className="text-xs text-ink-1 leading-relaxed">{extra}</p>
+            </div>
+          )}
+          {privateNote && (
+            <div className="mt-1 rounded-xl p-3" style={{ background: "rgba(255,255,255,0.03)" }}>
+              <p className="text-[9px] text-ink-3 font-cond font-bold uppercase tracking-wider mb-1.5 leading-none">비공개 특이사항 (트레이너 전용)</p>
+              <p className="text-xs text-ink-1 leading-relaxed">{privateNote}</p>
             </div>
           )}
         </div>

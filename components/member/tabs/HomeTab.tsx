@@ -62,6 +62,12 @@ export function HomeTab({ member, sessions, recordsBySession, personalLogs, onUp
     return [...new Set(recs.map((r) => r.exercise_name))];
   }, [nextSession, recordsBySession]);
 
+  /* 가장 최근 완료 수업 — 다음 수업 예정 프로그램과 이어 보이도록 한 줄 참고로 표시 */
+  const lastCompletedSession = useMemo(() => {
+    const done = sessions.filter((s) => s.status === "completed").sort((a, b) => b.date.localeCompare(a.date));
+    return done[0] ?? null;
+  }, [sessions]);
+
   return (
     <div className="anim-tab-slide flex flex-col gap-7 px-5 pt-2 pb-36">
       {/* ─── 1. 통일된 탭 헤더 ─── */}
@@ -242,6 +248,13 @@ export function HomeTab({ member, sessions, recordsBySession, personalLogs, onUp
                     </p>
                   ))}
                 </div>
+              )}
+
+              {/* 지난 수업 참고 — 예정 프로그램과 지난 운동일지를 이어 보이게 */}
+              {lastCompletedSession && (
+                <p className="text-[11px] font-cond text-ink-3 leading-none pt-1">
+                  지난 수업: {lastCompletedSession.title || "PT 수업"} · {lastCompletedSession.date.slice(5, 7)}/{lastCompletedSession.date.slice(8, 10)}
+                </p>
               )}
             </>
           ) : (

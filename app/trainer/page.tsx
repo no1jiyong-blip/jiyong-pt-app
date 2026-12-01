@@ -360,6 +360,7 @@ export default function TrainerDashboard() {
       {liveSession && liveMember && (
         <LiveRecordModal
           session={liveSession}
+          memberId={liveMember.id}
           memberName={liveMember.name}
           onClose={() => {
             setLiveSession(null);

@@ -1,16 +1,24 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { X, Plus, Trash2, Loader2, Shield, Scale } from "lucide-react";
+import { X, Plus, Trash2, Loader2, Shield, Scale, ChevronDown, ChevronUp } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { ALL_EXERCISES, type Session, type ExerciseRecord, type SessionQuality } from "@/lib/types";
+import { getTodayISO } from "@/lib/utils";
 import { Input, Textarea } from "@/components/ui/input";
 
 interface Props {
   session: Session;
+  memberId: string;
   memberName: string;
   onClose: () => void;
   onSaved: () => void;
+}
+
+interface PrevSessionRef {
+  date: string;
+  title: string | null;
+  records: { exercise_name: string; weight: number | null; reps: number | null; sets: number | null }[];
 }
 
 interface Row {
@@ -20,14 +28,25 @@ interface Row {
   sets: number;
 }
 
-export function LiveRecordModal({ session, memberName, onClose, onSaved }: Props) {
+export function LiveRecordModal({ session, memberId, memberName, onClose, onSaved }: Props) {
   const [rows, setRows] = useState<Row[]>([]);
   const [trainerNote, setTrainerNote] = useState(session.trainer_note ?? "");
   const [feedback, setFeedback] = useState(session.feedback ?? "");
+  const [privateNote, setPrivateNote] = useState(session.private_note ?? "");
+  const [sessionType, setSessionType] = useState<"test" | "care" | null>(session.session_type ?? null);
   const [videoUrl, setVideoUrl] = useState(session.video_url ?? "");
   const [title, setTitle] = useState(session.title ?? "");
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
+
+  /* 직전 회차 참고 — 종목/중량/세트 흐름 확인용(조회 전용) */
+  const [prevSession, setPrevSession] = useState<PrevSessionRef | null>(null);
+
+  /* 다음 수업 예정 프로그램 — 저장 시 다음 예정 회차의 제목·예정 종목에 반영 */
+  const [nextSessionId, setNextSessionId] = useState<string | null>(null);
+  const [nextFocus, setNextFocus] = useState("");
+  const [nextExercisesText, setNextExercisesText] = useState("");
+  const [showNextProgram, setShowNextProgram] = useState(false);
 
   /* 코어/밸런스 품질 점수 */
   const [coreScore, setCoreScore] = useState<number | null>(null);
@@ -75,9 +94,54 @@ export function LiveRecordModal({ session, memberName, onClose, onSaved }: Props
         setExistingQualityId(sq.id);
       }
 
+      // 직전 회차 참고 — 종목/중량/세트 흐름 확인용(조회 전용)
+      const { data: completedSessions } = await supabase
+        .from("sessions")
+        .select("*")
+        .eq("member_id", memberId)
+        .eq("status", "completed")
+        .order("date", { ascending: false })
+        .limit(5);
+      const prev = (completedSessions as Session[] | null)?.find((s) => s.id !== session.id) ?? null;
+      if (prev) {
+        const { data: prevRecs } = await supabase
+          .from("exercise_records")
+          .select("*")
+          .eq("session_id", prev.id)
+          .order("created_at", { ascending: true });
+        setPrevSession({
+          date: prev.date,
+          title: prev.title,
+          records: (prevRecs ?? []).map((r: ExerciseRecord) => ({
+            exercise_name: r.exercise_name, weight: r.weight, reps: r.reps, sets: r.sets,
+          })),
+        });
+      }
+
+      // 다음 수업 예정 프로그램 — 저장 시 반영할 다음 예정 회차 탐색
+      const { data: upcomingSessions } = await supabase
+        .from("sessions")
+        .select("*")
+        .eq("member_id", memberId)
+        .eq("status", "scheduled")
+        .gte("date", getTodayISO())
+        .order("date", { ascending: true })
+        .limit(5);
+      const next = (upcomingSessions as Session[] | null)?.find((s) => s.id !== session.id) ?? null;
+      if (next) {
+        setNextSessionId(next.id);
+        setNextFocus(next.title ?? "");
+        const { data: nextRecs } = await supabase
+          .from("exercise_records")
+          .select("exercise_name")
+          .eq("session_id", next.id)
+          .order("created_at", { ascending: true });
+        setNextExercisesText((nextRecs ?? []).map((r: { exercise_name: string }) => r.exercise_name).join(", "));
+      }
+
       setLoading(false);
     })();
-  }, [session.id]);
+  }, [session.id, memberId]);
 
   const save = async () => {
     setSaving(true);
@@ -87,6 +151,8 @@ export function LiveRecordModal({ session, memberName, onClose, onSaved }: Props
       title: title.trim() || null,
       trainer_note: trainerNote.trim() || null,
       feedback: feedback.trim() || null,
+      private_note: privateNote.trim() || null,
+      session_type: sessionType,
       video_url: videoUrl.trim() || null,
     }).eq("id", session.id);
 
@@ -103,6 +169,24 @@ export function LiveRecordModal({ session, memberName, onClose, onSaved }: Props
           sets: r.sets || null,
         }))
       );
+    }
+
+    // 다음 수업 예정 프로그램 — 다음 예정 회차의 제목·예정 종목으로 반영(회원 앱 "다음 수업"에 연결)
+    if (nextSessionId) {
+      await supabase.from("sessions").update({ title: nextFocus.trim() || null }).eq("id", nextSessionId);
+      await supabase.from("exercise_records").delete().eq("session_id", nextSessionId);
+      const nextNames = nextExercisesText.split(",").map((n) => n.trim()).filter(Boolean);
+      if (nextNames.length > 0) {
+        await supabase.from("exercise_records").insert(
+          nextNames.map((name) => ({
+            session_id: nextSessionId,
+            exercise_name: name,
+            weight: null,
+            reps: null,
+            sets: null,
+          }))
+        );
+      }
     }
 
     // 코어/밸런스 품질 점수
@@ -160,10 +244,49 @@ export function LiveRecordModal({ session, memberName, onClose, onSaved }: Props
           </div>
         ) : (
           <>
-            {/* 세션 제목 */}
+            {/* 세션 제목 + 테스트/케어 구분 */}
             <Field label="세션 제목">
               <Input placeholder="예: 가슴 운동의 날" value={title} onChange={(e) => setTitle(e.target.value)} />
+              <div className="flex items-center gap-1.5 pt-1">
+                {([["test", "테스트"], ["care", "케어"]] as const).map(([key, label]) => {
+                  const active = sessionType === key;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setSessionType(active ? null : key)}
+                      className="tap-haptic px-2.5 py-1 rounded-full font-cond font-bold text-[11px] leading-none transition-colors"
+                      style={
+                        active
+                          ? { background: "rgba(211,255,82,0.1)", color: "var(--volt)", border: "1px solid var(--volt-glow-2)" }
+                          : { background: "transparent", color: "var(--ink-3)", border: "1px solid var(--pt-5)" }
+                      }
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
             </Field>
+
+            {/* 직전 회차 참고 — 종목/중량/세트 흐름 확인용(조회 전용) */}
+            {prevSession && prevSession.records.length > 0 && (
+              <div className="rounded-xl p-3.5 flex flex-col gap-2" style={{ background: "rgba(255,255,255,0.03)" }}>
+                <p className="text-[9px] font-cond font-bold text-ink-3 uppercase tracking-wider leading-none">
+                  직전 회차 참고 · {prevSession.date}{prevSession.title ? ` · ${prevSession.title}` : ""}
+                </p>
+                <div className="flex flex-col gap-1">
+                  {prevSession.records.map((r, i) => (
+                    <div key={i} className="flex items-center justify-between gap-3 text-xs font-cond">
+                      <span className="text-ink-1">{r.exercise_name}</span>
+                      <span className="text-ink-3 tabular-nums shrink-0">
+                        {r.weight ? `${r.weight}kg × ` : ""}{r.reps ?? 0}회 × {r.sets ?? 0}세트
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* 트레이너 메모 */}
             <Field
@@ -327,9 +450,9 @@ export function LiveRecordModal({ session, memberName, onClose, onSaved }: Props
               </div>
             </div>
 
-            {/* 피드백 */}
+            {/* 피드백 — 회원 공개 */}
             <Field
-              label="세션 피드백"
+              label="세션 피드백 (회원 공개)"
               color="var(--volt)"
               hint="회원 WORKOUT 탭 운동 히스토리 카드에 표시됩니다"
             >
@@ -339,6 +462,57 @@ export function LiveRecordModal({ session, memberName, onClose, onSaved }: Props
                 onChange={(e) => setFeedback(e.target.value)}
               />
             </Field>
+
+            {/* 비공개 특이사항 — 트레이너 전용, 회원에게 절대 노출되지 않음 */}
+            <Field
+              label="비공개 특이사항 (트레이너 전용)"
+              color="var(--ink-2)"
+              hint="회원에게 보이지 않습니다 — 평가·약화/긴장·케어 메모"
+            >
+              <Textarea
+                placeholder="예: 우측 어깨 외회전 약화, 고중량 시 보조 필요"
+                value={privateNote}
+                onChange={(e) => setPrivateNote(e.target.value)}
+              />
+            </Field>
+
+            {/* 다음 수업 예정 프로그램 — 접기/펼치기 */}
+            <div className="flex flex-col gap-3">
+              <button
+                type="button"
+                onClick={() => setShowNextProgram((v) => !v)}
+                className="tap-haptic flex items-center justify-between gap-3 w-full text-left"
+              >
+                <FieldLabel label="다음 수업 예정 프로그램" color="var(--info)" />
+                {showNextProgram ? <ChevronUp size={14} className="text-ink-3 shrink-0" /> : <ChevronDown size={14} className="text-ink-3 shrink-0" />}
+              </button>
+              {!nextSessionId ? (
+                <p className="text-[11px] font-cond text-ink-4 leading-relaxed">
+                  예정된 다음 수업이 없어 지정할 수 없습니다
+                </p>
+              ) : !showNextProgram ? (
+                <p className="text-[11px] font-cond text-ink-4 leading-relaxed truncate">
+                  {nextFocus || nextExercisesText ? `${nextFocus || "포커스 미지정"}${nextExercisesText ? ` · ${nextExercisesText}` : ""}` : "탭해서 다음 수업 프로그램을 지정하세요"}
+                </p>
+              ) : (
+                <div className="flex flex-col gap-2.5 anim-fade-slide">
+                  <Input
+                    placeholder="다음 수업 포커스 (예: 하체 집중)"
+                    value={nextFocus}
+                    onChange={(e) => setNextFocus(e.target.value)}
+                  />
+                  <Textarea
+                    placeholder="예정 종목을 쉼표로 구분해 입력 (예: 스쿼트, 레그프레스, 런지)"
+                    value={nextExercisesText}
+                    onChange={(e) => setNextExercisesText(e.target.value)}
+                    style={{ minHeight: 64 }}
+                  />
+                  <p className="text-[10px] font-cond text-ink-4 leading-none">
+                    저장하면 회원 앱 "다음 수업" 카드에 바로 반영됩니다
+                  </p>
+                </div>
+              )}
+            </div>
 
             {/* 영상 URL */}
             <Field label="영상 URL (선택)">
