@@ -70,8 +70,10 @@ create table if not exists sessions (
 alter table sessions add column if not exists video_url text;
 -- 트레이너 전용 비공개 특이사항 — 회원 화면 컴포넌트에서 조회·렌더링하지 않음(trainer_assessment와 동일한 방식)
 alter table sessions add column if not exists private_note text;
--- 세션 구분 태그: 'test'(테스트/평가) / 'care'(케어·재활) — 선택 사항
+-- 세션 구분 태그: 'test'(테스트/평가) / 'care'(케어·재활) — 선택 사항, 레거시(신규 입력은 care_note 사용)
 alter table sessions add column if not exists session_type text check (session_type in ('test', 'care'));
+-- 근육 케어(이완/케어) 내역 — 트레이너 전용, private_note와 동일하게 회원 화면에는 노출하지 않음
+alter table sessions add column if not exists care_note text;
 alter table sessions disable row level security;
 create index if not exists idx_sessions_member on sessions(member_id, date desc);
 

@@ -59,8 +59,10 @@ export interface Session {
   video_url: string | null;
   // 트레이너 전용 비공개 특이사항 — 회원 화면에는 절대 노출하지 않음
   private_note: string | null;
-  // 'test' = 테스트/평가, 'care' = 케어·재활 (선택)
+  // 'test' = 테스트/평가, 'care' = 케어·재활 (선택, 레거시 — 신규 입력은 care_note 사용)
   session_type: "test" | "care" | null;
+  // 근육 케어(이완/케어) 내역 — 트레이너 전용, 회원 화면에는 노출하지 않음
+  care_note: string | null;
   created_at: string;
 }
 

@@ -6,7 +6,7 @@ import {
   ArrowLeft, Plus, Trash2, Save, CheckCircle2, Check, Circle,
   User, Dumbbell, Activity, ChevronDown, ChevronUp,
   Loader2, KeyRound, Pencil, X as XIcon,
-  CalendarDays,
+  CalendarDays, Search, AlertTriangle,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { getCurrentUser } from "@/lib/auth";
@@ -22,6 +22,7 @@ import {
 import type { InBodyValues } from "@/lib/inbody";
 import { parseMemo } from "@/lib/workoutMemo";
 import { useTactilePress } from "@/lib/tactileFeedback";
+import { topExerciseNames, findExerciseOccurrences } from "@/lib/recordSearch";
 import { Avatar } from "@/components/ui/avatar";
 import { Input } from "@/components/ui/input";
 import { LiveRecordModal } from "@/components/trainer/LiveRecordModal";
@@ -560,6 +561,10 @@ function WorkoutTab({
   const [savingHw, setSavingHw] = useState(false);
   const [openPastWeek, setOpenPastWeek] = useState<string | null>(null);
 
+  /* 종목별 이력 검색 + 불편/이슈만 보기 */
+  const [exerciseQuery, setExerciseQuery] = useState("");
+  const [issueOnly, setIssueOnly] = useState(false);
+
   const thisWeekStart = getWeekStartISO();
   const weekItems = hwItems.filter((h) => h.week_start === thisWeekStart);
   const weekCompleted = weekItems.filter((h) => h.is_completed).length;
@@ -618,6 +623,34 @@ function WorkoutTab({
       const db = b.type === "pt" ? b.session.date : b.date;
       return db.localeCompare(da);
     });
+  })();
+
+  /* 종목별 이력 빠른 찾기 — 최근 수행 종목 칩 + 검색어로 날짜·중량·횟수·세트만 추려보기 */
+  const quickExercises = topExerciseNames(sessions, recordsBySession, personalLogs);
+  const exerciseMatches = exerciseQuery.trim()
+    ? findExerciseOccurrences(exerciseQuery, sessions, recordsBySession, personalLogs)
+    : [];
+
+  /* 불편·문제 발생 이력 빠른 찾기 — 트레이너는 비공개 메모·케어 내역까지 함께 조회 */
+  type IssueItem = { date: string; label: string; snippet: string; private: boolean };
+  const issueItems: IssueItem[] = (() => {
+    const out: IssueItem[] = [];
+    sessions.filter((s) => s.status === "completed").forEach((s) => {
+      if (s.private_note) out.push({ date: s.date, label: "PT 비공개 특이사항", snippet: s.private_note, private: true });
+      if (s.care_note) out.push({ date: s.date, label: "PT 케어 내역", snippet: s.care_note, private: true });
+      if (s.feedback) out.push({ date: s.date, label: "PT 피드백", snippet: s.feedback, private: false });
+    });
+    const byDate = new Map<string, PersonalLog[]>();
+    personalLogs.forEach((l) => {
+      if (!byDate.has(l.log_date)) byDate.set(l.log_date, []);
+      byDate.get(l.log_date)!.push(l);
+    });
+    byDate.forEach((logs, date) => {
+      const areas = new Set<string>();
+      logs.forEach((l) => parseMemo(l.memo).painAreas.forEach((a) => areas.add(a)));
+      if (areas.size > 0) out.push({ date, label: "개인 운동 불편", snippet: [...areas].join("·"), private: false });
+    });
+    return out.sort((a, b) => b.date.localeCompare(a.date));
   })();
 
   const addSession = async () => {
@@ -684,6 +717,106 @@ function WorkoutTab({
 
   return (
     <div className="px-5 flex flex-col gap-7">
+      {/* 종목·이슈 이력 검색 */}
+      <section className="flex flex-col gap-3">
+        <h2 className="font-cond font-bold text-ink-0" style={{ fontSize: 17 }}>
+          기록 검색
+        </h2>
+        <div className="relative">
+          <Search size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-4" />
+          <input
+            type="text"
+            value={exerciseQuery}
+            onChange={(e) => setExerciseQuery(e.target.value)}
+            placeholder="종목명으로 검색 (예: 스쿼트)"
+            className="pt-input w-full"
+            style={{ paddingLeft: 36 }}
+          />
+        </div>
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5" style={{ scrollbarWidth: "none" }}>
+          {quickExercises.map((name) => (
+            <button
+              key={name}
+              onClick={() => setExerciseQuery((q) => (q === name ? "" : name))}
+              className="tap-haptic px-2.5 py-1 rounded-full font-cond font-bold text-[11px] leading-none shrink-0 transition-colors"
+              style={
+                exerciseQuery === name
+                  ? { background: "rgba(211,255,82,0.1)", color: "var(--volt)", border: "1px solid var(--volt-glow-2)" }
+                  : { background: "transparent", color: "var(--ink-3)", border: "1px solid var(--pt-5)" }
+              }
+            >
+              {name}
+            </button>
+          ))}
+          <button
+            onClick={() => setIssueOnly((v) => !v)}
+            className="tap-haptic flex items-center gap-1 px-2.5 py-1 rounded-full font-cond font-bold text-[11px] leading-none shrink-0 transition-colors"
+            style={
+              issueOnly
+                ? { background: "rgba(255,59,59,0.12)", color: "var(--danger)", border: "1px solid rgba(255,59,59,0.3)" }
+                : { background: "transparent", color: "var(--ink-3)", border: "1px solid var(--pt-5)" }
+            }
+          >
+            <AlertTriangle size={11} /> 불편/이슈만
+          </button>
+        </div>
+
+        {exerciseQuery.trim() && (
+          <div className="rounded-2xl overflow-hidden border border-white/[0.06]" style={{ background: "#141414" }}>
+            {exerciseMatches.length === 0 ? (
+              <p className="text-center py-6 text-ink-3 font-cond text-sm">&ldquo;{exerciseQuery}&rdquo; 기록이 없습니다</p>
+            ) : (
+              <div className="divide-y divide-white/[0.06]">
+                {exerciseMatches.map((m, i) => (
+                  <div key={i} className="flex items-center gap-3 px-4 py-2.5">
+                    <span className="font-cond text-ink-3 text-[11px] tabular-nums shrink-0">
+                      {formatShortKoreanDate(m.date)}
+                    </span>
+                    <span
+                      className="px-1.5 py-0.5 rounded-md font-cond font-bold text-[9px] leading-none shrink-0"
+                      style={m.source === "pt" ? { background: "rgba(211,255,82,0.12)", color: "var(--volt)" } : { background: "rgba(91,168,255,0.12)", color: "#5BA8FF" }}
+                    >
+                      {m.source === "pt" ? "PT" : "개인"}
+                    </span>
+                    <p className="flex-1 min-w-0 text-sm font-cond font-semibold text-ink-0 truncate">{m.exerciseName}</p>
+                    <span className="font-mono-num text-ink-2 tabular-nums shrink-0" style={{ fontSize: 12 }}>
+                      {m.weight ? `${m.weight}kg × ` : ""}{m.reps ?? 0}회 × {m.sets ?? 0}세트
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {issueOnly && (
+          <div className="rounded-2xl overflow-hidden border border-white/[0.06]" style={{ background: "#141414" }}>
+            {issueItems.length === 0 ? (
+              <p className="text-center py-6 text-ink-3 font-cond text-sm">불편·특이사항 기록이 없습니다</p>
+            ) : (
+              <div className="divide-y divide-white/[0.06]">
+                {issueItems.map((it, i) => (
+                  <div key={i} className="flex items-start gap-3 px-4 py-2.5">
+                    <span className="font-cond text-ink-3 text-[11px] tabular-nums shrink-0 pt-0.5">
+                      {formatShortKoreanDate(it.date)}
+                    </span>
+                    <div className="flex-1 min-w-0 flex flex-col gap-0.5">
+                      <span
+                        className="w-fit px-1.5 py-0.5 rounded-md font-cond font-bold text-[9px] leading-none"
+                        style={it.private ? { background: "rgba(255,255,255,0.06)", color: "var(--ink-2)" } : { background: "rgba(211,255,82,0.12)", color: "var(--volt)" }}
+                      >
+                        {it.label}
+                      </span>
+                      <p className="text-xs text-ink-1 leading-relaxed truncate">{it.snippet}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
       {/* PT 수업 추가 */}
       <section className="flex flex-col gap-4">
         <div className="flex items-center justify-between gap-3">
@@ -741,12 +874,13 @@ function WorkoutTab({
                   <span className="font-cond text-ink-3 text-[11px] tabular-nums shrink-0">
                     {formatShortKoreanDate(s.date)}
                   </span>
-                  {s.session_type && (
+                  {s.care_note && (
                     <span
+                      title={s.care_note}
                       className="px-1.5 py-0.5 rounded-md font-cond font-bold text-[9px] leading-none shrink-0"
                       style={{ background: "rgba(255,255,255,0.06)", color: "var(--ink-2)" }}
                     >
-                      {s.session_type === "test" ? "테스트" : "케어"}
+                      케어
                     </span>
                   )}
                   <p className="flex-1 min-w-0 text-sm font-cond font-semibold text-ink-0 truncate">
@@ -1025,6 +1159,7 @@ function WorkoutTab({
                   }))}
                   extra={item.session.feedback}
                   privateNote={item.session.private_note}
+                  careNote={item.session.care_note}
                 />
               ) : (
                 <FeedCard
@@ -1653,7 +1788,7 @@ function SectionTitle({ bar, en, ko }: { bar: "volt" | "blue" | "pink" | "none";
 }
 
 function FeedCard({
-  type, date, title, subtitle, records, extra, rpe, condScore, privateNote,
+  type, date, title, subtitle, records, extra, rpe, condScore, privateNote, careNote,
 }: {
   type: "pt" | "personal";
   date: string;
@@ -1664,6 +1799,7 @@ function FeedCard({
   rpe?: number | null;
   condScore?: number | null;
   privateNote?: string | null;
+  careNote?: string | null;
 }) {
   const [open, setOpen] = useState(false);
   const isPT = type === "pt";
@@ -1718,6 +1854,12 @@ function FeedCard({
             <div className="mt-1 rounded-xl p-3" style={{ background: "rgba(211,255,82,0.06)", border: "1px solid var(--volt-glow-2)" }}>
               <p className="text-[9px] text-volt font-cond font-bold uppercase tracking-wider mb-1.5 leading-none">피드백 (회원 공개)</p>
               <p className="text-xs text-ink-1 leading-relaxed">{extra}</p>
+            </div>
+          )}
+          {careNote && (
+            <div className="mt-1 rounded-xl p-3" style={{ background: "rgba(255,255,255,0.03)" }}>
+              <p className="text-[9px] text-ink-3 font-cond font-bold uppercase tracking-wider mb-1.5 leading-none">근육 케어 / 이완 내역</p>
+              <p className="text-xs text-ink-1 leading-relaxed">{careNote}</p>
             </div>
           )}
           {privateNote && (

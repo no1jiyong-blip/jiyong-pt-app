@@ -1,11 +1,12 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { X, Plus, Trash2, Loader2, Shield, Scale, ChevronDown, ChevronUp } from "lucide-react";
+import { X, Plus, Trash2, Loader2, Shield, Scale, ChevronDown, ChevronUp, History, ClipboardList } from "lucide-react";
 import { supabase } from "@/lib/supabase";
-import { ALL_EXERCISES, type Session, type ExerciseRecord, type SessionQuality } from "@/lib/types";
+import { ALL_EXERCISES, type Session, type ExerciseRecord, type SessionQuality, type Member } from "@/lib/types";
 import { getTodayISO } from "@/lib/utils";
 import { Input, Textarea } from "@/components/ui/input";
+import { AssignHomeworkSheet } from "@/components/trainer/AssignHomeworkSheet";
 
 interface Props {
   session: Session;
@@ -33,11 +34,19 @@ export function LiveRecordModal({ session, memberId, memberName, onClose, onSave
   const [trainerNote, setTrainerNote] = useState(session.trainer_note ?? "");
   const [feedback, setFeedback] = useState(session.feedback ?? "");
   const [privateNote, setPrivateNote] = useState(session.private_note ?? "");
-  const [sessionType, setSessionType] = useState<"test" | "care" | null>(session.session_type ?? null);
+  /* 근육 케어(이완/케어) 내역 — 트레이너 전용, 운동일지에서 한눈에 파악 */
+  const [careNote, setCareNote] = useState(session.care_note ?? "");
   const [videoUrl, setVideoUrl] = useState(session.video_url ?? "");
   const [title, setTitle] = useState(session.title ?? "");
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
+
+  /* 이번 주 숙제 배정 — 수업 기록 화면에서도 바로 열 수 있게 */
+  const [programTrack, setProgramTrack] = useState<Member["program_track"]>("strength");
+  const [showAssignHomework, setShowAssignHomework] = useState(false);
+
+  /* 초기 평가/테스트(코어·밸런스) — 매 수업 기본은 접힌 상태, 필요할 때만 펼침 */
+  const [showQuality, setShowQuality] = useState(false);
 
   /* 직전 회차 참고 — 종목/중량/세트 흐름 확인용(조회 전용) */
   const [prevSession, setPrevSession] = useState<PrevSessionRef | null>(null);
@@ -92,7 +101,15 @@ export function LiveRecordModal({ session, memberId, memberName, onClose, onSave
         setRightScore(sq.right_score);
         setBalanceNote(sq.balance_note ?? "");
         setExistingQualityId(sq.id);
+        setShowQuality(true); // 이미 입력된 평가가 있으면 펼쳐서 보여줌
       }
+
+      const { data: m } = await supabase
+        .from("members")
+        .select("program_track")
+        .eq("id", memberId)
+        .maybeSingle();
+      if (m) setProgramTrack((m as { program_track: Member["program_track"] }).program_track);
 
       // 직전 회차 참고 — 종목/중량/세트 흐름 확인용(조회 전용)
       const { data: completedSessions } = await supabase
@@ -143,6 +160,19 @@ export function LiveRecordModal({ session, memberId, memberName, onClose, onSave
     })();
   }, [session.id, memberId]);
 
+  /* 직전 회차 기록 불러오기 — 종목/중량/세트를 그대로 복사해 빠르게 이어 기록 */
+  const loadPrevSession = () => {
+    if (!prevSession || prevSession.records.length === 0) return;
+    setRows(
+      prevSession.records.map((r) => ({
+        exercise_name: r.exercise_name,
+        weight: r.weight ?? 0,
+        reps: r.reps ?? 0,
+        sets: r.sets ?? 0,
+      }))
+    );
+  };
+
   const save = async () => {
     setSaving(true);
 
@@ -152,7 +182,7 @@ export function LiveRecordModal({ session, memberId, memberName, onClose, onSave
       trainer_note: trainerNote.trim() || null,
       feedback: feedback.trim() || null,
       private_note: privateNote.trim() || null,
-      session_type: sessionType,
+      care_note: careNote.trim() || null,
       video_url: videoUrl.trim() || null,
     }).eq("id", session.id);
 
@@ -244,37 +274,26 @@ export function LiveRecordModal({ session, memberId, memberName, onClose, onSave
           </div>
         ) : (
           <>
-            {/* 세션 제목 + 테스트/케어 구분 */}
+            {/* 세션 제목 */}
             <Field label="세션 제목">
               <Input placeholder="예: 가슴 운동의 날" value={title} onChange={(e) => setTitle(e.target.value)} />
-              <div className="flex items-center gap-1.5 pt-1">
-                {([["test", "테스트"], ["care", "케어"]] as const).map(([key, label]) => {
-                  const active = sessionType === key;
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => setSessionType(active ? null : key)}
-                      className="tap-haptic px-2.5 py-1 rounded-full font-cond font-bold text-[11px] leading-none transition-colors"
-                      style={
-                        active
-                          ? { background: "rgba(211,255,82,0.1)", color: "var(--volt)", border: "1px solid var(--volt-glow-2)" }
-                          : { background: "transparent", color: "var(--ink-3)", border: "1px solid var(--pt-5)" }
-                      }
-                    >
-                      {label}
-                    </button>
-                  );
-                })}
-              </div>
             </Field>
 
-            {/* 직전 회차 참고 — 종목/중량/세트 흐름 확인용(조회 전용) */}
+            {/* 직전 회차 참고 — 종목/중량/세트 흐름 확인 + 한 번에 불러와서 이어 기록 */}
             {prevSession && prevSession.records.length > 0 && (
               <div className="rounded-xl p-3.5 flex flex-col gap-2" style={{ background: "rgba(255,255,255,0.03)" }}>
-                <p className="text-[9px] font-cond font-bold text-ink-3 uppercase tracking-wider leading-none">
-                  직전 회차 참고 · {prevSession.date}{prevSession.title ? ` · ${prevSession.title}` : ""}
-                </p>
+                <div className="flex items-center justify-between gap-3">
+                  <p className="text-[9px] font-cond font-bold text-ink-3 uppercase tracking-wider leading-none">
+                    직전 회차 참고 · {prevSession.date}{prevSession.title ? ` · ${prevSession.title}` : ""}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={loadPrevSession}
+                    className="tap-haptic flex items-center gap-1 text-[10px] font-cond font-bold text-volt bg-volt-glow px-2.5 py-1 rounded-full leading-none shrink-0"
+                  >
+                    <History size={11} /> 불러오기
+                  </button>
+                </div>
                 <div className="flex flex-col gap-1">
                   {prevSession.records.map((r, i) => (
                     <div key={i} className="flex items-center justify-between gap-3 text-xs font-cond">
@@ -353,18 +372,47 @@ export function LiveRecordModal({ session, memberId, memberName, onClose, onSave
               </div>
             </div>
 
-            {/* ─── 코어 / 밸런스 품질 점수 ─── */}
+            {/* 근육 케어(이완/케어) 내역 — 트레이너 전용, 운동일지에서 한눈에 파악 */}
+            <Field
+              label="근육 케어 / 이완 내역"
+              color="var(--ink-2)"
+              hint="회원에게 보이지 않습니다 — 풀어준 근육·부위를 간단히 기록"
+            >
+              <Textarea
+                placeholder="예: 좌측 승모근 이완, 고관절 가동성 케어"
+                value={careNote}
+                onChange={(e) => setCareNote(e.target.value)}
+              />
+            </Field>
+
+            {/* ─── 초기 평가/테스트(코어·밸런스) — 기본 접힘, 필요할 때만 펼침 ─── */}
+            <div className="flex flex-col gap-3">
+              <button
+                type="button"
+                onClick={() => setShowQuality((v) => !v)}
+                className="tap-haptic flex items-center justify-between gap-3 w-full text-left rounded-2xl px-4 py-3"
+                style={{ background: "rgba(211,255,82,0.05)", border: "1px solid var(--volt-glow-2)" }}
+              >
+                <div className="flex items-center gap-2">
+                  <Shield size={14} className="text-volt" />
+                  <span className="text-[10px] font-cond font-bold text-volt tracking-wide-2 uppercase leading-none">
+                    초기 평가 / 테스트 (코어·밸런스)
+                  </span>
+                  {(coreScore !== null || leftScore !== null || rightScore !== null) && (
+                    <span className="text-[9px] font-cond font-bold text-ink-3 tabular-nums leading-none">
+                      입력됨
+                    </span>
+                  )}
+                </div>
+                {showQuality ? <ChevronUp size={14} className="text-ink-3 shrink-0" /> : <ChevronDown size={14} className="text-ink-3 shrink-0" />}
+              </button>
+            </div>
+
+            {showQuality && (
             <div
-              className="rounded-2xl p-5 flex flex-col gap-4"
+              className="rounded-2xl p-5 flex flex-col gap-4 anim-fade-slide"
               style={{ background: "rgba(211,255,82,0.05)", border: "1px solid var(--volt-glow-2)" }}
             >
-              <div className="flex items-center gap-2">
-                <Shield size={14} className="text-volt" />
-                <p className="text-[10px] font-cond font-bold text-volt tracking-wide-2 uppercase leading-none">
-                  코어 / 밸런스 품질 점수
-                </p>
-              </div>
-
               {/* 코어 점수 */}
               <div className="flex flex-col gap-2.5">
                 <div className="flex items-center justify-between gap-3">
@@ -449,6 +497,7 @@ export function LiveRecordModal({ session, memberId, memberName, onClose, onSave
                 />
               </div>
             </div>
+            )}
 
             {/* 피드백 — 회원 공개 */}
             <Field
@@ -519,6 +568,17 @@ export function LiveRecordModal({ session, memberId, memberName, onClose, onSave
               <Input type="url" placeholder="https://..." value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)} />
             </Field>
 
+            {/* 이번 주 숙제 배정 — 수업 마무리와 함께 선택적으로 열어 배정 */}
+            <button
+              type="button"
+              onClick={() => setShowAssignHomework(true)}
+              className="tap-haptic flex items-center justify-center gap-2 rounded-xl py-3 font-cond font-bold text-xs text-ink-2"
+              style={{ background: "var(--pt-2)", border: "1px solid var(--pt-5)" }}
+            >
+              <ClipboardList size={13} />
+              이번 주 숙제 배정
+            </button>
+
             {/* 저장/취소 */}
             <div className="grid grid-cols-2 gap-3 pt-2">
               <button
@@ -536,6 +596,15 @@ export function LiveRecordModal({ session, memberId, memberName, onClose, onSave
           </>
         )}
       </div>
+
+      {showAssignHomework && (
+        <AssignHomeworkSheet
+          memberId={memberId}
+          programTrack={programTrack}
+          onClose={() => setShowAssignHomework(false)}
+          onAssigned={onSaved}
+        />
+      )}
     </div>
   );
 }

@@ -4,7 +4,9 @@ import { useState, useMemo, useEffect } from "react";
 import {
   Trophy, Loader2, Plus, Dumbbell,
   ChevronDown, ChevronRight, ChevronLeft, Check, Zap, Clock,
+  Search, AlertTriangle,
 } from "lucide-react";
+import { topExerciseNames, findExerciseOccurrences } from "@/lib/recordSearch";
 import { supabase } from "@/lib/supabase";
 import {
   type PersonalLog, type Session,
@@ -38,6 +40,8 @@ export function WorkoutTab({ member, sessions, recordsBySession, personalLogs, h
   const [showForm,     setShowForm]     = useState(false);
   const [histFilter,   setHistFilter]   = useState<HistoryFilter>("all");
   const [periodFilter, setPeriodFilter] = useState<PeriodFilter>("all");
+  const [exerciseQuery, setExerciseQuery] = useState("");
+  const [issueOnly, setIssueOnly] = useState(false);
 
   /* PB 맵 */
   const pbMap = useMemo(() => {
@@ -105,6 +109,8 @@ export function WorkoutTab({ member, sessions, recordsBySession, personalLogs, h
     feedback?: string | null;
     rpe?: number | null; condScore?: number | null;
     workoutMemo?: string | null;
+    /* 불편/이슈만 보기 필터용 — PT는 공유된 코멘트(feedback) 유무, 개인 운동은 불편 부위 기록 유무 */
+    hasIssue: boolean;
   }
 
   const history: HItem[] = useMemo(() => {
@@ -126,6 +132,7 @@ export function WorkoutTab({ member, sessions, recordsBySession, personalLogs, h
         totalSets: recs.reduce((a, r) => a + (r.sets ?? 0), 0),
         exercises: recs.map(r => ({ name: r.exercise_name, sets: r.sets ?? 0, reps: r.reps ?? 0, weight: r.weight })),
         feedback: s.feedback,
+        hasIssue: !!s.feedback,
       });
     });
 
@@ -169,6 +176,7 @@ export function WorkoutTab({ member, sessions, recordsBySession, personalLogs, h
       }
 
       const rpeMatch = logs.map(l => l.memo?.match(/RPE (\d+)/)).find(Boolean);
+      const hasPain = logs.some(l => parseMemo(l.memo).painAreas.length > 0);
 
       items.push({
         id: `personal-${date}`, type: "personal", date,
@@ -177,17 +185,29 @@ export function WorkoutTab({ member, sessions, recordsBySession, personalLogs, h
         rpe: rpeMatch ? parseInt(rpeMatch[1]) : null,
         condScore: logs.find(l => l.condition_score != null)?.condition_score ?? null,
         workoutMemo: (quickRow ?? logs[0])?.workout_memo ?? null,
+        hasIssue: hasPain,
       });
     });
 
     return items
       .filter(item => histFilter === "all" || item.type === histFilter)
+      .filter(item => !issueOnly || item.hasIssue)
       .sort((a, b) => b.date.localeCompare(a.date));
-  }, [sessions, recordsBySession, personalLogs, histFilter, periodStart]);
+  }, [sessions, recordsBySession, personalLogs, histFilter, periodStart, issueOnly]);
 
   const [historyExpanded, setHistoryExpanded] = useState(false);
-  useEffect(() => setHistoryExpanded(false), [histFilter, periodFilter]);
+  useEffect(() => setHistoryExpanded(false), [histFilter, periodFilter, issueOnly]);
   const visibleHistory = historyExpanded ? history : history.slice(0, 3);
+
+  /* 종목별 이력 빠른 찾기 — 최근 수행 종목 칩 + 검색어로 날짜·중량·횟수·세트만 추려보기 */
+  const quickExercises = useMemo(
+    () => topExerciseNames(sessions, recordsBySession, personalLogs),
+    [sessions, recordsBySession, personalLogs]
+  );
+  const exerciseMatches = useMemo(
+    () => (exerciseQuery.trim() ? findExerciseOccurrences(exerciseQuery, sessions, recordsBySession, personalLogs) : []),
+    [exerciseQuery, sessions, recordsBySession, personalLogs]
+  );
 
   return (
     <div className="anim-tab-slide flex flex-col gap-6 px-5 pt-2 pb-36">
@@ -256,6 +276,65 @@ export function WorkoutTab({ member, sessions, recordsBySession, personalLogs, h
           </span>
         </div>
 
+        {/* 종목별 이력 검색 */}
+        <div className="relative">
+          <Search size={13} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-4" />
+          <input
+            type="text"
+            value={exerciseQuery}
+            onChange={(e) => setExerciseQuery(e.target.value)}
+            placeholder="종목명으로 검색 (예: 스쿼트)"
+            className="pt-input w-full"
+            style={{ paddingLeft: 34, fontSize: 13 }}
+          />
+        </div>
+        {quickExercises.length > 0 && (
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5" style={{ scrollbarWidth: "none" }}>
+            {quickExercises.map((name) => (
+              <button key={name} onClick={() => setExerciseQuery((q) => (q === name ? "" : name))}
+                className="tap-haptic rounded-full px-2.5 py-1 font-cond font-bold text-[11px] leading-none shrink-0 transition-colors"
+                style={exerciseQuery === name
+                  ? { background: "rgba(211,255,82,0.1)", color: "var(--volt)", border: "1px solid var(--volt-glow-2)" }
+                  : { background: "transparent", color: "var(--ink-3)", border: "1px solid var(--pt-5)" }}>
+                {name}
+              </button>
+            ))}
+            <button onClick={() => setIssueOnly((v) => !v)}
+              className="tap-haptic flex items-center gap-1 rounded-full px-2.5 py-1 font-cond font-bold text-[11px] leading-none shrink-0 transition-colors"
+              style={issueOnly
+                ? { background: "rgba(255,59,59,0.12)", color: "var(--danger)", border: "1px solid rgba(255,59,59,0.3)" }
+                : { background: "transparent", color: "var(--ink-3)", border: "1px solid var(--pt-5)" }}>
+              <AlertTriangle size={11} /> 불편만
+            </button>
+          </div>
+        )}
+
+        {exerciseQuery.trim() ? (
+          <div className="rounded-2xl overflow-hidden" style={{ background: "rgba(20,20,20,0.6)", border: "1px solid var(--pt-5)" }}>
+            {exerciseMatches.length === 0 ? (
+              <div className="text-center py-9"><p className="text-ink-3 font-cond text-sm">&ldquo;{exerciseQuery}&rdquo; 기록이 없습니다</p></div>
+            ) : (
+              <div className="divide-y divide-white/[0.06]">
+                {exerciseMatches.map((m, i) => (
+                  <div key={i} className="flex items-center gap-3 px-4 py-2.5">
+                    <span className="font-cond text-ink-3 text-[11px] tabular-nums shrink-0">
+                      {m.date.slice(5, 7)}.{m.date.slice(8, 10)}
+                    </span>
+                    <span className="px-1.5 py-0.5 rounded-md font-cond font-bold text-[9px] leading-none shrink-0"
+                      style={m.source === "pt" ? { background: "rgba(211,255,82,0.12)", color: "var(--volt)" } : { background: "rgba(255,255,255,0.06)", color: "var(--ink-2)" }}>
+                      {m.source === "pt" ? "PT" : "개인"}
+                    </span>
+                    <p className="flex-1 min-w-0 text-sm font-cond font-semibold text-ink-0 truncate">{m.exerciseName}</p>
+                    <span className="font-mono-num text-ink-2 tabular-nums shrink-0" style={{ fontSize: 12 }}>
+                      {m.weight ? `${m.weight}kg × ` : ""}{m.reps ?? 0}회 × {m.sets ?? 0}세트
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : (
+        <>
         {/* 필터 — 외곽선 프레임 없는 슬림 세그먼트 칩 + 텍스트 탭 */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1">
@@ -298,7 +377,7 @@ export function WorkoutTab({ member, sessions, recordsBySession, personalLogs, h
         {/* 단일 통합 서페이스 + 얇은 구분선 행 — 기본 최근 3건만, 더 있으면 펼쳐보기 */}
         <div className="rounded-2xl overflow-hidden" style={{ background: "rgba(20,20,20,0.6)", border: "1px solid var(--pt-5)" }}>
           {history.length === 0 ? (
-            <div className="text-center py-9"><p className="text-ink-3 font-cond text-sm">운동 기록이 없습니다</p></div>
+            <div className="text-center py-9"><p className="text-ink-3 font-cond text-sm">{issueOnly ? "불편·이슈 기록이 없습니다" : "운동 기록이 없습니다"}</p></div>
           ) : (
             <>
               <div className="divide-y divide-white/[0.06]">
@@ -321,6 +400,8 @@ export function WorkoutTab({ member, sessions, recordsBySession, personalLogs, h
             </>
           )}
         </div>
+        </>
+        )}
       </section>
     </div>
   );
