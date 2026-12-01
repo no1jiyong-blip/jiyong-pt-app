@@ -27,6 +27,8 @@ export interface Member {
   // 'rehab_senior' = 시니어·재활 트랙 (근력 기록 없이 출석·숙제·컨디션 중심),
   // 'strength' = 근력·퍼포먼스 트랙 (기존 3대 중량 중심 화면) — 기존 회원 기본값
   program_track: "rehab_senior" | "strength";
+  // 수강 만료일 — 미설정(null) 가능, 설정 시 D-day/임박 표시에 사용
+  membership_end_date: string | null;
   created_at: string;
 }
 

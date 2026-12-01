@@ -4,7 +4,7 @@ import { useEffect, useState, useCallback, use } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft, Plus, Trash2, Save, CheckCircle2, Check, Circle,
-  User, Dumbbell, Target, Activity, ChevronDown, ChevronUp,
+  User, Dumbbell, Activity, ChevronDown, ChevronUp,
   Loader2, KeyRound, Pencil, X as XIcon,
   CalendarDays,
 } from "lucide-react";
@@ -16,7 +16,7 @@ import type {
 } from "@/lib/types";
 import { getAgeGroup, getAge } from "@/lib/types";
 import {
-  formatShortKoreanDate, getTodayISO, getWeekStartISO,
+  formatShortKoreanDate, getTodayISO, getWeekStartISO, daysUntilISO,
   formatWeekRange, parseHomeworkCategory, HOMEWORK_CATEGORIES,
 } from "@/lib/utils";
 import type { InBodyValues } from "@/lib/inbody";
@@ -34,13 +34,12 @@ import { OneRMReportCard } from "@/components/shared/OneRMReportCard";
 import { AnalysisInsights } from "@/components/shared/AnalysisInsights";
 import { InBodyPhotoCapture } from "@/components/shared/InBodyPhotoCapture";
 
-type AdminTab = "home" | "workout" | "mission" | "body";
+type AdminSegment = "info" | "workout" | "stats";
 
-const TAB_CONFIG: { key: AdminTab; icon: typeof User; label: string }[] = [
-  { key: "home",    icon: User,     label: "회원 정보" },
-  { key: "workout", icon: Dumbbell, label: "운동 일지" },
-  { key: "mission", icon: Target,   label: "미션·소견" },
-  { key: "body",    icon: Activity, label: "인바디" },
+const TAB_CONFIG: { key: AdminSegment; icon: typeof User; label: string }[] = [
+  { key: "info",    icon: User,     label: "정보·만료" },
+  { key: "workout", icon: Dumbbell, label: "운동일지" },
+  { key: "stats",   icon: Activity, label: "통계" },
 ];
 
 const FEELING_LABEL: Record<string, string> = {
@@ -58,7 +57,7 @@ export default function TrainerMemberDetailPage({
   const router = useRouter();
 
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<AdminTab>("home");
+  const [activeTab, setActiveTab] = useState<AdminSegment>("info");
   const [member, setMember] = useState<Member | null>(null);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [recordsBySession, setRecordsBySession] = useState<Record<string, ExerciseRecord[]>>({});
@@ -229,9 +228,9 @@ export default function TrainerMemberDetailPage({
           </div>
         </div>
 
-        {/* 탭 컨텐츠 */}
+        {/* 세그먼트 컨텐츠 */}
         <div className="mt-6 anim-tab-slide">
-          {activeTab === "home" && (
+          {activeTab === "info" && (
             <HomeTab
               member={member}
               sessions={sessions}
@@ -241,24 +240,34 @@ export default function TrainerMemberDetailPage({
             />
           )}
           {activeTab === "workout" && (
-            <WorkoutTab
-              memberId={id}
-              member={member}
-              sessions={sessions}
-              recordsBySession={recordsBySession}
-              personalLogs={personalLogs}
-              homework={homework}
-              benchmarks={benchmarks}
-              qualities={qualities}
-              onUpdate={loadData}
-              onEditSession={(s) => setEditingSession(s)}
-            />
+            <div className="flex flex-col gap-8">
+              <WorkoutTab
+                memberId={id}
+                member={member}
+                sessions={sessions}
+                recordsBySession={recordsBySession}
+                personalLogs={personalLogs}
+                homework={homework}
+                benchmarks={benchmarks}
+                qualities={qualities}
+                onUpdate={loadData}
+                onEditSession={(s) => setEditingSession(s)}
+              />
+              <MissionTab member={member} homework={homework} onUpdate={loadData} />
+            </div>
           )}
-          {activeTab === "mission" && (
-            <MissionTab member={member} homework={homework} onUpdate={loadData} />
-          )}
-          {activeTab === "body" && (
-            <BodyTab memberId={id} bodyHistory={bodyHistory} member={member} onUpdate={loadData} />
+          {activeTab === "stats" && (
+            <div className="flex flex-col gap-8">
+              <StatsTab
+                member={member}
+                sessions={sessions}
+                recordsBySession={recordsBySession}
+                personalLogs={personalLogs}
+                qualities={qualities}
+                benchmarks={benchmarks}
+              />
+              <BodyTab memberId={id} bodyHistory={bodyHistory} member={member} onUpdate={loadData} />
+            </div>
           )}
         </div>
       </div>
@@ -298,11 +307,14 @@ function HomeTab({
   const [showResetPassword, setShowResetPassword] = useState(false);
   const [programTrack, setProgramTrack] = useState(member.program_track);
   const [savingTrack, setSavingTrack] = useState(false);
+  const [endDate, setEndDate] = useState(member.membership_end_date ?? "");
+  const [savingEndDate, setSavingEndDate] = useState(false);
 
   // member prop이 바뀌면 (onUpdate 후) local state 동기화
   useEffect(() => {
     setProgramTrack(member.program_track);
-  }, [member.program_track]);
+    setEndDate(member.membership_end_date ?? "");
+  }, [member.program_track, member.membership_end_date]);
 
   const changeProgramTrack = async () => {
     if (savingTrack) return;
@@ -317,6 +329,25 @@ function HomeTab({
     setProgramTrack(next);
     onUpdate();
   };
+
+  const saveEndDate = async () => {
+    setSavingEndDate(true);
+    const { error } = await supabase
+      .from("members")
+      .update({ membership_end_date: endDate || null })
+      .eq("id", member.id);
+    setSavingEndDate(false);
+    if (error) { alert(`저장 실패: ${error.message}`); return; }
+    onUpdate();
+  };
+
+  const dLeft = member.membership_end_date ? daysUntilISO(member.membership_end_date) : null;
+  const expiryLabel =
+    dLeft === null ? null
+    : dLeft < 0 ? `만료 ${Math.abs(dLeft)}일 지남`
+    : dLeft === 0 ? "오늘 만료"
+    : `D-${dLeft}`;
+  const expiryImminent = dLeft !== null && dLeft <= 7;
 
   const remaining = member.total_sessions - member.used_sessions;
   const pct = member.total_sessions > 0 ? Math.round((member.used_sessions / member.total_sessions) * 100) : 0;
@@ -394,6 +425,37 @@ function HomeTab({
                 <span className="font-cond font-semibold text-ink-0 text-right truncate">{value}</span>
               </div>
             ))}
+          </div>
+
+          {/* 수강 만료일 — D-day/임박 표시 + 수정 */}
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-ink-3 font-cond text-sm shrink-0">수강 만료일</span>
+              {expiryLabel && (
+                <span
+                  className="font-cond font-bold text-[11px] leading-none"
+                  style={{ color: expiryImminent ? "var(--danger)" : "var(--ink-3)" }}
+                >
+                  {expiryLabel}
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <Input
+                type="date"
+                value={endDate}
+                onChange={(e) => setEndDate(e.target.value)}
+                className="flex-1"
+              />
+              <button
+                onClick={saveEndDate}
+                disabled={savingEndDate || endDate === (member.membership_end_date ?? "")}
+                className="tap-haptic shrink-0 px-3 py-2.5 rounded-xl font-cond font-bold text-xs disabled:opacity-40"
+                style={{ background: "rgba(211,255,82,0.1)", color: "var(--volt)", border: "1px solid var(--volt-glow-2)" }}
+              >
+                저장
+              </button>
+            </div>
           </div>
 
           {member.notes && (
@@ -968,86 +1030,121 @@ function WorkoutTab({
         )}
       </section>
 
-      {/* 활동 리포트 + 출석 추이 + 성장 캐릭터 진단 (회원 GROWTH·출석 탭과 동일 데이터, 캘린더는 홈 탭으로 통합됨) */}
-      <section className="flex flex-col gap-6">
-        <SectionTitle bar="none" en="ATTENDANCE & ANALYSIS" ko="출석 및 활동 분석 (회원 '출석' 탭과 동일)" />
-        <AnalysisInsights
-          member={member}
+    </div>
+  );
+}
+
+/* ════════════════════════════════════════════════════════════════
+   TAB 3: STATS — 출석·숙제·컨디션 분석 + 근력 성장 대시보드
+   (program_track에 따라 우선순위를 바꿔 보여줌: rehab_senior는 출석·숙제·
+   컨디션 요약이 먼저, strength는 근력 대시보드가 먼저)
+   ════════════════════════════════════════════════════════════════ */
+function StatsTab({
+  member, sessions, recordsBySession, personalLogs, qualities, benchmarks,
+}: {
+  member: Member;
+  sessions: Session[];
+  recordsBySession: Record<string, ExerciseRecord[]>;
+  personalLogs: PersonalLog[];
+  qualities: SessionQuality[];
+  benchmarks: BenchmarkData[];
+}) {
+  const isRehabSenior = member.program_track === "rehab_senior";
+
+  const analysisSection = (
+    <section className="flex flex-col gap-6">
+      <SectionTitle bar="none" en="ATTENDANCE & ANALYSIS" ko="출석 및 활동 분석" />
+      <AnalysisInsights
+        member={member}
+        sessions={sessions}
+        recordsBySession={recordsBySession}
+        personalLogs={personalLogs}
+      />
+    </section>
+  );
+
+  const strengthSection = sessions.some((s) => s.status === "completed") && (
+    <section className="flex flex-col gap-6">
+      <SectionTitle bar="none" en="STRENGTH DASHBOARD" ko="회원 근력 성장 전체 현황" />
+
+      {/* ① 밸런스 레이더 */}
+      <div
+        className="rounded-2xl overflow-hidden"
+        style={{ background: "var(--pt-1)", border: "1px solid var(--pt-5)", padding: 16 }}
+      >
+        <MuscleBalanceRadar
           sessions={sessions}
           recordsBySession={recordsBySession}
-          personalLogs={personalLogs}
+          qualities={qualities}
         />
-      </section>
+      </div>
 
-      {/* 근력 성장 전체 대시보드 */}
-      {sessions.some((s) => s.status === "completed") && (
-        <section className="flex flex-col gap-6">
-          <SectionTitle bar="none" en="STRENGTH DASHBOARD" ko="회원 근력 성장 전체 현황" />
-
-          {/* ① 밸런스 레이더 */}
-          <div
-            className="rounded-2xl overflow-hidden"
-            style={{ background: "var(--pt-1)", border: "1px solid var(--pt-5)", padding: 16 }}
-          >
-            <MuscleBalanceRadar
-              sessions={sessions}
-              recordsBySession={recordsBySession}
-              qualities={qualities}
-            />
+      {/* ② 1RM 리포트 카드 (성별별 3대) */}
+      {(() => {
+        const SBD = member.gender === "female"
+          ? ["스쿼트", "데드리프트", "숄더프레스"]
+          : ["스쿼트", "데드리프트", "벤치프레스"];
+        return (
+          <div className="flex flex-col gap-3">
+            <p className="text-[10px] font-cond text-ink-3 uppercase tracking-wider leading-none">
+              1RM 리포트 (Brzycki 공식)
+            </p>
+            {SBD.map((name) => (
+              <OneRMReportCard
+                key={name}
+                exerciseName={name}
+                sessions={sessions}
+                recordsBySession={recordsBySession}
+                startDate={member.session_start_date}
+              />
+            ))}
           </div>
+        );
+      })()}
 
-          {/* ② 1RM 리포트 카드 (성별별 3대) */}
-          {(() => {
-            const SBD = member.gender === "female"
+      {/* ③ Hero SBD 차트 */}
+      <div
+        className="rounded-2xl overflow-hidden"
+        style={{ background: "var(--pt-1)", border: "1px solid var(--pt-5)" }}
+      >
+        <HeroSBDChart
+          sessions={sessions}
+          recordsBySession={recordsBySession}
+          benchmarks={benchmarks}
+          gender={member.gender}
+        />
+      </div>
+
+      {/* ④ 보조 종목 캐러셀 */}
+      <div
+        className="rounded-2xl overflow-hidden"
+        style={{ background: "var(--pt-1)", border: "1px solid var(--pt-5)", padding: 16 }}
+      >
+        <SupportCarousel
+          sessions={sessions}
+          recordsBySession={recordsBySession}
+          excludeNames={
+            member.gender === "female"
               ? ["스쿼트", "데드리프트", "숄더프레스"]
-              : ["스쿼트", "데드리프트", "벤치프레스"];
-            return (
-              <div className="flex flex-col gap-3">
-                <p className="text-[10px] font-cond text-ink-3 uppercase tracking-wider leading-none">
-                  1RM 리포트 (Brzycki 공식)
-                </p>
-                {SBD.map((name) => (
-                  <OneRMReportCard
-                    key={name}
-                    exerciseName={name}
-                    sessions={sessions}
-                    recordsBySession={recordsBySession}
-                    startDate={member.session_start_date}
-                  />
-                ))}
-              </div>
-            );
-          })()}
+              : ["스쿼트", "데드리프트", "벤치프레스"]
+          }
+        />
+      </div>
+    </section>
+  );
 
-          {/* ③ Hero SBD 차트 */}
-          <div
-            className="rounded-2xl overflow-hidden"
-            style={{ background: "var(--pt-1)", border: "1px solid var(--pt-5)" }}
-          >
-            <HeroSBDChart
-              sessions={sessions}
-              recordsBySession={recordsBySession}
-              benchmarks={benchmarks}
-              gender={member.gender}
-            />
-          </div>
-
-          {/* ④ 보조 종목 캐러셀 */}
-          <div
-            className="rounded-2xl overflow-hidden"
-            style={{ background: "var(--pt-1)", border: "1px solid var(--pt-5)", padding: 16 }}
-          >
-            <SupportCarousel
-              sessions={sessions}
-              recordsBySession={recordsBySession}
-              excludeNames={
-                member.gender === "female"
-                  ? ["스쿼트", "데드리프트", "숄더프레스"]
-                  : ["스쿼트", "데드리프트", "벤치프레스"]
-              }
-            />
-          </div>
-        </section>
+  return (
+    <div className="px-5 flex flex-col gap-7">
+      {isRehabSenior ? (
+        <>
+          {analysisSection}
+          {strengthSection}
+        </>
+      ) : (
+        <>
+          {strengthSection}
+          {analysisSection}
+        </>
       )}
     </div>
   );

@@ -37,6 +37,8 @@ alter table members add column if not exists weekly_mission text;
 -- 'rehab_senior'(시니어·재활) / 'strength'(근력·퍼포먼스) — 기존 회원은 전부 'strength' 기본값으로 유지
 alter table members add column if not exists program_track text not null default 'strength'
   check (program_track in ('rehab_senior', 'strength'));
+-- 수강 만료일 — 미설정 가능, 회원 상세 "정보·만료" 세그먼트의 D-day/임박 표시용
+alter table members add column if not exists membership_end_date date;
 alter table members disable row level security;
 
 -- ─── 2. users : 로그인 계정 ────────────────────────────────────

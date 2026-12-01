@@ -2,23 +2,45 @@
 
 import { useEffect, useState, useCallback, useMemo } from "react";
 import { useRouter } from "next/navigation";
-import { Users, LogOut, Settings, Search } from "lucide-react";
+import { LogOut, Settings, Search, Plus } from "lucide-react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { getCurrentUser, logout } from "@/lib/auth";
 import type { Member, Session, Homework, PersonalLog } from "@/lib/types";
-import { getTodayISO, getWeekStartISO } from "@/lib/utils";
+import { getTodayISO, getWeekStartISO, daysUntilISO } from "@/lib/utils";
 import { parseMemo } from "@/lib/workoutMemo";
 import { Calendar } from "@/components/trainer/Calendar";
 import { RosterCard } from "@/components/trainer/RosterCard";
 import { LiveRecordModal } from "@/components/trainer/LiveRecordModal";
 import { ChangePasswordModal } from "@/components/shared/ChangePasswordModal";
+import { TrainerBottomNav, type TrainerTabKey } from "@/components/trainer/TrainerBottomNav";
 import { Avatar } from "@/components/ui/avatar";
 import { Input } from "@/components/ui/input";
+
+/* 만료일 D-day 배지 — 설정 안 됨: 표시 안 함 / 지남: 만료 / 7일 이내: 임박 강조 / 그 외: 조용한 날짜 표기 */
+function ExpiryBadge({ membershipEndDate }: { membershipEndDate: string | null }) {
+  if (!membershipEndDate) return null;
+  const dLeft = daysUntilISO(membershipEndDate);
+  const label = dLeft < 0 ? "만료" : dLeft === 0 ? "D-DAY" : `D-${dLeft}`;
+  const imminent = dLeft <= 7;
+  return (
+    <span
+      className="inline-flex items-center px-1.5 py-0.5 rounded-md font-cond font-bold text-[9px] leading-none shrink-0"
+      style={
+        imminent
+          ? { background: "rgba(255,59,59,0.1)", color: "var(--danger)" }
+          : { background: "rgba(255,255,255,0.04)", color: "var(--ink-3)" }
+      }
+    >
+      {label}
+    </span>
+  );
+}
 
 export default function TrainerDashboard() {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState<TrainerTabKey>("schedule");
   const [members, setMembers] = useState<Member[]>([]);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [homework, setHomework] = useState<Homework[]>([]);
@@ -118,26 +140,18 @@ export default function TrainerDashboard() {
 
   return (
     <main className="min-h-screen bg-pt-1">
-      <div className="pt-container pb-16">
-        {/* Header */}
+      <div className="pt-container pb-36">
+        {/* Header — 대분류 카테고리 줄 없이, 설정/로그아웃만 상시 노출 */}
         <header className="px-6 pt-10 pb-2 flex items-start justify-between gap-3 safe-pt">
           <div className="flex flex-col gap-3 min-w-0">
             <p className="font-display text-volt text-sm tracking-wide-2 leading-none">
               TRAINER
             </p>
             <h1 className="font-display text-3xl text-ink-0 tracking-wider leading-none">
-              스케줄 관리
+              {activeTab === "schedule" ? "스케줄 관리" : "회원 관리"}
             </h1>
           </div>
           <div className="flex items-center gap-2 mt-1 shrink-0">
-            <button
-              onClick={() => setShowAddMember(true)}
-              className="w-12 h-12 rounded-full flex items-center justify-center transition-colors"
-              style={{ background: "rgba(211,255,82,0.1)", border: "1px solid var(--volt-glow-2)", color: "var(--volt)" }}
-              aria-label="새 회원 등록"
-            >
-              <Users size={18} />
-            </button>
             <button
               onClick={() => setShowChangePassword(true)}
               className="w-12 h-12 rounded-full flex items-center justify-center text-ink-2 hover:text-ink-0 hover:bg-pt-3 transition-colors"
@@ -155,171 +169,189 @@ export default function TrainerDashboard() {
           </div>
         </header>
 
-        <div className="section-stack mt-12">
-          {/* Calendar + Roster grid */}
-          <div className="px-6 grid grid-cols-1 md:grid-cols-[340px_1fr] gap-8">
-            {/* LEFT */}
-            <div className="flex flex-col gap-5">
-              <Calendar
-                sessions={sessions}
-                selectedDate={selectedDate}
-                onSelectDate={setSelectedDate}
-                onAddSession={() => setShowAddSession(true)}
-              />
+        {activeTab === "schedule" && (
+          <div className="section-stack mt-12">
+            {/* Calendar + Roster grid */}
+            <div className="px-6 grid grid-cols-1 md:grid-cols-[340px_1fr] gap-8">
+              {/* LEFT */}
+              <div className="flex flex-col gap-5">
+                <Calendar
+                  sessions={sessions}
+                  selectedDate={selectedDate}
+                  onSelectDate={setSelectedDate}
+                  onAddSession={() => setShowAddSession(true)}
+                />
+              </div>
+
+              {/* RIGHT: Roster */}
+              <section className="flex flex-col gap-6">
+                <h2 className="section-title">
+                  <span className="section-bar"></span>
+                  예정된 수업
+                  <span className="ml-2 text-sm text-ink-2 font-cond leading-none">
+                    {todaysSessions.length}명
+                  </span>
+                </h2>
+
+                {todaysSessions.length === 0 ? (
+                  <div className="pt-card text-center py-12">
+                    <p className="text-ink-3 font-cond">예정된 수업이 없습니다</p>
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-5">
+                    {todaysSessions.map((s) => {
+                      const m = members.find((mm) => mm.id === s.member_id);
+                      if (!m) return null;
+                      return (
+                        <RosterCard
+                          key={s.id}
+                          member={m}
+                          session={s}
+                          onUpdate={loadData}
+                          onOpenLiveRecord={() => {
+                            setLiveSession(s);
+                            setLiveMember(m);
+                          }}
+                        />
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
             </div>
+          </div>
+        )}
 
-            {/* RIGHT: Roster */}
-            <section className="flex flex-col gap-6">
-              <h2 className="section-title">
-                <span className="section-bar"></span>
-                예정된 수업
-                <span className="ml-2 text-sm text-ink-2 font-cond leading-none">
-                  {todaysSessions.length}명
-                </span>
-              </h2>
+        {activeTab === "members" && (
+          <div className="section-stack mt-12">
+            <section className="px-6 flex flex-col gap-6">
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="section-title">
+                  <span className="section-bar-blue"></span>
+                  전체 회원
+                  <span className="ml-2 text-sm text-ink-2 font-cond leading-none">
+                    {filteredMembers.length}명
+                  </span>
+                </h2>
+                <button
+                  onClick={() => setShowAddMember(true)}
+                  className="tap-haptic shrink-0 flex items-center gap-1 px-3 py-2 rounded-xl font-cond font-bold text-xs transition-colors"
+                  style={{ background: "rgba(211,255,82,0.1)", color: "var(--volt)", border: "1px solid var(--volt-glow-2)" }}
+                >
+                  <Plus size={14} />
+                  새 회원
+                </button>
+              </div>
 
-              {todaysSessions.length === 0 ? (
-                <div className="pt-card text-center py-12">
-                  <p className="text-ink-3 font-cond">예정된 수업이 없습니다</p>
+              {/* 검색 + 트랙 필터 — 굵은 외곽선 없이 가볍게 */}
+              <div className="flex flex-col gap-2.5">
+                <div
+                  className="flex items-center gap-2 rounded-xl px-3.5 border border-white/[0.06]"
+                  style={{ background: "#141414", height: 44 }}
+                >
+                  <Search size={15} className="text-ink-3 shrink-0" />
+                  <input
+                    value={memberSearch}
+                    onChange={(e) => setMemberSearch(e.target.value)}
+                    placeholder="이름으로 검색"
+                    className="flex-1 bg-transparent outline-none font-cond text-sm text-ink-0 placeholder:text-ink-4"
+                  />
                 </div>
-              ) : (
-                <div className="flex flex-col gap-5">
-                  {todaysSessions.map((s) => {
-                    const m = members.find((mm) => mm.id === s.member_id);
-                    if (!m) return null;
+                <div className="flex items-center gap-1.5">
+                  {([
+                    ["all", "전체"],
+                    ["rehab_senior", "시니어·재활"],
+                    ["strength", "근력"],
+                  ] as [typeof trackFilter, string][]).map(([key, label]) => {
+                    const active = trackFilter === key;
                     return (
-                      <RosterCard
-                        key={s.id}
-                        member={m}
-                        session={s}
-                        onUpdate={loadData}
-                        onOpenLiveRecord={() => {
-                          setLiveSession(s);
-                          setLiveMember(m);
-                        }}
-                      />
+                      <button
+                        key={key}
+                        onClick={() => setTrackFilter(key)}
+                        className={`tap-haptic rounded-full px-3 py-1.5 font-cond font-bold text-[11px] leading-none transition-colors border ${active ? "" : "border-white/[0.06]"}`}
+                        style={
+                          active
+                            ? { background: "rgba(211,255,82,0.1)", color: "var(--volt)", borderColor: "var(--volt-glow-2)" }
+                            : { background: "transparent", color: "var(--ink-3)" }
+                        }
+                      >
+                        {label}
+                      </button>
                     );
                   })}
                 </div>
-              )}
+              </div>
+
+              <div className="rounded-2xl overflow-hidden border border-white/[0.06]" style={{ background: "#141414" }}>
+                {filteredMembers.length === 0 ? (
+                  <div className="text-center py-9">
+                    <p className="text-ink-3 font-cond text-sm">조건에 맞는 회원이 없습니다</p>
+                  </div>
+                ) : (
+                <div className="divide-y divide-white/[0.06]">
+                  {filteredMembers.map((m) => {
+                    const stats = memberStats.get(m.id);
+                    return (
+                    <Link
+                      key={m.id}
+                      href={`/trainer/member/${m.id}`}
+                      className="tap-haptic flex items-center gap-3.5 px-4 py-3 transition-colors active:bg-white/[0.03]"
+                    >
+                      <Avatar name={m.name} size={40} />
+                      <div className="flex-1 min-w-0 flex flex-col gap-1">
+                        <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+                          <p className="font-cond font-bold text-ink-0 text-sm leading-none truncate">
+                            {m.name}
+                          </p>
+                          <span
+                            className="inline-flex items-center px-1.5 py-0.5 rounded-md font-cond font-bold text-[9px] leading-none shrink-0"
+                            style={
+                              m.program_track === "rehab_senior"
+                                ? { background: "rgba(255,255,255,0.06)", color: "var(--ink-2)" }
+                                : { background: "rgba(211,255,82,0.1)", color: "var(--volt)" }
+                            }
+                          >
+                            {m.program_track === "rehab_senior" ? "시니어·재활" : "근력"}
+                          </span>
+                          <ExpiryBadge membershipEndDate={m.membership_end_date} />
+                        </div>
+                        {stats && (stats.hwTotal > 0 || stats.painNote) && (
+                          <div className="flex items-center gap-2 flex-wrap">
+                            {stats.hwTotal > 0 && (
+                              <span className="text-[10px] font-cond text-ink-3 leading-none">
+                                숙제{" "}
+                                <span className="font-bold text-ink-1 tabular-nums">
+                                  {stats.hwDone}/{stats.hwTotal}
+                                </span>
+                              </span>
+                            )}
+                            {stats.painNote && (
+                              <span className="text-[10px] font-cond leading-none" style={{ color: "var(--warn)" }}>
+                                불편: {stats.painNote}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                      {/* 잔여 횟수 — 우측 끝에 한눈에 정렬 */}
+                      <span className="shrink-0 flex items-baseline gap-1">
+                        <span className="font-display tabular-nums leading-none" style={{ fontSize: 22, color: "var(--volt)" }}>
+                          {m.total_sessions - m.used_sessions}
+                        </span>
+                        <span className="text-xs font-cond font-semibold text-ink-3 leading-none">회 남음</span>
+                      </span>
+                    </Link>
+                    );
+                  })}
+                </div>
+                )}
+              </div>
             </section>
           </div>
-
-          {/* All members */}
-          <section className="px-6 flex flex-col gap-6">
-            <h2 className="section-title">
-              <span className="section-bar-blue"></span>
-              전체 회원
-              <span className="ml-2 text-sm text-ink-2 font-cond leading-none">
-                {filteredMembers.length}명
-              </span>
-            </h2>
-
-            {/* 검색 + 트랙 필터 — 굵은 외곽선 없이 가볍게 */}
-            <div className="flex flex-col gap-2.5">
-              <div
-                className="flex items-center gap-2 rounded-xl px-3.5 border border-white/[0.06]"
-                style={{ background: "#141414", height: 44 }}
-              >
-                <Search size={15} className="text-ink-3 shrink-0" />
-                <input
-                  value={memberSearch}
-                  onChange={(e) => setMemberSearch(e.target.value)}
-                  placeholder="이름으로 검색"
-                  className="flex-1 bg-transparent outline-none font-cond text-sm text-ink-0 placeholder:text-ink-4"
-                />
-              </div>
-              <div className="flex items-center gap-1.5">
-                {([
-                  ["all", "전체"],
-                  ["rehab_senior", "시니어·재활"],
-                  ["strength", "근력"],
-                ] as [typeof trackFilter, string][]).map(([key, label]) => {
-                  const active = trackFilter === key;
-                  return (
-                    <button
-                      key={key}
-                      onClick={() => setTrackFilter(key)}
-                      className={`tap-haptic rounded-full px-3 py-1.5 font-cond font-bold text-[11px] leading-none transition-colors border ${active ? "" : "border-white/[0.06]"}`}
-                      style={
-                        active
-                          ? { background: "rgba(211,255,82,0.1)", color: "var(--volt)", borderColor: "var(--volt-glow-2)" }
-                          : { background: "transparent", color: "var(--ink-3)" }
-                      }
-                    >
-                      {label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="rounded-2xl overflow-hidden border border-white/[0.06]" style={{ background: "#141414" }}>
-              {filteredMembers.length === 0 ? (
-                <div className="text-center py-9">
-                  <p className="text-ink-3 font-cond text-sm">조건에 맞는 회원이 없습니다</p>
-                </div>
-              ) : (
-              <div className="divide-y divide-white/[0.06]">
-                {filteredMembers.map((m) => {
-                  const stats = memberStats.get(m.id);
-                  return (
-                  <Link
-                    key={m.id}
-                    href={`/trainer/member/${m.id}`}
-                    className="tap-haptic flex items-center gap-3.5 px-4 py-3 transition-colors active:bg-white/[0.03]"
-                  >
-                    <Avatar name={m.name} size={40} />
-                    <div className="flex-1 min-w-0 flex flex-col gap-1">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <p className="font-cond font-bold text-ink-0 text-sm leading-none truncate">
-                          {m.name}
-                        </p>
-                        <span
-                          className="inline-flex items-center px-1.5 py-0.5 rounded-md font-cond font-bold text-[9px] leading-none shrink-0"
-                          style={
-                            m.program_track === "rehab_senior"
-                              ? { background: "rgba(255,255,255,0.06)", color: "var(--ink-2)" }
-                              : { background: "rgba(211,255,82,0.1)", color: "var(--volt)" }
-                          }
-                        >
-                          {m.program_track === "rehab_senior" ? "시니어·재활" : "근력"}
-                        </span>
-                      </div>
-                      {stats && (stats.hwTotal > 0 || stats.painNote) && (
-                        <div className="flex items-center gap-2 flex-wrap">
-                          {stats.hwTotal > 0 && (
-                            <span className="text-[10px] font-cond text-ink-3 leading-none">
-                              숙제{" "}
-                              <span className="font-bold text-ink-1 tabular-nums">
-                                {stats.hwDone}/{stats.hwTotal}
-                              </span>
-                            </span>
-                          )}
-                          {stats.painNote && (
-                            <span className="text-[10px] font-cond leading-none" style={{ color: "var(--warn)" }}>
-                              불편: {stats.painNote}
-                            </span>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                    {/* 잔여 횟수 — 우측 끝에 한눈에 정렬 */}
-                    <span className="shrink-0 flex items-baseline gap-1">
-                      <span className="font-display tabular-nums leading-none" style={{ fontSize: 22, color: "var(--volt)" }}>
-                        {m.total_sessions - m.used_sessions}
-                      </span>
-                      <span className="text-xs font-cond font-semibold text-ink-3 leading-none">회 남음</span>
-                    </span>
-                  </Link>
-                  );
-                })}
-              </div>
-              )}
-            </div>
-          </section>
-        </div>
+        )}
       </div>
+
+      <TrainerBottomNav active={activeTab} onChange={setActiveTab} />
 
       {/* Modals */}
       {liveSession && liveMember && (

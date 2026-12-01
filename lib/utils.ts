@@ -29,6 +29,13 @@ export function getTodayISO(): string {
   return `${y}-${m}-${day}`;
 }
 
+/* 오늘(로컬) 기준 목표 날짜까지 남은 일수 — 음수면 이미 지남 */
+export function daysUntilISO(targetISO: string): number {
+  const today = new Date(`${getTodayISO()}T00:00:00`);
+  const target = new Date(`${targetISO}T00:00:00`);
+  return Math.round((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+}
+
 export function getWeekStartISO(): string {
   const d = new Date();
   const day = d.getDay();
