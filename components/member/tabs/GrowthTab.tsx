@@ -8,9 +8,12 @@ import {
   type ExerciseRecord,
   type BenchmarkData,
   type PersonalLog,
+  type Homework,
   calcOneRM,
   getAgeGroup,
 } from "@/lib/types";
+import { getWeekStartISO } from "@/lib/utils";
+import { parseMemo } from "@/lib/workoutMemo";
 import { computeOneRMProgress } from "@/lib/growth";
 import { TabHeader } from "@/components/member/TabHeader";
 import { HeroSBDChart } from "@/components/shared/HeroSBDChart";
@@ -24,6 +27,7 @@ interface Props {
   sessions: Session[];
   recordsBySession: Record<string, ExerciseRecord[]>;
   personalLogs: PersonalLog[];
+  homework: Homework[];
 }
 
 type SubTab = "strength" | "body" | "analysis";
@@ -46,13 +50,49 @@ export function GrowthTab({
   sessions,
   recordsBySession,
   personalLogs,
+  homework,
 }: Props) {
   const [subTab, setSubTab] = useState<SubTab>("strength");
   const [benchmarks, setBenchmarks] = useState<BenchmarkData[]>([]);
+  const isRehabSenior = member.program_track === "rehab_senior";
+  const [seniorView, setSeniorView] = useState<"focus" | "strength">("focus");
 
   const ageGroup = getAgeGroup(member.birth_date);
   const sbdConfig = member.gender === "female" ? FEMALE_SBD : MALE_SBD;
   const [selectedEx, setSelectedEx] = useState(sbdConfig[0]);
+
+  /* 시니어·재활 트랙 — 이번 주 출석 현황(PT + 개인 운동) */
+  const weekAttendance = useMemo(() => {
+    const weekStart = getWeekStartISO();
+    const today = new Date().toISOString().slice(0, 10);
+    const ptCount = sessions.filter(
+      (s) => s.status === "completed" && s.date >= weekStart && s.date <= today
+    ).length;
+    const personalDays = new Set(
+      personalLogs
+        .filter((l) => l.log_date >= weekStart && l.log_date <= today)
+        .map((l) => l.log_date)
+    ).size;
+    return { ptCount, personalDays, total: ptCount + personalDays };
+  }, [sessions, personalLogs]);
+
+  /* 시니어·재활 트랙 — 이번 주 주간 숙제 완료율 */
+  const weeklyHomeworkStats = useMemo(() => {
+    const weekStart = getWeekStartISO();
+    const current = homework.filter((h) => h.week_start === weekStart);
+    const completedCount = current.filter((h) => h.is_completed).length;
+    return { items: current, completedCount, totalCount: current.length };
+  }, [homework]);
+
+  /* 시니어·재활 트랙 — 최근 컨디션·불편 부위 변화 (개인 운동 일지 memo에서 복원, 최근 3건) */
+  const recentConditionLogs = useMemo(() => {
+    return [...personalLogs]
+      .filter((l) => l.memo)
+      .sort((a, b) => b.log_date.localeCompare(a.log_date))
+      .slice(0, 3)
+      .map((l) => ({ date: l.log_date, ...parseMemo(l.memo) }))
+      .filter((l) => l.feeling || l.painAreas.length > 0);
+  }, [personalLogs]);
 
   /* 데이터 로드 */
   useEffect(() => {
@@ -161,6 +201,32 @@ export function GrowthTab({
       {/* ─── STRENGTH 탭 ─── */}
       {subTab === "strength" && (
         <div className="flex flex-col gap-8">
+          {/* 시니어·재활 트랙 — 출석·숙제·컨디션 중심 요약이 기본, 3대 중량은 칩으로 전환 */}
+          {isRehabSenior && seniorView === "focus" && (
+            <div className="px-5">
+              <SeniorFocusSummary
+                weekAttendance={weekAttendance}
+                homeworkStats={weeklyHomeworkStats}
+                recentConditionLogs={recentConditionLogs}
+                onShowStrength={() => setSeniorView("strength")}
+              />
+            </div>
+          )}
+
+          {isRehabSenior && seniorView === "strength" && (
+            <div className="px-5">
+              <button
+                onClick={() => setSeniorView("focus")}
+                className="tap-haptic inline-flex items-center gap-1 px-3 py-1.5 rounded-full font-cond font-bold text-[11px]"
+                style={{ background: "rgba(255,255,255,0.05)", color: "var(--ink-2)", border: "1px solid var(--pt-5)" }}
+              >
+                ← 출석·숙제 요약으로
+              </button>
+            </div>
+          )}
+
+          {(!isRehabSenior || seniorView === "strength") && (
+          <>
           {/* ① 근력 수준 결론 요약 — 근력 탭 전용 */}
           {overall.valid && (
             <div className="px-5">
@@ -270,6 +336,8 @@ export function GrowthTab({
               excludeNames={sbdConfig}
             />
           </div>
+          </>
+          )}
         </div>
       )}
 
@@ -343,6 +411,107 @@ function StrengthSummary({
           }}
         />
       </div>
+    </div>
+  );
+}
+
+const FEELING_LABEL: Record<string, string> = {
+  full: "제대로 함",
+  light: "가볍게 풀음",
+  barely: "겨우 해냄",
+};
+
+/* ── 시니어·재활 트랙 전용 최상단 요약 — 출석 현황 · 주간 숙제 완료율 · 최근 컨디션/불편 부위 ── */
+function SeniorFocusSummary({
+  weekAttendance,
+  homeworkStats,
+  recentConditionLogs,
+  onShowStrength,
+}: {
+  weekAttendance: { ptCount: number; personalDays: number; total: number };
+  homeworkStats: { completedCount: number; totalCount: number };
+  recentConditionLogs: { date: string; feeling: string | null; painAreas: string[] }[];
+  onShowStrength: () => void;
+}) {
+  const hwPct = homeworkStats.totalCount > 0
+    ? Math.round((homeworkStats.completedCount / homeworkStats.totalCount) * 100)
+    : 0;
+
+  return (
+    <div className="flex flex-col gap-4">
+      {/* 출석 현황 + 주간 숙제 완료율 */}
+      <div
+        className="pt-card flex flex-col gap-4"
+        style={{
+          padding: 20,
+          background: "linear-gradient(160deg, rgba(211,255,82,0.07) 0%, rgba(20,20,20,0.88) 65%)",
+          borderColor: "var(--volt-glow-2)",
+        }}
+      >
+        <div className="grid grid-cols-2 gap-3">
+          <div className="flex flex-col gap-1">
+            <p className="text-[10px] font-cond text-ink-3 leading-none">이번 주 출석</p>
+            <p className="font-mono-num font-extrabold tabular-nums text-white leading-none" style={{ fontSize: 26 }}>
+              {weekAttendance.total}
+              <span className="text-ink-3 text-sm font-cond font-bold ml-1">회</span>
+            </p>
+            <p className="text-[10px] font-cond text-ink-3 leading-none">
+              PT {weekAttendance.ptCount}회 · 개인 운동 {weekAttendance.personalDays}회
+            </p>
+          </div>
+          <div className="flex flex-col gap-1">
+            <p className="text-[10px] font-cond text-ink-3 leading-none">주간 숙제 완료율</p>
+            <p className="font-mono-num font-extrabold tabular-nums text-white leading-none" style={{ fontSize: 26 }}>
+              {hwPct}
+              <span className="text-ink-3 text-sm font-cond font-bold ml-1">%</span>
+            </p>
+            <p className="text-[10px] font-cond text-ink-3 leading-none">
+              {homeworkStats.completedCount}/{homeworkStats.totalCount} 완료
+            </p>
+          </div>
+        </div>
+        <div className="w-full rounded-full overflow-hidden" style={{ height: 6, background: "rgba(255,255,255,0.06)" }}>
+          <div
+            className="h-full rounded-full"
+            style={{ width: `${hwPct}%`, background: "var(--volt)", transition: "width 0.7s ease" }}
+          />
+        </div>
+      </div>
+
+      {/* 최근 컨디션 · 불편 부위 변화 */}
+      <div className="pt-card flex flex-col gap-3" style={{ padding: 20 }}>
+        <span className="font-cond font-bold text-ink-0" style={{ fontSize: 14 }}>
+          최근 컨디션 · 불편 부위
+        </span>
+        {recentConditionLogs.length === 0 ? (
+          <p className="text-xs text-ink-3 leading-relaxed">아직 기록된 컨디션이 없습니다</p>
+        ) : (
+          <div className="flex flex-col gap-2">
+            {recentConditionLogs.map((log) => (
+              <div key={log.date} className="flex items-center justify-between gap-3">
+                <span className="font-cond text-ink-3 text-[11px] tabular-nums shrink-0">
+                  {log.date.slice(5, 7)}.{log.date.slice(8, 10)}
+                </span>
+                <span className="text-xs text-ink-1 text-right leading-tight">
+                  {log.feeling ? FEELING_LABEL[log.feeling] ?? log.feeling : "—"}
+                  {log.painAreas.length > 0 && (
+                    <span className="text-warn"> · 불편: {log.painAreas.join("·")}</span>
+                  )}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* 3대 중량 보기 전환 칩 */}
+      <button
+        onClick={onShowStrength}
+        className="tap-haptic self-start inline-flex items-center gap-1 px-3 py-1.5 rounded-full font-cond font-bold text-[11px]"
+        style={{ background: "rgba(255,255,255,0.05)", color: "var(--ink-2)", border: "1px solid var(--pt-5)" }}
+      >
+        3대 중량 보기 ›
+      </button>
     </div>
   );
 }

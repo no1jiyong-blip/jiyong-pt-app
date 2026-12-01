@@ -34,6 +34,9 @@ alter table members add column if not exists gender text check (gender in ('male
 alter table members add column if not exists birth_date date;
 alter table members add column if not exists trainer_assessment text;
 alter table members add column if not exists weekly_mission text;
+-- 'rehab_senior'(시니어·재활) / 'strength'(근력·퍼포먼스) — 기존 회원은 전부 'strength' 기본값으로 유지
+alter table members add column if not exists program_track text not null default 'strength'
+  check (program_track in ('rehab_senior', 'strength'));
 alter table members disable row level security;
 
 -- ─── 2. users : 로그인 계정 ────────────────────────────────────

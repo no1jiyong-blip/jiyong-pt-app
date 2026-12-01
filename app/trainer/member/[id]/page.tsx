@@ -273,12 +273,28 @@ function HomeTab({
   const [deducting, setDeducting] = useState(false);
   const [savedFlash, setSavedFlash] = useState(false);
   const [showResetPassword, setShowResetPassword] = useState(false);
+  const [programTrack, setProgramTrack] = useState(member.program_track);
+  const [savingTrack, setSavingTrack] = useState(false);
 
   // member prop이 바뀌면 (onUpdate 후) local state 동기화
   useEffect(() => {
     setTotalSessions(member.total_sessions);
     setUsedSessions(member.used_sessions);
-  }, [member.total_sessions, member.used_sessions]);
+    setProgramTrack(member.program_track);
+  }, [member.total_sessions, member.used_sessions, member.program_track]);
+
+  const changeProgramTrack = async (track: Member["program_track"]) => {
+    if (track === programTrack || savingTrack) return;
+    setSavingTrack(true);
+    const { error } = await supabase
+      .from("members")
+      .update({ program_track: track })
+      .eq("id", member.id);
+    setSavingTrack(false);
+    if (error) { alert(`변경 실패: ${error.message}`); return; }
+    setProgramTrack(track);
+    onUpdate();
+  };
 
   const saveSessionCounts = async () => {
     setSavingSession(true);
@@ -349,6 +365,32 @@ function HomeTab({
               <p className="text-xs text-ink-1 leading-relaxed">{member.notes}</p>
             </div>
           )}
+
+          {/* 프로그램 트랙 — 회원 앱 GROWTH 화면 최상단 구성을 결정 */}
+          <div className="flex flex-col gap-2">
+            <p className="text-[9px] font-cond text-ink-3 uppercase tracking-wider leading-none">프로그램 트랙</p>
+            <div className="grid grid-cols-2 gap-2">
+              {([
+                ["rehab_senior", "시니어·재활"],
+                ["strength", "근력·퍼포먼스"],
+              ] as [Member["program_track"], string][]).map(([key, label]) => {
+                const active = programTrack === key;
+                return (
+                  <button
+                    key={key}
+                    disabled={savingTrack}
+                    onClick={() => changeProgramTrack(key)}
+                    className="tap-haptic py-2.5 rounded-xl font-cond font-bold text-xs transition-all"
+                    style={active
+                      ? { background: "rgba(211,255,82,0.12)", color: "var(--volt)", border: "1px solid var(--volt-glow-2)" }
+                      : { background: "var(--pt-1)", color: "var(--ink-3)", border: "1px solid var(--pt-5)" }}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
           <button
             onClick={() => setShowResetPassword(true)}

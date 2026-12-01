@@ -24,6 +24,9 @@ export interface Member {
   birth_date: string | null;
   trainer_assessment: string | null;
   weekly_mission: string | null;
+  // 'rehab_senior' = 시니어·재활 트랙 (근력 기록 없이 출석·숙제·컨디션 중심),
+  // 'strength' = 근력·퍼포먼스 트랙 (기존 3대 중량 중심 화면) — 기존 회원 기본값
+  program_track: "rehab_senior" | "strength";
   created_at: string;
 }
 

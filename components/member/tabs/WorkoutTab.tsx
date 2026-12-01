@@ -13,6 +13,7 @@ import {
 import { getTodayISO } from "@/lib/utils";
 import { useTactilePress, type FeedbackTier } from "@/lib/tactileFeedback";
 import { computeTodayWorkoutState, isPendingWorkoutMemo, DURATION_LATER_LABEL } from "@/lib/todayWorkoutState";
+import { FEELING_CHOICES, PAIN_AREAS, parseMemo, type FeelingValue } from "@/lib/workoutMemo";
 import { Confetti } from "@/components/shared/Confetti";
 import { PersonalWorkoutModal } from "@/components/shared/PersonalWorkoutModal";
 import { TabHeader } from "@/components/member/TabHeader";
@@ -365,31 +366,6 @@ const DURATION_CHOICES = [
   { value: "60m", label: "60분" },
   { value: "over_90", label: "90분+" },
 ] as const;
-
-const FEELING_CHOICES = [
-  { value: "full", label: "제대로 함" },
-  { value: "light", label: "가볍게 풀음" },
-  { value: "barely", label: "겨우 해냄" },
-] as const;
-type FeelingValue = (typeof FEELING_CHOICES)[number]["value"];
-
-const PAIN_AREAS = ["허리", "무릎", "어깨", "목·승모근", "고관절·발목"];
-
-/* memo 문자열에서 "오늘의 느낌"과 "불편 부위"를 복원 (저장 형식: "시간 · 느낌 · 불편: 부위1·부위2") */
-function parseMemo(memo?: string | null): { feeling: FeelingValue | null; painAreas: string[] } {
-  if (!memo) return { feeling: null, painAreas: [] };
-  let feeling: FeelingValue | null = null;
-  let painAreas: string[] = [];
-  memo.split(" · ").forEach((part) => {
-    const match = FEELING_CHOICES.find((f) => f.label === part);
-    if (match) {
-      feeling = match.value;
-    } else if (part.startsWith("불편: ")) {
-      painAreas = part.slice(4).split("·").filter(Boolean);
-    }
-  });
-  return { feeling, painAreas };
-}
 
 function buildQuickSummary(
   categories: QuickCategoryKey[],
