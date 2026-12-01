@@ -16,6 +16,7 @@ import type { Member, Session } from "@/lib/types";
 import { useTactilePress } from "@/lib/tactileFeedback";
 import { Avatar } from "@/components/ui/avatar";
 import { Input } from "@/components/ui/input";
+import { AssignHomeworkSheet } from "@/components/trainer/AssignHomeworkSheet";
 
 interface Props {
   member: Member;
@@ -32,6 +33,7 @@ export function RosterCard({
 }: Props) {
   const [showReschedule, setShowReschedule] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
+  const [showAssignHomework, setShowAssignHomework] = useState(false);
   const [newDate, setNewDate] = useState(session.date);
   const [newTime, setNewTime] = useState(session.time ?? "10:00");
   const [busy, setBusy] = useState<string | null>(null);
@@ -40,15 +42,17 @@ export function RosterCard({
 
   const liveRecordPress = useTactilePress({ tier: "cta", pressScale: 0.975, onPress: onOpenLiveRecord });
 
-  const updateStatus = async (newStatus: "completed" | "cancelled") => {
-    if (busy) return;
+  /* 출석완료로 "새로 전환"될 때만 true를 반환 — 그 경우에만 숙제 배정 시트를 띄운다 */
+  const updateStatus = async (newStatus: "completed" | "cancelled"): Promise<boolean> => {
+    if (busy) return false;
     if (newStatus === "cancelled") {
       const msg =
         session.status === "completed"
           ? "결석 처리하시겠습니까? 이미 차감된 세션 1회가 복구됩니다."
           : "이 수업을 결석 처리하시겠습니까?";
-      if (!confirm(msg)) return;
+      if (!confirm(msg)) return false;
     }
+    const wasCompleted = session.status === "completed";
     setBusy(newStatus);
 
     await supabase
@@ -56,7 +60,7 @@ export function RosterCard({
       .update({ status: newStatus })
       .eq("id", session.id);
 
-    if (session.status !== "completed" && newStatus === "completed") {
+    if (!wasCompleted && newStatus === "completed") {
       await supabase
         .from("members")
         .update({
@@ -66,7 +70,7 @@ export function RosterCard({
           ),
         })
         .eq("id", member.id);
-    } else if (session.status === "completed" && newStatus !== "completed") {
+    } else if (wasCompleted && newStatus !== "completed") {
       await supabase
         .from("members")
         .update({
@@ -77,6 +81,12 @@ export function RosterCard({
 
     setBusy(null);
     onUpdate();
+    return !wasCompleted && newStatus === "completed";
+  };
+
+  const markCompleted = async () => {
+    const justCompleted = await updateStatus("completed");
+    if (justCompleted) setShowAssignHomework(true);
   };
 
   const reschedule = async () => {
@@ -131,7 +141,7 @@ export function RosterCard({
           </span>
         )}
 
-        {/* 일정 변경 · 삭제 — 오터치 방지를 위해 보조 메뉴로 가라앉힘 */}
+        {/* 결석처리 · 일정 변경 · 삭제 — 실수 탭 방지를 위해 보조 메뉴로 가라앉힘 */}
         <div className="relative shrink-0">
           <button
             onClick={() => setShowMenu((v) => !v)}
@@ -144,12 +154,21 @@ export function RosterCard({
             <>
               <div className="fixed inset-0 z-10" onClick={() => setShowMenu(false)} />
               <div
-                className="absolute right-0 top-full mt-1.5 z-20 w-36 rounded-xl overflow-hidden anim-fade-slide"
+                className="absolute right-0 top-full mt-1.5 z-20 w-40 rounded-xl overflow-hidden anim-fade-slide"
                 style={{ background: "#1c1c1c", border: "1px solid var(--pt-5)" }}
               >
                 <button
+                  onClick={() => { setShowMenu(false); updateStatus("cancelled"); }}
+                  disabled={busy !== null || session.status === "cancelled"}
+                  className="w-full flex items-center gap-2 px-3.5 py-2.5 text-xs font-cond font-semibold text-ink-2 hover:bg-pt-3 transition-colors disabled:opacity-40"
+                >
+                  <X size={14} />
+                  결석처리
+                </button>
+                <button
                   onClick={() => { setShowMenu(false); setShowReschedule((v) => !v); }}
                   className="w-full flex items-center gap-2 px-3.5 py-2.5 text-xs font-cond font-semibold text-ink-1 hover:bg-pt-3 transition-colors"
+                  style={{ borderTop: "1px solid var(--pt-5)" }}
                 >
                   <CalendarDays size={14} />
                   일정 변경
@@ -169,57 +188,60 @@ export function RosterCard({
         </div>
       </div>
 
-      {/* Remaining */}
+      {/* 잔여 횟수 — 가장 먼저 눈에 들어오는 핵심 수치 + 저잔량 재등록 힌트 */}
       <div
-        className="rounded-2xl px-5 py-4 flex items-center justify-between gap-3"
+        className="rounded-2xl px-5 py-4 flex flex-col gap-2"
         style={{
           background: "linear-gradient(135deg, var(--pt-2) 0%, var(--pt-3) 100%)",
           border: "1px solid var(--pt-5)",
         }}
       >
-        <span className="text-xs text-ink-2 font-cond leading-none tracking-wider uppercase">
-          잔여 횟수
-        </span>
-        <span className="font-display flex items-baseline gap-1.5 leading-none">
-          <span className="text-volt text-2xl">{remaining}</span>
-          <span className="text-ink-3 text-sm">/ {member.total_sessions}</span>
-        </span>
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-xs text-ink-2 font-cond leading-none tracking-wider uppercase">
+            잔여 횟수
+          </span>
+          <span className="font-display flex items-baseline gap-1.5 leading-none">
+            <span className="text-volt tabular-nums" style={{ fontSize: 30 }}>{remaining}</span>
+            <span className="text-ink-3 text-sm">/ {member.total_sessions}</span>
+          </span>
+        </div>
+        {remaining <= 2 && (
+          <p className="text-[11px] font-cond text-ink-3 leading-snug">
+            잔여 세션이 얼마 남지 않았어요 — 재등록을 안내해보세요
+          </p>
+        )}
       </div>
 
-      {/* 출석(주 액션, 밝은 틴트) / 결석(보조 액션, 차분하게 가라앉힘 + 확인 단계) */}
-      <div className="grid grid-cols-2 gap-3">
-        <button
-          onClick={() => updateStatus("completed")}
-          disabled={busy !== null || session.status === "completed"}
-          className="disabled:opacity-40 rounded-xl flex items-center justify-center gap-2 font-cond font-bold text-sm transition-colors"
-          style={{
-            minHeight: 52,
-            background: "rgba(211,255,82,0.08)",
-            border: "1px solid rgba(211,255,82,0.25)",
-            color: "var(--volt)",
-          }}
-        >
-          {busy === "completed" ? (
-            <Loader2 size={16} className="animate-spin" />
-          ) : (
-            <Check size={16} />
-          )}
-          출석완료
-        </button>
-        <button
-          onClick={() => updateStatus("cancelled")}
-          disabled={busy !== null || session.status === "cancelled"}
-          className="bg-pt-2 hover:bg-pt-4 disabled:opacity-40 rounded-xl flex items-center justify-center gap-2 font-cond font-semibold text-sm text-ink-2 transition-colors border border-pt-5"
-          style={{ minHeight: 52 }}
-        >
-          {busy === "cancelled" ? (
-            <Loader2 size={16} className="animate-spin" />
-          ) : (
-            <X size={16} />
-          )}
-          결석처리
-        </button>
-      </div>
+      {/* Live record — 수업 중 먼저 쓰는 메인 CTA (선행) */}
+      <button
+        {...liveRecordPress.handlers}
+        className="rounded-xl flex items-center justify-center gap-2 font-cond font-bold text-sm"
+        style={{
+          ...liveRecordPress.tactileStyle,
+          background: "linear-gradient(135deg, rgba(211,255,82,0.20) 0%, rgba(211,255,82,0.07) 100%)",
+          border: "1px solid rgba(211,255,82,0.35)",
+          color: "var(--volt)",
+          minHeight: 52,
+        }}
+      >
+        <Play size={14} />
+        실시간 운동 기록
+      </button>
+
+      {/* 출석완료 — 수업 마무리 시 자연스럽게 잇는 후행 액션 */}
+      <button
+        onClick={markCompleted}
+        disabled={busy !== null || session.status === "completed"}
+        className="disabled:opacity-40 rounded-xl flex items-center justify-center gap-2 font-cond font-bold text-sm transition-colors border border-pt-5 bg-pt-2 hover:bg-pt-4 text-ink-0"
+        style={{ minHeight: 52 }}
+      >
+        {busy === "completed" ? (
+          <Loader2 size={16} className="animate-spin" />
+        ) : (
+          <Check size={16} />
+        )}
+        출석완료
+      </button>
 
       {showReschedule && (
         <div className="bg-pt-2 rounded-xl p-5 flex flex-col gap-4 anim-fade-slide border border-pt-5">
@@ -255,21 +277,14 @@ export function RosterCard({
         </div>
       )}
 
-      {/* Live record — 맑은 틴트 그라데이션 CTA + 토스식 스프링 프레스 */}
-      <button
-        {...liveRecordPress.handlers}
-        className="rounded-xl flex items-center justify-center gap-2 font-cond font-bold text-sm"
-        style={{
-          ...liveRecordPress.tactileStyle,
-          background: "linear-gradient(135deg, rgba(211,255,82,0.20) 0%, rgba(211,255,82,0.07) 100%)",
-          border: "1px solid rgba(211,255,82,0.35)",
-          color: "var(--volt)",
-          minHeight: 52,
-        }}
-      >
-        <Play size={14} />
-        실시간 운동 기록
-      </button>
+      {showAssignHomework && (
+        <AssignHomeworkSheet
+          memberId={member.id}
+          programTrack={member.program_track}
+          onClose={() => setShowAssignHomework(false)}
+          onAssigned={onUpdate}
+        />
+      )}
     </div>
   );
 }

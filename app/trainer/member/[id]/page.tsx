@@ -19,6 +19,7 @@ import {
   formatWeekRange, parseHomeworkCategory, HOMEWORK_CATEGORIES,
 } from "@/lib/utils";
 import type { InBodyValues } from "@/lib/inbody";
+import { parseMemo } from "@/lib/workoutMemo";
 import { Avatar } from "@/components/ui/avatar";
 import { Input } from "@/components/ui/input";
 import { LiveRecordModal } from "@/components/trainer/LiveRecordModal";
@@ -38,6 +39,12 @@ const TAB_CONFIG: { key: AdminTab; icon: typeof User; label: string }[] = [
   { key: "mission", icon: Target,   label: "미션·소견" },
   { key: "body",    icon: Activity, label: "인바디" },
 ];
+
+const FEELING_LABEL: Record<string, string> = {
+  full: "제대로 함",
+  light: "가볍게 풀음",
+  barely: "겨우 해냄",
+};
 
 export default function TrainerMemberDetailPage({
   params,
@@ -220,7 +227,13 @@ export default function TrainerMemberDetailPage({
         {/* 탭 컨텐츠 */}
         <div className="mt-6 anim-tab-slide">
           {activeTab === "home" && (
-            <HomeTab member={member} sessions={sessions} onUpdate={loadData} />
+            <HomeTab
+              member={member}
+              sessions={sessions}
+              homework={homework}
+              personalLogs={personalLogs}
+              onUpdate={loadData}
+            />
           )}
           {activeTab === "workout" && (
             <WorkoutTab
@@ -261,10 +274,12 @@ export default function TrainerMemberDetailPage({
    TAB 1: HOME — 회원 기본 정보 + 세션 관리
    ════════════════════════════════════════════════════════════════ */
 function HomeTab({
-  member, sessions, onUpdate,
+  member, sessions, homework, personalLogs, onUpdate,
 }: {
   member: Member;
   sessions: Session[];
+  homework: Homework[];
+  personalLogs: PersonalLog[];
   onUpdate: () => void;
 }) {
   const [totalSessions, setTotalSessions] = useState(member.total_sessions);
@@ -332,8 +347,42 @@ function HomeTab({
     .filter((s) => s.status === "completed")
     .slice(0, 5);
 
+  /* 이번 주 숙제 완료율 · 최근 컨디션/불편 부위 — 잔여 횟수는 상단 헤더 배지에 항상 표시됨 */
+  const thisWeekStart = getWeekStartISO();
+  const weekHomework = homework.filter((h) => h.week_start === thisWeekStart);
+  const weekHwDone = weekHomework.filter((h) => h.is_completed).length;
+  const recentConditionLog = personalLogs.find((l) => l.memo);
+  const recentCondition = recentConditionLog ? parseMemo(recentConditionLog.memo) : null;
+
   return (
     <div className="px-5 flex flex-col gap-7">
+      {/* 현황 요약 — 이번 주 숙제 완료율 · 최근 컨디션/불편 부위 */}
+      {(weekHomework.length > 0 || recentCondition) && (
+        <section className="flex flex-col gap-4">
+          <SectionTitle bar="blue" en="STATUS" ko="현황 요약" />
+          <div className="grid grid-cols-2 gap-3">
+            <div className="pt-card flex flex-col gap-1.5" style={{ padding: 18 }}>
+              <p className="text-[9px] font-cond text-ink-3 uppercase tracking-wider leading-none">이번 주 숙제</p>
+              <p className="font-display tabular-nums leading-none" style={{ fontSize: 24, color: "var(--volt)" }}>
+                {weekHwDone}
+                <span className="text-ink-3 text-sm">/{weekHomework.length}</span>
+              </p>
+            </div>
+            <div className="pt-card flex flex-col gap-1.5" style={{ padding: 18 }}>
+              <p className="text-[9px] font-cond text-ink-3 uppercase tracking-wider leading-none">최근 컨디션·불편 부위</p>
+              <p className="text-sm font-cond font-bold text-ink-0 leading-tight">
+                {recentCondition?.feeling ? FEELING_LABEL[recentCondition.feeling] ?? recentCondition.feeling : "—"}
+              </p>
+              {recentCondition && recentCondition.painAreas.length > 0 && (
+                <p className="text-xs font-cond leading-tight" style={{ color: "var(--warn)" }}>
+                  불편: {recentCondition.painAreas.join("·")}
+                </p>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* 회원 기본 정보 */}
       <section className="flex flex-col gap-4">
         <SectionTitle bar="volt" en="MEMBER INFO" ko="회원 기본 정보" />

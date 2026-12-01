@@ -6,8 +6,9 @@ import { Users, Plus, LogOut, Settings, Search } from "lucide-react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { getCurrentUser, logout } from "@/lib/auth";
-import type { Member, Session } from "@/lib/types";
-import { formatKoreanDate, getTodayISO } from "@/lib/utils";
+import type { Member, Session, Homework, PersonalLog } from "@/lib/types";
+import { formatKoreanDate, getTodayISO, getWeekStartISO } from "@/lib/utils";
+import { parseMemo } from "@/lib/workoutMemo";
 import { Calendar } from "@/components/trainer/Calendar";
 import { RosterCard } from "@/components/trainer/RosterCard";
 import { LiveRecordModal } from "@/components/trainer/LiveRecordModal";
@@ -20,6 +21,8 @@ export default function TrainerDashboard() {
   const [loading, setLoading] = useState(true);
   const [members, setMembers] = useState<Member[]>([]);
   const [sessions, setSessions] = useState<Session[]>([]);
+  const [homework, setHomework] = useState<Homework[]>([]);
+  const [personalLogs, setPersonalLogs] = useState<PersonalLog[]>([]);
   const [selectedDate, setSelectedDate] = useState(getTodayISO());
   const [liveSession, setLiveSession] = useState<Session | null>(null);
   const [liveMember, setLiveMember] = useState<Member | null>(null);
@@ -41,6 +44,16 @@ export default function TrainerDashboard() {
       .select("*")
       .order("date", { ascending: true });
     setSessions((s ?? []) as Session[]);
+
+    /* 전체 회원 리스트에서 "이번 주 숙제 완료율 · 최근 불편 부위"를 바로 보여주기 위한 보조 데이터 */
+    const { data: hw } = await supabase.from("homework").select("*");
+    setHomework((hw ?? []) as Homework[]);
+
+    const { data: pl } = await supabase
+      .from("personal_logs")
+      .select("*")
+      .order("log_date", { ascending: false });
+    setPersonalLogs((pl ?? []) as PersonalLog[]);
   }, []);
 
   useEffect(() => {
@@ -73,6 +86,20 @@ export default function TrainerDashboard() {
       return true;
     });
   }, [members, memberSearch, trackFilter]);
+
+  /* 회원별 "이번 주 숙제 완료율 · 최근 불편 부위" — 전체 회원 리스트에서 바로 확인 가능하게 */
+  const memberStats = useMemo(() => {
+    const weekStart = getWeekStartISO();
+    const map = new Map<string, { hwDone: number; hwTotal: number; painNote: string | null }>();
+    members.forEach((m) => {
+      const hw = homework.filter((h) => h.member_id === m.id && h.week_start === weekStart);
+      const hwDone = hw.filter((h) => h.is_completed).length;
+      const recentLog = personalLogs.find((l) => l.member_id === m.id && l.memo);
+      const painAreas = recentLog ? parseMemo(recentLog.memo).painAreas : [];
+      map.set(m.id, { hwDone, hwTotal: hw.length, painNote: painAreas.length > 0 ? painAreas.join("·") : null });
+    });
+    return map;
+  }, [members, homework, personalLogs]);
 
   const handleLogout = async () => {
     await logout();
@@ -255,7 +282,9 @@ export default function TrainerDashboard() {
                 </div>
               ) : (
               <div className="divide-y divide-white/[0.06]">
-                {filteredMembers.map((m) => (
+                {filteredMembers.map((m) => {
+                  const stats = memberStats.get(m.id);
+                  return (
                   <Link
                     key={m.id}
                     href={`/trainer/member/${m.id}`}
@@ -278,16 +307,36 @@ export default function TrainerDashboard() {
                           {m.program_track === "rehab_senior" ? "시니어·재활" : "근력"}
                         </span>
                       </div>
-                      <p className="text-[11px] text-ink-3 font-cond leading-none">
-                        잔여{" "}
-                        <span className="text-volt font-bold tabular-nums">
-                          {m.total_sessions - m.used_sessions}
-                        </span>{" "}
-                        / {m.total_sessions}
-                      </p>
+                      {stats && (stats.hwTotal > 0 || stats.painNote) && (
+                        <div className="flex items-center gap-2 flex-wrap">
+                          {stats.hwTotal > 0 && (
+                            <span className="text-[10px] font-cond text-ink-3 leading-none">
+                              숙제{" "}
+                              <span className="font-bold text-ink-1 tabular-nums">
+                                {stats.hwDone}/{stats.hwTotal}
+                              </span>
+                            </span>
+                          )}
+                          {stats.painNote && (
+                            <span className="text-[10px] font-cond leading-none" style={{ color: "var(--warn)" }}>
+                              불편: {stats.painNote}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                    {/* 잔여 횟수 — 가장 먼저 파악할 수 있도록 크게 강조 */}
+                    <div className="flex flex-col items-end shrink-0">
+                      <span className="font-display tabular-nums leading-none" style={{ fontSize: 22, color: "var(--volt)" }}>
+                        {m.total_sessions - m.used_sessions}
+                      </span>
+                      <span className="text-[10px] font-cond text-ink-3 leading-none mt-0.5">
+                        / {m.total_sessions}회
+                      </span>
                     </div>
                   </Link>
-                ))}
+                  );
+                })}
               </div>
               )}
             </div>
