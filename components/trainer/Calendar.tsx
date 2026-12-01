@@ -39,9 +39,23 @@ export function Calendar({ sessions, selectedDate, onSelectDate }: Props) {
         >
           <ChevronLeft size={18} />
         </button>
-        <h3 className="font-display text-xl text-ink-0 tracking-wider leading-none">
-          {year}년 {month + 1}월
-        </h3>
+        <div className="flex items-center gap-2">
+          <h3 className="font-display text-xl text-ink-0 tracking-wider leading-none">
+            {year}년 {month + 1}월
+          </h3>
+          {selectedDate !== today && (
+            <button
+              onClick={() => {
+                setCurrent(new Date(today));
+                onSelectDate(today);
+              }}
+              className="tap-haptic px-2.5 py-1 rounded-full font-cond font-bold text-[11px] leading-none transition-colors"
+              style={{ background: "rgba(211,255,82,0.1)", color: "var(--volt)", border: "1px solid var(--volt-glow-2)" }}
+            >
+              오늘
+            </button>
+          )}
+        </div>
         <button
           onClick={() => setCurrent(new Date(year, month + 1, 1))}
           className="w-11 h-11 rounded-full bg-pt-2 flex items-center justify-center text-ink-1 hover:bg-pt-4"

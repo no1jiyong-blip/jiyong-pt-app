@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback, useMemo } from "react";
 import { useRouter } from "next/navigation";
-import { Users, Plus, LogOut, Settings } from "lucide-react";
+import { Users, Plus, LogOut, Settings, Search } from "lucide-react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { getCurrentUser, logout } from "@/lib/auth";
@@ -26,6 +26,8 @@ export default function TrainerDashboard() {
   const [showAddSession, setShowAddSession] = useState(false);
   const [showAddMember, setShowAddMember] = useState(false);
   const [showChangePassword, setShowChangePassword] = useState(false);
+  const [memberSearch, setMemberSearch] = useState("");
+  const [trackFilter, setTrackFilter] = useState<"all" | "rehab_senior" | "strength">("all");
 
   const loadData = useCallback(async () => {
     const { data: m } = await supabase
@@ -62,6 +64,15 @@ export default function TrainerDashboard() {
         .sort((a, b) => (a.time ?? "").localeCompare(b.time ?? "")),
     [sessions, selectedDate]
   );
+
+  const filteredMembers = useMemo(() => {
+    const q = memberSearch.trim().toLowerCase();
+    return members.filter((m) => {
+      if (trackFilter !== "all" && m.program_track !== trackFilter) return false;
+      if (q && !m.name.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [members, memberSearch, trackFilter]);
 
   const handleLogout = async () => {
     await logout();
@@ -193,11 +204,58 @@ export default function TrainerDashboard() {
             <h2 className="section-title">
               <span className="section-bar-blue"></span>
               전체 회원
+              <span className="ml-2 text-sm text-ink-2 font-cond leading-none">
+                {filteredMembers.length}명
+              </span>
             </h2>
 
+            {/* 검색 + 트랙 필터 */}
+            <div className="flex flex-col gap-2.5">
+              <div
+                className="flex items-center gap-2 rounded-xl px-3.5"
+                style={{ background: "#141414", border: "1px solid var(--pt-5)", height: 44 }}
+              >
+                <Search size={15} className="text-ink-3 shrink-0" />
+                <input
+                  value={memberSearch}
+                  onChange={(e) => setMemberSearch(e.target.value)}
+                  placeholder="이름으로 검색"
+                  className="flex-1 bg-transparent outline-none font-cond text-sm text-ink-0 placeholder:text-ink-4"
+                />
+              </div>
+              <div className="flex items-center gap-1.5">
+                {([
+                  ["all", "전체"],
+                  ["rehab_senior", "시니어·재활"],
+                  ["strength", "근력"],
+                ] as [typeof trackFilter, string][]).map(([key, label]) => {
+                  const active = trackFilter === key;
+                  return (
+                    <button
+                      key={key}
+                      onClick={() => setTrackFilter(key)}
+                      className="tap-haptic rounded-full px-3 py-1.5 font-cond font-bold text-[11px] leading-none transition-colors"
+                      style={
+                        active
+                          ? { background: "rgba(211,255,82,0.1)", color: "var(--volt)", border: "1px solid var(--volt-glow-2)" }
+                          : { background: "transparent", color: "var(--ink-3)", border: "1px solid var(--pt-5)" }
+                      }
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <div className="rounded-2xl overflow-hidden" style={{ background: "#141414", border: "1px solid var(--pt-5)" }}>
+              {filteredMembers.length === 0 ? (
+                <div className="text-center py-9">
+                  <p className="text-ink-3 font-cond text-sm">조건에 맞는 회원이 없습니다</p>
+                </div>
+              ) : (
               <div className="divide-y divide-white/[0.06]">
-                {members.map((m) => (
+                {filteredMembers.map((m) => (
                   <Link
                     key={m.id}
                     href={`/trainer/member/${m.id}`}
@@ -231,6 +289,7 @@ export default function TrainerDashboard() {
                   </Link>
                 ))}
               </div>
+              )}
             </div>
           </section>
         </div>

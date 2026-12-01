@@ -42,6 +42,13 @@ export function RosterCard({
 
   const updateStatus = async (newStatus: "completed" | "cancelled") => {
     if (busy) return;
+    if (newStatus === "cancelled") {
+      const msg =
+        session.status === "completed"
+          ? "결석 처리하시겠습니까? 이미 차감된 세션 1회가 복구됩니다."
+          : "이 수업을 결석 처리하시겠습니까?";
+      if (!confirm(msg)) return;
+    }
     setBusy(newStatus);
 
     await supabase
@@ -84,7 +91,7 @@ export function RosterCard({
   };
 
   const deleteSession = async () => {
-    if (!confirm("이 수업을 삭제하시겠습니까?")) return;
+    if (!confirm("이 수업을 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.")) return;
     setBusy("delete");
     await supabase.from("sessions").delete().eq("id", session.id);
     setBusy(null);
@@ -179,13 +186,18 @@ export function RosterCard({
         </span>
       </div>
 
-      {/* 출석 / 결석 — grid-cols-2 gap-3 */}
+      {/* 출석(주 액션, 밝은 틴트) / 결석(보조 액션, 차분하게 가라앉힘 + 확인 단계) */}
       <div className="grid grid-cols-2 gap-3">
         <button
           onClick={() => updateStatus("completed")}
           disabled={busy !== null || session.status === "completed"}
-          className="bg-pt-2 hover:bg-pt-4 disabled:opacity-40 rounded-xl flex items-center justify-center gap-2 font-cond font-bold text-sm text-ink-0 transition-colors border border-pt-5"
-          style={{ minHeight: 52 }}
+          className="disabled:opacity-40 rounded-xl flex items-center justify-center gap-2 font-cond font-bold text-sm transition-colors"
+          style={{
+            minHeight: 52,
+            background: "rgba(211,255,82,0.08)",
+            border: "1px solid rgba(211,255,82,0.25)",
+            color: "var(--volt)",
+          }}
         >
           {busy === "completed" ? (
             <Loader2 size={16} className="animate-spin" />
@@ -197,7 +209,7 @@ export function RosterCard({
         <button
           onClick={() => updateStatus("cancelled")}
           disabled={busy !== null || session.status === "cancelled"}
-          className="bg-pt-2 hover:bg-pt-4 disabled:opacity-40 rounded-xl flex items-center justify-center gap-2 font-cond font-bold text-sm text-ink-0 transition-colors border border-pt-5"
+          className="bg-pt-2 hover:bg-pt-4 disabled:opacity-40 rounded-xl flex items-center justify-center gap-2 font-cond font-semibold text-sm text-ink-2 transition-colors border border-pt-5"
           style={{ minHeight: 52 }}
         >
           {busy === "cancelled" ? (
