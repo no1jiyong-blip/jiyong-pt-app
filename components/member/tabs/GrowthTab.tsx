@@ -15,7 +15,9 @@ import {
 import { getWeekStartISO } from "@/lib/utils";
 import { parseMemo } from "@/lib/workoutMemo";
 import { computeOneRMProgress } from "@/lib/growth";
+import { buildGrowthScoreSummaries } from "@/lib/growthScore";
 import { TabHeader } from "@/components/member/TabHeader";
+import { GrowthScoreFeedbackSection } from "@/components/shared/GrowthScoreFeedbackSection";
 import { HeroSBDChart } from "@/components/shared/HeroSBDChart";
 import { SupportCarousel } from "@/components/shared/SupportCarousel";
 import { OneRMReportCard } from "@/components/shared/OneRMReportCard";
@@ -186,6 +188,13 @@ export function GrowthTab({
     if (!p?.first || !p?.latest) return sum;
     return sum + (p.latest.orm - p.first.orm);
   }, 0);
+
+  /* 종목별 수행 점수(0~100) + 공개 피드백 — 트레이너가 공개로 지정한 값만 */
+  const growthScoreItems = useMemo(
+    () => buildGrowthScoreSummaries(sessions, recordsBySession),
+    [sessions, recordsBySession]
+  );
+
   return (
     <div className="anim-tab-slide flex flex-col gap-7 pt-2 pb-36">
       {/* 헤더 */}
@@ -335,6 +344,11 @@ export function GrowthTab({
               recordsBySession={recordsBySession}
               excludeNames={sbdConfig}
             />
+          </div>
+
+          {/* ④ 종목별 수행 점수 & 공개 피드백 */}
+          <div className="px-5">
+            <GrowthScoreFeedbackSection items={growthScoreItems} />
           </div>
           </>
           )}

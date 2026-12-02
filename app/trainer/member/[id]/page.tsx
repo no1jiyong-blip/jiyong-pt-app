@@ -26,6 +26,7 @@ import { topExerciseNames, findExerciseOccurrences } from "@/lib/recordSearch";
 import { Avatar } from "@/components/ui/avatar";
 import { Input } from "@/components/ui/input";
 import { LiveRecordModal } from "@/components/trainer/LiveRecordModal";
+import { TrainerWorkoutJournalHub } from "@/components/trainer/TrainerWorkoutJournalHub";
 import { ResetMemberPasswordModal } from "@/components/trainer/ResetMemberPasswordModal";
 import { SessionEditModal } from "@/components/trainer/SessionEditModal";
 import { HeroSBDChart } from "@/components/shared/HeroSBDChart";
@@ -602,27 +603,69 @@ function WorkoutTab({
     onUpdate();
   };
 
-  /* 통합 타임라인 */
-  type FeedItem =
-    | { type: "pt"; session: Session; records: ExerciseRecord[] }
-    | { type: "personal"; date: string; logs: PersonalLog[] };
+  /* 예정된 수업(출석 처리 대기) / 완료된 운동일지 — 역할이 다르므로 섹션을 분리해서 다룸 */
+  const upcomingSessions = sessions.filter((s) => s.status !== "completed");
+  const completedSessions = sessions.filter((s) => s.status === "completed");
+  const nextUpcomingSession = [...upcomingSessions]
+    .filter((s) => s.status === "scheduled" && s.date >= getTodayISO())
+    .sort((a, b) => a.date.localeCompare(b.date))[0] ?? null;
 
-  const feed: FeedItem[] = (() => {
-    const items: FeedItem[] = [];
-    sessions.filter((s) => s.status === "completed").forEach((s) => {
-      items.push({ type: "pt", session: s, records: recordsBySession[s.id] ?? [] });
-    });
+  /* 다음 수업 예정 프로그램 지정 — 가장 가까운 예정 회차의 제목에 반영(회원 앱 "다음 수업" 카드와 동일한 연결) */
+  const saveNextPlan = async (plan: string) => {
+    if (!nextUpcomingSession) {
+      alert("예정된 다음 수업이 없어 지정할 수 없습니다");
+      return;
+    }
+    await supabase.from("sessions").update({ title: plan.trim() || null }).eq("id", nextUpcomingSession.id);
+    onUpdate();
+  };
+
+  /* 직전 회차 불러오기 — 새 수업을 만들고 가장 최근 완료 회차의 종목·중량·세트를 그대로 복사 */
+  const importFromLatest = async () => {
+    const latest = [...completedSessions].sort((a, b) =>
+      a.date === b.date ? (b.session_number ?? 0) - (a.session_number ?? 0) : b.date.localeCompare(a.date)
+    )[0];
+    if (!latest) return;
+    const latestRecords = recordsBySession[latest.id] ?? [];
+
+    const { data: existing } = await supabase
+      .from("sessions").select("session_number").eq("member_id", memberId)
+      .order("session_number", { ascending: false }).limit(1);
+    const nextNum = existing && existing.length > 0 ? (existing[0].session_number ?? 0) + 1 : 1;
+
+    const { data: newSession } = await supabase.from("sessions").insert({
+      member_id: memberId, date: getTodayISO(), status: "scheduled",
+      session_number: nextNum, title: latest.title ?? null,
+    }).select().single();
+    if (!newSession) return;
+
+    const validRecords = latestRecords.filter((r) => r.exercise_name.trim());
+    if (validRecords.length > 0) {
+      await supabase.from("exercise_records").insert(
+        validRecords.map((r) => ({
+          session_id: newSession.id,
+          exercise_name: r.exercise_name,
+          weight: r.weight,
+          reps: r.reps,
+          sets: r.sets,
+        }))
+      );
+    }
+    onUpdate();
+    onEditSession(newSession as Session);
+  };
+
+  /* 개인 운동 모니터링 피드 — PT 기록은 운동일지(TrainerWorkoutJournalHub)에서 전담 */
+  interface PersonalFeedItem { date: string; logs: PersonalLog[] }
+  const personalFeed: PersonalFeedItem[] = (() => {
     const grouped = new Map<string, PersonalLog[]>();
     personalLogs.forEach((l) => {
       if (!grouped.has(l.log_date)) grouped.set(l.log_date, []);
       grouped.get(l.log_date)!.push(l);
     });
-    grouped.forEach((logs, date) => items.push({ type: "personal", date, logs }));
-    return items.sort((a, b) => {
-      const da = a.type === "pt" ? a.session.date : a.date;
-      const db = b.type === "pt" ? b.session.date : b.date;
-      return db.localeCompare(da);
-    });
+    return Array.from(grouped.entries())
+      .map(([date, logs]) => ({ date, logs }))
+      .sort((a, b) => b.date.localeCompare(a.date));
   })();
 
   /* 종목별 이력 빠른 찾기 — 최근 수행 종목 칩 + 검색어로 날짜·중량·횟수·세트만 추려보기 */
@@ -817,11 +860,11 @@ function WorkoutTab({
         )}
       </section>
 
-      {/* PT 수업 추가 */}
+      {/* 예정된 수업 — 출석 처리 전까지의 일정 관리 */}
       <section className="flex flex-col gap-4">
         <div className="flex items-center justify-between gap-3">
           <h2 className="font-cond font-bold text-ink-0" style={{ fontSize: 17 }}>
-            PT 수업 일지 관리
+            예정된 수업
           </h2>
           <button
             onClick={() => setShowNewSession((v) => !v)}
@@ -853,20 +896,13 @@ function WorkoutTab({
           </div>
         )}
 
-        {/* 예정/완료 세션 목록 — 한 줄 압축 행 */}
+        {/* 예정/결석 세션 목록 — 한 줄 압축 행 (완료된 회차는 아래 운동일지에서 다룸) */}
+        {upcomingSessions.length === 0 ? (
+          <p className="text-ink-3 text-sm font-cond text-center py-4">예정된 수업이 없습니다</p>
+        ) : (
         <div className="rounded-2xl overflow-hidden border border-white/[0.06]" style={{ background: "#141414" }}>
           <div className="divide-y divide-white/[0.06]">
-            {sessions.slice(0, 10).map((s) => {
-              const recs = recordsBySession[s.id] ?? [];
-              const totalSets = recs.reduce((a, r) => a + (r.sets ?? 0), 0);
-              const maxWeight = recs.reduce((a, r) => Math.max(a, r.weight ?? 0), 0);
-              const detail = s.status === "completed" && totalSets > 0
-                ? `${totalSets}세트 · 최고 ${maxWeight}kg`
-                : s.status === "completed" ? "기록 없음"
-                : s.status === "cancelled" ? "결석"
-                : "예정";
-
-              return (
+            {upcomingSessions.map((s) => (
                 <div key={s.id} className="flex items-center gap-3 px-4 py-2.5">
                   <span className="font-cond font-bold text-ink-4 text-[10px] tabular-nums shrink-0">
                     #{s.session_number ?? "–"}
@@ -874,21 +910,12 @@ function WorkoutTab({
                   <span className="font-cond text-ink-3 text-[11px] tabular-nums shrink-0">
                     {formatShortKoreanDate(s.date)}
                   </span>
-                  {s.care_note && (
-                    <span
-                      title={s.care_note}
-                      className="px-1.5 py-0.5 rounded-md font-cond font-bold text-[9px] leading-none shrink-0"
-                      style={{ background: "rgba(255,255,255,0.06)", color: "var(--ink-2)" }}
-                    >
-                      케어
-                    </span>
-                  )}
                   <p className="flex-1 min-w-0 text-sm font-cond font-semibold text-ink-0 truncate">
                     {s.title || "제목 없음"}
-                    <span className="text-ink-3 font-normal"> · {detail}</span>
+                    <span className="text-ink-3 font-normal"> · {s.status === "cancelled" ? "결석" : "예정"}</span>
                   </p>
 
-                  {/* 예정 → 출석 완료 아이콘 버튼 / 완료·결석 → 작은 표시 */}
+                  {/* 예정 → 출석 완료 아이콘 버튼 / 결석 → 작은 표시 */}
                   {s.status === "scheduled" ? (
                     <button
                       onClick={() => completeSession(s)}
@@ -901,13 +928,10 @@ function WorkoutTab({
                         ? <Loader2 size={13} className="animate-spin" />
                         : <Check size={14} strokeWidth={3} />}
                     </button>
-                  ) : s.status === "completed" ? (
-                    <Check size={14} className="text-volt shrink-0" strokeWidth={3} />
                   ) : (
                     <XIcon size={14} className="text-ink-4 shrink-0" />
                   )}
 
-                  {/* 완료 세션 → 운동 기록 입력 */}
                   <button
                     onClick={() => onEditSession(s)}
                     className="tap-haptic w-7 h-7 rounded-lg flex items-center justify-center text-ink-3 hover:text-ink-1 hover:bg-pt-3 shrink-0"
@@ -916,10 +940,27 @@ function WorkoutTab({
                     <Dumbbell size={13} />
                   </button>
                 </div>
-              );
-            })}
+            ))}
           </div>
         </div>
+        )}
+      </section>
+
+      {/* 운동일지 — 완료된 회차, 최신 회차 상단 정렬, 종목별 상세 전체 펼침 */}
+      <section className="flex flex-col gap-4">
+        <h2 className="font-cond font-bold text-ink-0" style={{ fontSize: 17 }}>
+          운동일지
+        </h2>
+        <TrainerWorkoutJournalHub
+          sessions={completedSessions}
+          recordsBySession={recordsBySession}
+          qualities={qualities}
+          nextPlanValue={nextUpcomingSession?.title ?? ""}
+          onCreateNew={() => setShowNewSession(true)}
+          onImportFromLatest={importFromLatest}
+          onEditSession={onEditSession}
+          onSaveNextPlan={saveNextPlan}
+        />
       </section>
 
       {/* 숙제 관리 */}
@@ -1128,61 +1169,41 @@ function WorkoutTab({
         )}
       </section>
 
-      {/* 개인 운동 모니터링 피드 */}
+      {/* 개인 운동 모니터링 피드 — PT 기록은 위 운동일지에서 다루므로 회원 자율 기록만 */}
       <section className="flex flex-col gap-4">
         <div className="flex flex-col gap-1">
           <h2 className="font-cond font-bold text-ink-0" style={{ fontSize: 17 }}>
-            운동 기록 통합 피드
+            개인 운동 모니터링 피드
           </h2>
           <p className="text-[11px] font-cond text-ink-3 leading-none">
-            회원이 기록한 PT·개인 운동을 모아보는 조회 전용 피드예요
+            회원이 스스로 기록한 개인 운동을 모아보는 조회 전용 피드예요
           </p>
         </div>
 
-        {feed.length === 0 ? (
+        {personalFeed.length === 0 ? (
           <div className="pt-card text-center py-8">
-            <p className="text-ink-3 font-cond text-sm">운동 기록이 없습니다</p>
+            <p className="text-ink-3 font-cond text-sm">개인 운동 기록이 없습니다</p>
           </div>
         ) : (
           <div className="rounded-2xl overflow-hidden border border-white/[0.06] divide-y divide-white/[0.06]" style={{ background: "#141414" }}>
-            {feed.map((item, i) =>
-              item.type === "pt" ? (
-                <FeedCard
-                  key={`pt-${item.session.id}`}
-                  type="pt"
-                  date={item.session.date}
-                  title={item.session.title || "PT 수업"}
-                  subtitle={`Session ${item.session.session_number ?? "?"}`}
-                  records={item.records.map((r) => ({
-                    label: r.exercise_name,
-                    detail: `${r.sets ?? 0}세트 × ${r.reps ?? 0}회${r.weight ? ` @ ${r.weight}kg` : ""}`,
-                    score: r.score,
-                    feedback: r.feedback,
-                    note: r.description,
-                  }))}
-                  extra={item.session.feedback}
-                  privateNote={item.session.private_note}
-                  careNote={item.session.care_note}
-                />
-              ) : (
-                <FeedCard
-                  key={`personal-${item.date}-${i}`}
-                  type="personal"
-                  date={item.date}
-                  title={item.logs[0]?.workout_memo || "개인 운동"}
-                  subtitle={`${item.logs.length}종목`}
-                  records={item.logs.map((l) => ({
-                    label: l.exercise_name,
-                    detail: `${l.sets ?? 0}세트 × ${l.reps ?? 0}회`,
-                  }))}
-                  rpe={(() => {
-                    const m = item.logs[0]?.memo?.match(/RPE (\d+)/);
-                    return m ? parseInt(m[1]) : null;
-                  })()}
-                  condScore={item.logs[0]?.condition_score ?? null}
-                />
-              )
-            )}
+            {personalFeed.map((item, i) => (
+              <FeedCard
+                key={`personal-${item.date}-${i}`}
+                type="personal"
+                date={item.date}
+                title={item.logs[0]?.workout_memo || "개인 운동"}
+                subtitle={`${item.logs.length}종목`}
+                records={item.logs.map((l) => ({
+                  label: l.exercise_name,
+                  detail: `${l.sets ?? 0}세트 × ${l.reps ?? 0}회`,
+                }))}
+                rpe={(() => {
+                  const m = item.logs[0]?.memo?.match(/RPE (\d+)/);
+                  return m ? parseInt(m[1]) : null;
+                })()}
+                condScore={item.logs[0]?.condition_score ?? null}
+              />
+            ))}
           </div>
         )}
       </section>
