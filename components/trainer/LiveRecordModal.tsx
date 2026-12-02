@@ -9,10 +9,20 @@ import { Input } from "@/components/ui/input";
 import { ExerciseProgramList, type ExerciseSetRow } from "@/components/trainer/ExerciseProgramList";
 import { CompactNoteField } from "@/components/trainer/CompactNoteField";
 
+/* "edit": 이미 존재하는 회차를 수정 — 저장 즉시 해당 session row를 업데이트.
+   "draft": 아직 DB에 아무 것도 생성하지 않은 새 운동일지 — "저장"을 눌러야만
+   그 시점에 sessions insert + used_sessions 차감이 한 번에 일어나고, 모달을 취소하면
+   아무런 흔적도 남지 않는다("새 운동일지"/"직전 불러오기" 클릭 시의 안전장치) */
+export type LiveRecordModalMode =
+  | { type: "edit"; session: Session }
+  | { type: "draft"; copyFromSessionId: string | null; nextSessionNumber: number };
+
 interface Props {
-  session: Session;
+  mode: LiveRecordModalMode;
   memberId: string;
   memberName: string;
+  memberUsedSessions: number;
+  memberTotalSessions: number;
   onClose: () => void;
   onSaved: () => void;
 }
@@ -30,14 +40,14 @@ const emptyRow = (): ExerciseSetRow => ({
    세션 전체 공통 피드백(공개)·특이사항(비공개, 테스트 메모 포함), 근육 케어(비공개),
    다음 수업 예정 프로그램만 다룬다. 초기 평가/테스트·트레이너 계획 메모·숙제 배정은
    운동일지 탭/회원 상세의 다른 화면이 전담하므로 이 화면에는 두지 않는다 */
-export function LiveRecordModal({ session, memberId, memberName, onClose, onSaved }: Props) {
+export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions, memberTotalSessions, onClose, onSaved }: Props) {
   const [rows, setRows] = useState<ExerciseSetRow[]>([]);
   /* 세션 전체 공통 피드백(회원 공개) / 특이사항(트레이너 비공개, 테스트 메모 포함) — 종목마다가 아니라 전체 1개씩 */
-  const [feedback, setFeedback] = useState(session.feedback ?? "");
-  const [privateNote, setPrivateNote] = useState(session.private_note ?? "");
+  const [feedback, setFeedback] = useState(mode.type === "edit" ? mode.session.feedback ?? "" : "");
+  const [privateNote, setPrivateNote] = useState(mode.type === "edit" ? mode.session.private_note ?? "" : "");
   /* 근육 케어(이완/케어) 내역 — 트레이너 전용, 운동일지에서 한눈에 파악 */
-  const [careNote, setCareNote] = useState(session.care_note ?? "");
-  const [title, setTitle] = useState(session.title ?? "");
+  const [careNote, setCareNote] = useState(mode.type === "edit" ? mode.session.care_note ?? "" : "");
+  const [title, setTitle] = useState(mode.type === "edit" ? mode.session.title ?? "" : "");
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
 
@@ -47,6 +57,11 @@ export function LiveRecordModal({ session, memberId, memberName, onClose, onSave
   const [nextExercisesText, setNextExercisesText] = useState("");
   const [showNextProgram, setShowNextProgram] = useState(false);
 
+  const headerSessionNumber = mode.type === "edit" ? mode.session.session_number ?? "?" : mode.nextSessionNumber;
+  const headerDate = mode.type === "edit" ? mode.session.date : getTodayISO();
+  // effect 재실행 범위를 모드의 실질적인 식별값으로만 한정 — mode 객체 자체는 매 렌더마다 새로 생성돼도 무방
+  const modeKey = mode.type === "edit" ? `edit:${mode.session.id}` : `draft:${mode.copyFromSessionId ?? "new"}`;
+
   useEffect(() => {
     document.body.classList.add("no-scroll");
     return () => document.body.classList.remove("no-scroll");
@@ -54,24 +69,53 @@ export function LiveRecordModal({ session, memberId, memberName, onClose, onSave
 
   useEffect(() => {
     (async () => {
-      const { data: recs } = await supabase
-        .from("exercise_records")
-        .select("*")
-        .eq("session_id", session.id)
-        .order("created_at", { ascending: true });
+      if (mode.type === "edit") {
+        const { data: recs } = await supabase
+          .from("exercise_records")
+          .select("*")
+          .eq("session_id", mode.session.id)
+          .order("created_at", { ascending: true });
 
-      setRows(
-        (recs ?? []).length > 0
-          ? (recs as ExerciseRecord[]).map((r) => ({
-              id: r.id,
-              name: r.exercise_name,
-              weightKg: r.weight ?? "",
-              reps: r.reps ?? "",
-              sets: r.sets ?? "",
-              score: r.score ?? "",
-            }))
-          : [emptyRow()]
-      );
+        setRows(
+          (recs ?? []).length > 0
+            ? (recs as ExerciseRecord[]).map((r) => ({
+                id: r.id,
+                name: r.exercise_name,
+                weightKg: r.weight ?? "",
+                reps: r.reps ?? "",
+                sets: r.sets ?? "",
+                score: r.score ?? "",
+              }))
+            : [emptyRow()]
+        );
+      } else if (mode.copyFromSessionId) {
+        // 직전 회차 불러오기 — 종목명·중량·횟수·세트·점수까지 그대로 복사
+        const { data: recs } = await supabase
+          .from("exercise_records")
+          .select("*")
+          .eq("session_id", mode.copyFromSessionId)
+          .order("created_at", { ascending: true });
+        setRows(
+          (recs ?? []).length > 0
+            ? (recs as ExerciseRecord[]).map((r) => ({
+                id: crypto.randomUUID(),
+                name: r.exercise_name,
+                weightKg: r.weight ?? "",
+                reps: r.reps ?? "",
+                sets: r.sets ?? "",
+                score: r.score ?? "",
+              }))
+            : [emptyRow()]
+        );
+        const { data: srcSession } = await supabase
+          .from("sessions")
+          .select("title")
+          .eq("id", mode.copyFromSessionId)
+          .single();
+        setTitle((srcSession as { title: string | null } | null)?.title ?? "");
+      } else {
+        setRows([emptyRow()]);
+      }
 
       // 다음 수업 예정 프로그램 — 저장 시 반영할 다음 예정 회차 탐색
       const { data: upcomingSessions } = await supabase
@@ -82,7 +126,8 @@ export function LiveRecordModal({ session, memberId, memberName, onClose, onSave
         .gte("date", getTodayISO())
         .order("date", { ascending: true })
         .limit(5);
-      const next = (upcomingSessions as Session[] | null)?.find((s) => s.id !== session.id) ?? null;
+      const currentSessionId = mode.type === "edit" ? mode.session.id : null;
+      const next = (upcomingSessions as Session[] | null)?.find((s) => s.id !== currentSessionId) ?? null;
       if (next) {
         setNextSessionId(next.id);
         setNextFocus(next.title ?? "");
@@ -96,26 +141,51 @@ export function LiveRecordModal({ session, memberId, memberName, onClose, onSave
 
       setLoading(false);
     })();
-  }, [session.id, memberId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [modeKey, memberId]);
 
   const save = async () => {
     setSaving(true);
 
-    // 세션 기본 정보
-    await supabase.from("sessions").update({
-      title: title.trim() || null,
-      feedback: feedback.trim() || null,
-      private_note: privateNote.trim() || null,
-      care_note: careNote.trim() || null,
-    }).eq("id", session.id);
+    let sessionId: string;
+
+    if (mode.type === "edit") {
+      await supabase.from("sessions").update({
+        title: title.trim() || null,
+        feedback: feedback.trim() || null,
+        private_note: privateNote.trim() || null,
+        care_note: careNote.trim() || null,
+      }).eq("id", mode.session.id);
+      sessionId = mode.session.id;
+    } else {
+      // "저장"을 누른 이 시점에만 완료 회차를 실제로 생성 + 세션 차감 — 취소 시에는 아무 것도 생기지 않음
+      const { data: newSession } = await supabase.from("sessions").insert({
+        member_id: memberId,
+        date: getTodayISO(),
+        status: "completed",
+        session_number: mode.nextSessionNumber,
+        title: title.trim() || null,
+        feedback: feedback.trim() || null,
+        private_note: privateNote.trim() || null,
+        care_note: careNote.trim() || null,
+      }).select().single();
+      if (!newSession) {
+        setSaving(false);
+        return;
+      }
+      sessionId = (newSession as Session).id;
+      if (memberUsedSessions < memberTotalSessions) {
+        await supabase.from("members").update({ used_sessions: memberUsedSessions + 1 }).eq("id", memberId);
+      }
+    }
 
     // 운동 기록
-    await supabase.from("exercise_records").delete().eq("session_id", session.id);
+    await supabase.from("exercise_records").delete().eq("session_id", sessionId);
     const validRows = rows.filter((r) => r.name.trim());
     if (validRows.length > 0) {
       await supabase.from("exercise_records").insert(
         validRows.map((r) => ({
-          session_id: session.id,
+          session_id: sessionId,
           exercise_name: r.name.trim(),
           weight: r.weightKg === "" ? null : r.weightKg,
           reps: r.reps === "" ? null : r.reps,
@@ -165,7 +235,7 @@ export function LiveRecordModal({ session, memberId, memberName, onClose, onSave
           <div className="flex flex-col gap-2 min-w-0">
             <p className="text-xs text-volt font-cond font-bold tracking-wider leading-none uppercase">새 운동일지</p>
             <h3 className="font-display text-2xl text-ink-0 tracking-wider leading-none truncate">
-              {memberName} · {session.session_number ?? "?"}회차 · {session.date}
+              {memberName} · {headerSessionNumber}회차 · {headerDate}
             </h3>
           </div>
           <button

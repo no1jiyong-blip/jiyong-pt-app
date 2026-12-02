@@ -66,6 +66,20 @@ export function parseRandomSetSequence(rawText: string): ParsedSetEntry[] {
   return [];
 }
 
+/** 세트 배열을 "40kg×12회 · 50kg×8회"처럼 짧고 깔끔한 한 줄로 포맷 — quickSpecText 정규화에 사용 */
+export function formatSetSequenceSummary(sets: ParsedSetEntry[]): string {
+  if (!sets || sets.length === 0) return "";
+  return sets
+    .map((s) => {
+      const w = s.weightKg != null ? `${s.weightKg}kg` : "";
+      const r = s.reps != null ? `${s.reps}회` : "";
+      if (w && r) return `${w}×${r}`;
+      return w || r;
+    })
+    .filter(Boolean)
+    .join(" · ");
+}
+
 /** 파싱된 세트 배열에서 기존 exercise_records 컬럼(최고중량·평균횟수·세트수)으로 요약 —
     통계/GROWTH 집계는 이 요약값을 그대로 사용한다 */
 export function summarizeParsedSets(sets: ParsedSetEntry[]): {

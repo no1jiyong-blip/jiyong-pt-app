@@ -1,14 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, History, Plus, Search } from "lucide-react";
-import type { Session, ExerciseRecord, SessionQuality } from "@/lib/types";
+import type { Session, ExerciseRecord } from "@/lib/types";
 import { formatShortKoreanDate } from "@/lib/utils";
 
 interface Props {
   sessions: Session[]; // 완료된 회차만 (status === "completed")
   recordsBySession: Record<string, ExerciseRecord[]>;
-  qualities: SessionQuality[];
   nextPlanValue: string;
   onCreateNew: () => void;
   onImportFromLatest: () => void;
@@ -38,12 +37,13 @@ function matchesKeyword(session: Session, records: ExerciseRecord[], rawQuery: s
 }
 
 /* 관리자 운동일지 허브 — 최신 회차가 위, 월별 필터·날짜 스트립·제목/종목 키워드 검색으로
-   원하는 회차를 빠르게 찾고, 종목별 상세(점수·공개 피드백·비공개 특이사항)를 펼쳐 확인.
-   새 운동일지 작성·직전 회차 불러오기·수정·다음 수업 예정 프로그램 지정을 한 화면에서 처리 */
+   원하는 회차를 빠르게 찾고, 종목별 상세(점수)와 세션 공통 피드백(공개)·특이사항(비공개,
+   테스트 메모 포함)·근육 케어(비공개)를 펼쳐 확인. 새 운동일지 작성·직전 회차 불러오기·수정·
+   다음 수업 예정 프로그램 지정을 한 화면에서 처리. 숙제 관리/개인 운동 모니터링 피드는
+   다루지 않는 순수 운동일지 전용 화면 */
 export function TrainerWorkoutJournalHub({
   sessions,
   recordsBySession,
-  qualities,
   nextPlanValue,
   onCreateNew,
   onImportFromLatest,
@@ -61,13 +61,17 @@ export function TrainerWorkoutJournalHub({
     );
     return sorted[0] ? { [sorted[0].id]: true } : {};
   });
-  const [openTestIds, setOpenTestIds] = useState<Record<string, boolean>>({});
   const [planDraft, setPlanDraft] = useState(nextPlanValue);
+  // 최신 회차 id를 추적 — "새 운동일지"/"직전 불러오기"로 새 회차가 추가되면 그 회차만 추가로 펼쳐준다
+  const latestIdRef = useRef<string | null>(
+    [...sessions].sort((a, b) =>
+      a.date === b.date ? (b.session_number ?? 0) - (a.session_number ?? 0) : b.date.localeCompare(a.date)
+    )[0]?.id ?? null
+  );
 
   useEffect(() => setPlanDraft(nextPlanValue), [nextPlanValue]);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
-  const qualityBySession = new Map(qualities.map((q) => [q.session_id, q]));
 
   // 최신 회차(날짜 및 회차 기준 내림차순)가 항상 위에 오도록 정렬
   const sortedAll = useMemo(
@@ -77,6 +81,15 @@ export function TrainerWorkoutJournalHub({
       ),
     [sessions]
   );
+
+  // 최신 회차가 바뀌면(새 운동일지 저장 등) 기존에 펼쳐둔 회차는 그대로 두고 새 최신 회차만 추가로 펼침
+  useEffect(() => {
+    const newLatestId = sortedAll[0]?.id ?? null;
+    if (newLatestId && newLatestId !== latestIdRef.current) {
+      setExpandedIds((prev) => ({ ...prev, [newLatestId]: true }));
+      latestIdRef.current = newLatestId;
+    }
+  }, [sortedAll]);
 
   const thisMonthKey = getRelativeMonthKey(0);
   const lastMonthKey = getRelativeMonthKey(-1);
@@ -274,10 +287,8 @@ export function TrainerWorkoutJournalHub({
         <div className="flex flex-col gap-2.5">
           {visibleSessions.map((s) => {
             const isExpanded = !!expandedIds[s.id];
-            const isTestOpen = !!openTestIds[s.id];
             const isLatest = latest?.id === s.id;
             const records = recordsBySession[s.id] ?? [];
-            const quality = qualityBySession.get(s.id);
 
             return (
               <article key={s.id} className="rounded-2xl p-3.5" style={{ background: "#141414", border: "1px solid rgba(255,255,255,0.06)" }}>
@@ -311,29 +322,21 @@ export function TrainerWorkoutJournalHub({
                 {/* 펼쳤을 때: 전체 상세 */}
                 {isExpanded && (
                   <div className="mt-3 flex flex-col gap-2.5 pt-3 anim-fade-slide" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
-                    {/* 초기 테스트 — 기본 접힘 */}
-                    <div className="rounded-xl px-3 py-2" style={{ background: "var(--pt-2)" }}>
-                      <button
-                        type="button"
-                        onClick={() => setOpenTestIds((prev) => ({ ...prev, [s.id]: !prev[s.id] }))}
-                        className="flex w-full items-center justify-between text-left text-xs"
-                      >
-                        <span className="font-cond text-ink-3">초기 테스트 {quality?.test_note ? "· 기록됨" : "· 미입력"}</span>
-                        <span className="text-[11px] font-cond text-ink-3">{isTestOpen ? "접기 ▲" : "펼치기 ▼"}</span>
-                      </button>
-                      {isTestOpen && (
-                        <p className="mt-2 pt-2 text-xs font-cond text-ink-1 anim-fade-slide" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
-                          {quality?.test_note || "입력된 초기 테스트 메모가 없습니다."}
-                        </p>
-                      )}
-                    </div>
-
-                    {/* 근육 케어 — 비공개, 있을 때만 */}
+                    {/* 세션 공통 피드백(공개) / 특이사항(비공개, 테스트 메모 포함) / 근육 케어(비공개) — 있을 때만 */}
+                    {s.feedback && (
+                      <p className="text-xs font-cond text-ink-1">
+                        <span className="text-volt font-bold">피드백(공개)</span> {s.feedback}
+                      </p>
+                    )}
+                    {s.private_note && (
+                      <p className="text-xs font-cond text-ink-3">
+                        <span className="text-ink-2 font-bold">특이사항(비공개)</span> {s.private_note}
+                      </p>
+                    )}
                     {s.care_note && (
-                      <div className="rounded-xl px-3 py-2 text-xs" style={{ background: "var(--pt-2)" }}>
-                        <span className="text-[11px] font-cond text-ink-3">근육 케어 (비공개)</span>
-                        <p className="mt-0.5 font-cond text-ink-1">{s.care_note}</p>
-                      </div>
+                      <p className="text-xs font-cond text-ink-3">
+                        <span className="text-ink-2 font-bold">근육 케어(비공개)</span> {s.care_note}
+                      </p>
                     )}
 
                     {/* 종목별 상세 전체 펼침 + 검색 키워드 매칭 종목 강조 */}
@@ -373,16 +376,6 @@ export function TrainerWorkoutJournalHub({
                                 <span>·</span>
                                 <span>세트 {r.sets ?? "-"}세트</span>
                               </div>
-                              {r.feedback && (
-                                <p className="text-[11px] font-cond text-ink-1">
-                                  <span className="text-volt font-bold">피드백(공개)</span> {r.feedback}
-                                </p>
-                              )}
-                              {r.description && (
-                                <p className="text-[11px] font-cond text-ink-3">
-                                  <span className="text-ink-4 font-bold">특이사항(비공개)</span> {r.description}
-                                </p>
-                              )}
                             </div>
                           );
                         })

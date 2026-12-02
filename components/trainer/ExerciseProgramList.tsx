@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { parseRandomSetSequence, summarizeParsedSets, formatWorkoutSpec } from "@/lib/parseSetSequence";
+import { useEffect, useState } from "react";
+import { parseRandomSetSequence, summarizeParsedSets, formatWorkoutSpec, formatSetSequenceSummary } from "@/lib/parseSetSequence";
 
 export interface ExerciseSetRow {
   id: string;
@@ -87,6 +87,12 @@ function ProgramRow({
   // 기존 값이 있으면 "80kg 8회 4세트" 형태로 초기 표시 — 신규 행은 빈 칸에서 시작
   const [quickSpecText, setQuickSpecText] = useState(() => formatWorkoutSpec(row));
 
+  // row.id가 바뀌거나(종목 교체, 직전 회차 불러오기 등) 외부에서 row 값이 새로 주입되면 입력 텍스트도 재동기화
+  useEffect(() => {
+    setQuickSpecText(formatWorkoutSpec(row));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [row.id]);
+
   /* 무작위/순차 세트 기록도 그대로 — "40kg 12회 50kg 8회", "50kg 12개, 60kg 10개",
      "80kg 8회 4세트" 등을 세트 배열로 파싱한 뒤 최고중량·평균횟수·세트수로 요약해 반영 */
   const handleQuickSpecChange = (value: string) => {
@@ -99,6 +105,16 @@ function ProgramRow({
       reps: summary.reps !== "" ? summary.reps : row.reps,
       sets: summary.sets !== "" ? summary.sets : row.sets,
     });
+  };
+
+  // 포커스를 벗어나면 "40kg 12회 50kg 8회"처럼 자유 입력한 텍스트를
+  // "40kg×12회 · 50kg×8회" 형태의 깔끔한 요약으로 정규화해서 보여준다
+  const handleQuickSpecBlur = () => {
+    const parsedSets = parseRandomSetSequence(quickSpecText);
+    if (parsedSets.length > 0) {
+      const summary = formatSetSequenceSummary(parsedSets);
+      if (summary) setQuickSpecText(summary);
+    }
   };
 
   return (
@@ -134,6 +150,7 @@ function ProgramRow({
         type="text"
         value={quickSpecText}
         onChange={(e) => handleQuickSpecChange(e.target.value)}
+        onBlur={handleQuickSpecBlur}
         placeholder="예: 40kg 12회 50kg 8회 또는 80kg 8회 4세트"
         className="pt-input text-xs tabular-nums"
         style={{ padding: "8px 12px" }}

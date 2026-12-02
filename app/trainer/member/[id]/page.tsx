@@ -251,7 +251,6 @@ export default function TrainerMemberDetailPage({
                 personalLogs={personalLogs}
                 homework={homework}
                 benchmarks={benchmarks}
-                qualities={qualities}
                 onUpdate={loadData}
                 onEditSession={(s) => setEditingSession(s)}
               />
@@ -276,9 +275,11 @@ export default function TrainerMemberDetailPage({
 
       {editingSession && (
         <LiveRecordModal
-          session={editingSession}
+          mode={{ type: "edit", session: editingSession }}
           memberId={id}
           memberName={member.name}
+          memberUsedSessions={member.used_sessions}
+          memberTotalSessions={member.total_sessions}
           onClose={() => setEditingSession(null)}
           onSaved={loadData}
         />
@@ -534,7 +535,7 @@ function HomeTab({
    ════════════════════════════════════════════════════════════════ */
 function WorkoutTab({
   memberId, member, sessions, recordsBySession, personalLogs, homework,
-  benchmarks, qualities, onUpdate, onEditSession,
+  benchmarks, onUpdate, onEditSession,
 }: {
   memberId: string;
   member: Member;
@@ -543,7 +544,6 @@ function WorkoutTab({
   personalLogs: PersonalLog[];
   homework: Homework[];
   benchmarks: BenchmarkData[];
-  qualities: SessionQuality[];
   onUpdate: () => void;
   onEditSession: (s: Session) => void;
 }) {
@@ -954,7 +954,6 @@ function WorkoutTab({
         <TrainerWorkoutJournalHub
           sessions={completedSessions}
           recordsBySession={recordsBySession}
-          qualities={qualities}
           nextPlanValue={nextUpcomingSession?.title ?? ""}
           onCreateNew={() => setShowNewSession(true)}
           onImportFromLatest={importFromLatest}
