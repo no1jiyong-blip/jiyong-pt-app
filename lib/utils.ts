@@ -36,6 +36,16 @@ export function daysUntilISO(targetISO: string): number {
   return Math.round((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
 }
 
+/** 기준 날짜(ISO)에서 N개월 뒤 날짜를 ISO로 — 회원 등록 시 "만료일" 기간 프리셋(3개월/6개월/1년)에 사용 */
+export function addMonthsISO(baseISO: string, months: number): string {
+  const d = new Date(`${baseISO}T00:00:00`);
+  d.setMonth(d.getMonth() + months);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
 export function getWeekStartISO(): string {
   const d = new Date();
   const day = d.getDay();

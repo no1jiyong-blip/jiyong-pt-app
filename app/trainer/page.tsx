@@ -7,7 +7,7 @@ import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { getCurrentUser, logout } from "@/lib/auth";
 import type { Member, Session, Homework, PersonalLog, RegistrationEvent } from "@/lib/types";
-import { getTodayISO, getWeekStartISO, daysUntilISO } from "@/lib/utils";
+import { getTodayISO, getWeekStartISO, daysUntilISO, addMonthsISO } from "@/lib/utils";
 import { parseMemo } from "@/lib/workoutMemo";
 import { Calendar } from "@/components/trainer/Calendar";
 import { RosterCard } from "@/components/trainer/RosterCard";
@@ -340,9 +340,9 @@ export default function TrainerDashboard() {
                           <ExpiryBadge membershipEndDate={m.membership_end_date} />
                         </div>
                         {stats && (stats.hwTotal > 0 || stats.painNote) && (
-                          <div className="flex items-center gap-2 flex-wrap mt-0.5">
+                          <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
                             {stats.hwTotal > 0 && (
-                              <span className="text-[10px] font-cond text-ink-3 leading-none">
+                              <span className="text-[10px] font-cond text-ink-3 leading-none whitespace-nowrap">
                                 숙제{" "}
                                 <span className="font-bold text-ink-1 tabular-nums">
                                   {stats.hwDone}/{stats.hwTotal}
@@ -350,10 +350,10 @@ export default function TrainerDashboard() {
                               </span>
                             )}
                             {stats.hwTotal > 0 && stats.painNote && (
-                              <span className="text-ink-4 text-[10px] leading-none">·</span>
+                              <span className="text-ink-4 text-[10px] leading-none shrink-0">·</span>
                             )}
                             {stats.painNote && (
-                              <span className="text-[10px] font-cond leading-none" style={{ color: "var(--warn)" }}>
+                              <span className="text-[10px] font-cond leading-none whitespace-nowrap" style={{ color: "var(--warn)" }}>
                                 불편: {stats.painNote}
                               </span>
                             )}
@@ -575,6 +575,8 @@ function AddMemberModal({
   const [notes, setNotes] = useState("");
   const [gender, setGender] = useState<"male" | "female" | "">("");
   const [birthDate, setBirthDate] = useState("");
+  const [programTrack, setProgramTrack] = useState<"rehab_senior" | "strength">("strength");
+  const [membershipEndDate, setMembershipEndDate] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -611,6 +613,8 @@ function AddMemberModal({
         birthDate,
         username: username.trim(),
         password: password.trim(),
+        programTrack,
+        membershipEndDate: membershipEndDate || null,
       }),
     });
     const result = await res.json();
@@ -689,6 +693,36 @@ function AddMemberModal({
           </div>
         </div>
 
+        {/* 프로그램 트랙 — NEW */}
+        <div className="flex flex-col gap-2.5">
+          <label className="text-xs font-cond text-ink-2 leading-none tracking-wide-2 uppercase">
+            프로그램 트랙
+          </label>
+          <div className="flex items-center gap-1.5">
+            {([
+              ["rehab_senior", "시니어·재활"],
+              ["strength", "근력"],
+            ] as [typeof programTrack, string][]).map(([key, label]) => {
+              const active = programTrack === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setProgramTrack(key)}
+                  className="tap-haptic flex-1 rounded-xl py-2.5 font-cond font-bold text-sm transition-colors border"
+                  style={
+                    active
+                      ? { background: "rgba(211,255,82,0.1)", color: "var(--volt)", borderColor: "var(--volt-glow-2)" }
+                      : { background: "transparent", color: "var(--ink-3)", borderColor: "var(--pt-5)" }
+                  }
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         <Input
           placeholder="전화번호"
           value={phone}
@@ -723,11 +757,54 @@ function AddMemberModal({
           </div>
         </div>
 
-        <Input
-          placeholder="특이사항 / 부상 이력"
-          value={notes}
-          onChange={(e) => setNotes(e.target.value)}
-        />
+        {/* 만료일 — NEW: 기간 프리셋 선택 또는 날짜 직접 지정 */}
+        <div className="flex flex-col gap-2.5">
+          <label className="text-xs font-cond text-ink-2 leading-none tracking-wide-2 uppercase">
+            만료일 (선택)
+          </label>
+          <div className="flex items-center gap-1.5">
+            {([
+              [3, "3개월"],
+              [6, "6개월"],
+              [12, "1년"],
+            ] as [number, string][]).map(([months, label]) => (
+              <button
+                key={months}
+                type="button"
+                onClick={() => setMembershipEndDate(addMonthsISO(startDate, months))}
+                className="tap-haptic px-3 py-1.5 rounded-full font-cond font-bold text-[11px] leading-none transition-colors border border-white/[0.06]"
+                style={{ background: "transparent", color: "var(--ink-3)" }}
+              >
+                {label}
+              </button>
+            ))}
+            {membershipEndDate && (
+              <button
+                type="button"
+                onClick={() => setMembershipEndDate("")}
+                className="tap-haptic px-3 py-1.5 rounded-full font-cond font-bold text-[11px] leading-none text-ink-4"
+              >
+                지우기
+              </button>
+            )}
+          </div>
+          <Input
+            type="date"
+            value={membershipEndDate}
+            onChange={(e) => setMembershipEndDate(e.target.value)}
+          />
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <Input
+            placeholder="특이사항 / 부상 이력"
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+          />
+          <p className="text-[10px] font-cond text-ink-4 leading-none">
+            회원에게 보이지 않는 트레이너 전용 비공개 메모로 저장됩니다
+          </p>
+        </div>
 
         {error && (
           <div className="text-sm text-danger font-cond bg-danger-soft border border-danger px-4 py-3 rounded-xl">

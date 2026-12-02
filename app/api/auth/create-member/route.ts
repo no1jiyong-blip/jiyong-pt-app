@@ -35,6 +35,7 @@ export async function POST(req: NextRequest) {
     const {
       name, phone, goal, startDate, totalSessions, notes,
       gender, birthDate, username, password,
+      programTrack, membershipEndDate,
     } = body;
 
     if (!name?.trim() || !username?.trim() || !password?.trim()) {
@@ -64,6 +65,8 @@ export async function POST(req: NextRequest) {
         notes: notes?.trim() || null,
         gender: gender || null,
         birth_date: birthDate || null,
+        program_track: programTrack === "rehab_senior" ? "rehab_senior" : "strength",
+        membership_end_date: membershipEndDate || null,
       })
       .select()
       .single();
