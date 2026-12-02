@@ -10,6 +10,8 @@ export interface ExerciseSetRow {
   score: number | "";
   // 종목별 짧은 피드백 — 트레이너 전용
   feedback: string;
+  // 종목별 작은 특이사항 — 트레이너 전용 (예: "TFL 단축, 좌측 약화")
+  note: string;
 }
 
 const SCORE_PRESETS = [70, 80, 90, 100] as const;
@@ -148,15 +150,25 @@ export function ExerciseProgramList({
                 </div>
               </div>
 
-              {/* 종목별 피드백 — 트레이너 전용 */}
-              <input
-                type="text"
-                value={row.feedback}
-                onChange={(e) => onChangeRow(row.id, { ...row, feedback: e.target.value })}
-                placeholder="종목 피드백 (예: 하단 반동 줄이고 고관절 접힘 유지)"
-                className="pt-input text-xs"
-                style={{ padding: "8px 12px" }}
-              />
+              {/* 종목별 피드백 + 특이사항 — 트레이너 전용 */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                <input
+                  type="text"
+                  value={row.feedback}
+                  onChange={(e) => onChangeRow(row.id, { ...row, feedback: e.target.value })}
+                  placeholder="종목 피드백 (작게 메모)"
+                  className="pt-input text-xs"
+                  style={{ padding: "8px 12px" }}
+                />
+                <input
+                  type="text"
+                  value={row.note}
+                  onChange={(e) => onChangeRow(row.id, { ...row, note: e.target.value })}
+                  placeholder="종목 특이사항 (예: TFL 단축, 좌측 약화)"
+                  className="pt-input text-xs"
+                  style={{ padding: "8px 12px" }}
+                />
+              </div>
             </div>
           );
         })}

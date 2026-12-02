@@ -8,8 +8,9 @@ import { getTodayISO } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { AssignHomeworkSheet } from "@/components/trainer/AssignHomeworkSheet";
 import { ExerciseProgramList, type ExerciseSetRow } from "@/components/trainer/ExerciseProgramList";
-import { CollapsiblePrevSessionBar, type PrevSessionExercise } from "@/components/trainer/CollapsiblePrevSessionBar";
+import { PastProgramHistorySection, type PastProgramHistoryBlock, type ProgramHistoryItem } from "@/components/trainer/PastProgramHistorySection";
 import { CompactNoteField } from "@/components/trainer/CompactNoteField";
+import { formatShortKoreanDate } from "@/lib/utils";
 
 interface Props {
   session: Session;
@@ -17,12 +18,6 @@ interface Props {
   memberName: string;
   onClose: () => void;
   onSaved: () => void;
-}
-
-interface PrevSessionRef {
-  date: string;
-  title: string | null;
-  records: PrevSessionExercise[];
 }
 
 const emptyRow = (): ExerciseSetRow => ({
@@ -33,6 +28,7 @@ const emptyRow = (): ExerciseSetRow => ({
   sets: "",
   score: "",
   feedback: "",
+  note: "",
 });
 
 export function LiveRecordModal({ session, memberId, memberName, onClose, onSaved }: Props) {
@@ -54,8 +50,8 @@ export function LiveRecordModal({ session, memberId, memberName, onClose, onSave
   /* 초기 평가/테스트(코어·밸런스) — 매 수업 기본은 접힌 상태, 필요할 때만 펼침 */
   const [showQuality, setShowQuality] = useState(false);
 
-  /* 직전 회차 참고 — 종목/중량/세트 흐름 확인용(조회 전용) */
-  const [prevSession, setPrevSession] = useState<PrevSessionRef | null>(null);
+  /* 이전 운동 프로그램 이력 — 최근 완료 회차들의 종목/중량/세트/점수/피드백 (조회 전용) */
+  const [pastHistory, setPastHistory] = useState<PastProgramHistoryBlock[]>([]);
 
   /* 다음 수업 예정 프로그램 — 저장 시 다음 예정 회차의 제목·예정 종목에 반영 */
   const [nextSessionId, setNextSessionId] = useState<string | null>(null);
@@ -94,6 +90,7 @@ export function LiveRecordModal({ session, memberId, memberName, onClose, onSave
               sets: r.sets ?? "",
               score: r.score ?? "",
               feedback: r.feedback ?? "",
+              note: r.description ?? "",
             }))
           : [emptyRow()]
       );
@@ -122,28 +119,43 @@ export function LiveRecordModal({ session, memberId, memberName, onClose, onSave
         .maybeSingle();
       if (m) setProgramTrack((m as { program_track: Member["program_track"] }).program_track);
 
-      // 직전 회차 참고 — 종목/중량/세트 흐름 확인용(조회 전용)
+      // 이전 운동 프로그램 이력 — 최근 완료된 회차 최대 5개, 엑셀 회차 흐름처럼 리스트로 보여줌
       const { data: completedSessions } = await supabase
         .from("sessions")
         .select("*")
         .eq("member_id", memberId)
         .eq("status", "completed")
         .order("date", { ascending: false })
-        .limit(5);
-      const prev = (completedSessions as Session[] | null)?.find((s) => s.id !== session.id) ?? null;
-      if (prev) {
-        const { data: prevRecs } = await supabase
-          .from("exercise_records")
-          .select("*")
-          .eq("session_id", prev.id)
-          .order("created_at", { ascending: true });
-        setPrevSession({
-          date: prev.date,
-          title: prev.title,
-          records: (prevRecs ?? []).map((r: ExerciseRecord) => ({
-            exercise_name: r.exercise_name, weight: r.weight, reps: r.reps, sets: r.sets,
-          })),
-        });
+        .limit(6);
+      const pastSessions = (completedSessions as Session[] | null)?.filter((s) => s.id !== session.id).slice(0, 5) ?? [];
+      if (pastSessions.length > 0) {
+        const blocks = await Promise.all(
+          pastSessions.map(async (s) => {
+            const { data: pastRecs } = await supabase
+              .from("exercise_records")
+              .select("*")
+              .eq("session_id", s.id)
+              .order("created_at", { ascending: true });
+            const items: ProgramHistoryItem[] = (pastRecs as ExerciseRecord[] | null ?? []).map((r) => ({
+              name: r.exercise_name,
+              weight: r.weight,
+              reps: r.reps,
+              sets: r.sets,
+              score: r.score,
+              feedback: r.feedback,
+              note: r.description,
+            }));
+            const block: PastProgramHistoryBlock = {
+              sessionId: s.id,
+              sessionLabel: `${s.session_number ?? "?"}회차`,
+              dateLabel: formatShortKoreanDate(s.date),
+              title: s.title,
+              items,
+            };
+            return block;
+          })
+        );
+        setPastHistory(blocks);
       }
 
       // 다음 수업 예정 프로그램 — 저장 시 반영할 다음 예정 회차 탐색
@@ -197,6 +209,7 @@ export function LiveRecordModal({ session, memberId, memberName, onClose, onSave
           sets: r.sets === "" ? null : r.sets,
           score: r.score === "" ? null : r.score,
           feedback: r.feedback.trim() || null,
+          description: r.note.trim() || null,
         }))
       );
     }
@@ -280,26 +293,20 @@ export function LiveRecordModal({ session, memberId, memberName, onClose, onSave
               <Input placeholder="예: 가슴 운동의 날" value={title} onChange={(e) => setTitle(e.target.value)} />
             </Field>
 
-            {/* 직전 회차 참고 — 기본 접힘, 터치 시 펼침 + 한 번에 불러와서 이어 기록 */}
-            <CollapsiblePrevSessionBar
-              prevSession={
-                prevSession
-                  ? {
-                      dateLabel: `${prevSession.date}${prevSession.title ? ` · ${prevSession.title}` : ""}`,
-                      exercises: prevSession.records,
-                    }
-                  : null
-              }
-              onApplyExercises={(exercises) =>
+            {/* 이전 운동 프로그램 이력 — 엑셀 회차 흐름을 앱 리스트로, 터치해서 회차별 상세 확인 + 불러오기 */}
+            <PastProgramHistorySection
+              history={pastHistory}
+              onReuseItems={(items) =>
                 setRows(
-                  exercises.map((e) => ({
+                  items.map((item) => ({
                     id: crypto.randomUUID(),
-                    name: e.exercise_name,
-                    weightKg: e.weight ?? "",
-                    reps: e.reps ?? "",
-                    sets: e.sets ?? "",
+                    name: item.name,
+                    weightKg: item.weight ?? "",
+                    reps: item.reps ?? "",
+                    sets: item.sets ?? "",
                     score: "",
                     feedback: "",
+                    note: "",
                   }))
                 )
               }

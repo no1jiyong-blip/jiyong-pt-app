@@ -1158,6 +1158,7 @@ function WorkoutTab({
                     detail: `${r.sets ?? 0}세트 × ${r.reps ?? 0}회${r.weight ? ` @ ${r.weight}kg` : ""}`,
                     score: r.score,
                     feedback: r.feedback,
+                    note: r.description,
                   }))}
                   extra={item.session.feedback}
                   privateNote={item.session.private_note}
@@ -1796,7 +1797,7 @@ function FeedCard({
   date: string;
   title: string;
   subtitle: string;
-  records: { label: string; detail: string; score?: number | null; feedback?: string | null }[];
+  records: { label: string; detail: string; score?: number | null; feedback?: string | null; note?: string | null }[];
   extra?: string | null;
   rpe?: number | null;
   condScore?: number | null;
@@ -1849,7 +1850,10 @@ function FeedCard({
                 </div>
               </div>
               {r.feedback && (
-                <p className="text-[10px] font-cond text-ink-3 leading-relaxed">{r.feedback}</p>
+                <p className="text-[10px] font-cond text-ink-3 leading-relaxed">피드백: {r.feedback}</p>
+              )}
+              {r.note && (
+                <p className="text-[10px] font-cond text-ink-3 leading-relaxed">특이사항: {r.note}</p>
               )}
             </div>
           ))}

@@ -73,6 +73,7 @@ export interface ExerciseRecord {
   weight: number | null;
   reps: number | null;
   sets: number | null;
+  // 종목별 작은 특이사항 — 트레이너 전용 (예: "TFL 단축, 좌측 약화")
   description: string | null;
   // 종목별 수행 점수(0~100) — 트레이너 운동일지 피드에만 표시
   score: number | null;
