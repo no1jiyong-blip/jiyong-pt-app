@@ -13,7 +13,7 @@ export function GrowthScoreFeedbackSection({ items }: { items: GrowthScoreSummar
         <span className="font-cond font-bold text-ink-0" style={{ fontSize: 15 }}>
           종목 수행 점수 & 피드백
         </span>
-        <span className="font-cond text-xs tabular-nums text-ink-3">0~100점</span>
+        <span className="font-cond text-xs tabular-nums text-ink-3">40~100점</span>
       </div>
 
       <div className="rounded-2xl overflow-hidden border border-white/[0.06] divide-y divide-white/[0.06]" style={{ background: "#141414" }}>

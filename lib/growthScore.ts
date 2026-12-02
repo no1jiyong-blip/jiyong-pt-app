@@ -8,9 +8,10 @@ export interface GrowthScoreSummaryItem {
   date: string;
 }
 
-/* GROWTH 탭용 — 종목별 0~100점 수행 점수 + 가장 최근 공개 피드백 한 줄을 추출.
-   트레이너가 LiveRecordModal에서 입력한 exercise_records.score/feedback만 사용하며,
-   비공개 특이사항(description)·케어 내역(sessions.care_note)은 여기서 전혀 참조하지 않음 */
+/* GROWTH 탭용 — 종목별 40~100점 수행 점수 + 가장 최근 공개 피드백 한 줄을 추출.
+   점수는 exercise_records.score(종목별), 피드백은 sessions.feedback(세션 전체 공통 1개,
+   새 운동일지 화면에서 종목별이 아니라 세션 단위로 입력됨)을 사용하며, 비공개 특이사항
+   (sessions.private_note)·케어 내역(sessions.care_note)은 여기서 전혀 참조하지 않음 */
 export function buildGrowthScoreSummaries(
   sessions: Session[],
   recordsBySession: Record<string, ExerciseRecord[]>
@@ -34,8 +35,8 @@ export function buildGrowthScoreSummaries(
       if (typeof r.score === "number" && !Number.isNaN(r.score)) {
         entry.scores.push(r.score);
       }
-      if (!entry.latestFeedback && r.feedback?.trim()) {
-        entry.latestFeedback = r.feedback.trim();
+      if (!entry.latestFeedback && session.feedback?.trim()) {
+        entry.latestFeedback = session.feedback.trim();
         entry.latestDate = session.date;
       }
       grouped.set(name, entry);

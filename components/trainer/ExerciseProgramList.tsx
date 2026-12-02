@@ -9,25 +9,23 @@ export interface ExerciseSetRow {
   weightKg: number | "";
   reps: number | "";
   sets: number | "";
-  // 수행 점수(0~100) — 트레이너 운동일지 피드에만 표시, 회원에게는 노출 안 함
+  // 수행 점수(40~100) — 트레이너 운동일지 피드 + GROWTH 탭 집계에 쓰임, 회원에게 점수 자체는 노출 안 함
   score: number | "";
-  // 종목별 짧은 피드백 — 트레이너 전용
-  feedback: string;
-  // 종목별 작은 특이사항 — 트레이너 전용 (예: "TFL 단축, 좌측 약화")
-  note: string;
 }
 
-const SCORE_PRESETS = [70, 80, 90, 100] as const;
+const SCORE_PRESETS = [60, 70, 80, 90, 100] as const;
 
 function clampScore(raw: string): number | "" {
   if (raw === "") return "";
   const num = Number(raw);
   if (Number.isNaN(num)) return "";
-  return Math.max(0, Math.min(100, num));
+  return Math.max(40, Math.min(100, num));
 }
 
 /* 운동 프로그램 — 수업의 핵심, 종목마다 번호가 붙은 독립된 카드로 분리해
-   가장 먼저 눈에 들어오도록 구성. id 기반으로 행을 식별해 추가/삭제/수정 */
+   가장 먼저 눈에 들어오도록 구성. id 기반으로 행을 식별해 추가/삭제/수정.
+   피드백·특이사항은 세션 전체 공통 입력(SessionSharedNotesSection)으로 통합됐으므로
+   여기서는 종목명·중량/횟수/세트·점수만 다룬다 */
 export function ExerciseProgramList({
   exercises,
   exerciseOptions,
@@ -104,7 +102,7 @@ function ProgramRow({
   };
 
   return (
-    <div className="rounded-2xl p-3 flex flex-col gap-2.5" style={{ background: "var(--pt-2)" }}>
+    <div className="rounded-xl p-3 flex flex-col gap-2" style={{ background: "var(--pt-2)" }}>
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <span className="font-cond text-xs tabular-nums text-ink-3 shrink-0">{index + 1}</span>
@@ -125,7 +123,7 @@ function ProgramRow({
         <button
           type="button"
           onClick={onRemove}
-          className="px-2 py-0.5 text-xs font-cond text-ink-3 hover:text-danger shrink-0"
+          className="px-1.5 py-0.5 text-xs font-cond text-ink-3 hover:text-danger shrink-0"
         >
           삭제
         </button>
@@ -137,27 +135,27 @@ function ProgramRow({
         value={quickSpecText}
         onChange={(e) => handleQuickSpecChange(e.target.value)}
         placeholder="예: 40kg 12회 50kg 8회 또는 80kg 8회 4세트"
-        className="pt-input text-sm tabular-nums"
-        style={{ padding: "10px 12px" }}
+        className="pt-input text-xs tabular-nums"
+        style={{ padding: "8px 12px" }}
       />
 
-      {/* 수행 점수(0~100) + 빠른 점수 칩 — 트레이너 전용 */}
+      {/* 수행 점수(40~100) + 빠른 점수 칩 */}
       <div className="flex items-center justify-between gap-2">
-        <label className="flex items-center gap-2 text-xs font-cond text-ink-3">
-          <span>수행 점수</span>
+        <div className="flex items-center gap-1.5 text-xs font-cond text-ink-3">
+          <span>점수</span>
           <input
             type="number"
             inputMode="numeric"
-            min={0}
+            min={40}
             max={100}
             value={row.score}
             onChange={(e) => onChange({ ...row, score: clampScore(e.target.value) })}
-            placeholder="0~100"
-            className="pt-input text-right tabular-nums font-cond font-bold text-volt"
-            style={{ width: 64, padding: "4px 8px", fontSize: 13 }}
+            placeholder="40~100"
+            className="pt-input text-center tabular-nums font-cond font-bold text-volt"
+            style={{ width: 56, height: 32, padding: "0 4px", fontSize: 13 }}
           />
           <span className="text-[11px] font-cond text-ink-4">점</span>
-        </label>
+        </div>
         <div className="flex items-center gap-1">
           {SCORE_PRESETS.map((preset) => {
             const active = row.score === preset;
@@ -166,38 +164,19 @@ function ProgramRow({
                 key={preset}
                 type="button"
                 onClick={() => onChange({ ...row, score: preset })}
-                className="rounded-md px-2 py-1 text-[11px] font-cond font-bold tabular-nums transition-colors"
-                style={
-                  active
+                className="rounded-md px-2 text-[11px] font-cond font-bold tabular-nums transition-colors"
+                style={{
+                  height: 28,
+                  ...(active
                     ? { background: "rgba(211,255,82,0.15)", color: "var(--volt)" }
-                    : { background: "var(--pt-1)", color: "var(--ink-3)" }
-                }
+                    : { background: "var(--pt-1)", color: "var(--ink-3)" }),
+                }}
               >
                 {preset}
               </button>
             );
           })}
         </div>
-      </div>
-
-      {/* 종목별 피드백 + 특이사항 — 트레이너 전용 */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-        <input
-          type="text"
-          value={row.feedback}
-          onChange={(e) => onChange({ ...row, feedback: e.target.value })}
-          placeholder="피드백 (회원 공개)"
-          className="pt-input text-xs"
-          style={{ padding: "8px 12px" }}
-        />
-        <input
-          type="text"
-          value={row.note}
-          onChange={(e) => onChange({ ...row, note: e.target.value })}
-          placeholder="특이사항 (트레이너 비공개)"
-          className="pt-input text-xs"
-          style={{ padding: "8px 12px" }}
-        />
       </div>
     </div>
   );

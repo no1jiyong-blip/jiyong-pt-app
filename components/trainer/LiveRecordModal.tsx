@@ -24,16 +24,17 @@ const emptyRow = (): ExerciseSetRow => ({
   reps: "",
   sets: "",
   score: "",
-  feedback: "",
-  note: "",
 });
 
-/* 새 운동일지 작성/수정 — 회차·날짜·운동 프로그램 제목, 종목별 상세(중량·횟수·세트·점수·
-   공개 피드백·비공개 특이사항), 근육 케어(비공개), 다음 수업 예정 프로그램만 다룬다.
-   초기 평가/테스트·트레이너 계획 메모·세션 단위 피드백/특이사항·숙제 배정은 운동일지
-   탭/회원 상세의 다른 화면이 전담하므로 이 화면에는 두지 않는다 */
+/* 새 운동일지 작성/수정 — 회차·날짜·운동 프로그램 제목, 종목별 상세(중량·횟수·세트·점수),
+   세션 전체 공통 피드백(공개)·특이사항(비공개, 테스트 메모 포함), 근육 케어(비공개),
+   다음 수업 예정 프로그램만 다룬다. 초기 평가/테스트·트레이너 계획 메모·숙제 배정은
+   운동일지 탭/회원 상세의 다른 화면이 전담하므로 이 화면에는 두지 않는다 */
 export function LiveRecordModal({ session, memberId, memberName, onClose, onSaved }: Props) {
   const [rows, setRows] = useState<ExerciseSetRow[]>([]);
+  /* 세션 전체 공통 피드백(회원 공개) / 특이사항(트레이너 비공개, 테스트 메모 포함) — 종목마다가 아니라 전체 1개씩 */
+  const [feedback, setFeedback] = useState(session.feedback ?? "");
+  const [privateNote, setPrivateNote] = useState(session.private_note ?? "");
   /* 근육 케어(이완/케어) 내역 — 트레이너 전용, 운동일지에서 한눈에 파악 */
   const [careNote, setCareNote] = useState(session.care_note ?? "");
   const [title, setTitle] = useState(session.title ?? "");
@@ -68,8 +69,6 @@ export function LiveRecordModal({ session, memberId, memberName, onClose, onSave
               reps: r.reps ?? "",
               sets: r.sets ?? "",
               score: r.score ?? "",
-              feedback: r.feedback ?? "",
-              note: r.description ?? "",
             }))
           : [emptyRow()]
       );
@@ -105,6 +104,8 @@ export function LiveRecordModal({ session, memberId, memberName, onClose, onSave
     // 세션 기본 정보
     await supabase.from("sessions").update({
       title: title.trim() || null,
+      feedback: feedback.trim() || null,
+      private_note: privateNote.trim() || null,
       care_note: careNote.trim() || null,
     }).eq("id", session.id);
 
@@ -120,8 +121,6 @@ export function LiveRecordModal({ session, memberId, memberName, onClose, onSave
           reps: r.reps === "" ? null : r.reps,
           sets: r.sets === "" ? null : r.sets,
           score: r.score === "" ? null : r.score,
-          feedback: r.feedback.trim() || null,
-          description: r.note.trim() || null,
         }))
       );
     }
@@ -188,13 +187,33 @@ export function LiveRecordModal({ session, memberId, memberName, onClose, onSave
               <Input placeholder="예: 가슴 운동의 날" value={title} onChange={(e) => setTitle(e.target.value)} />
             </Field>
 
-            {/* 운동 프로그램 — 종목별 상세(중량·횟수·세트·점수·피드백·특이사항) */}
+            {/* 운동 프로그램 — 종목별 상세(중량·횟수·세트·점수) */}
             <ExerciseProgramList
               exercises={rows}
               exerciseOptions={ALL_EXERCISES}
               onAdd={() => setRows((p) => [...p, emptyRow()])}
               onChangeRow={(id, next) => setRows((p) => p.map((r) => (r.id === id ? next : r)))}
               onRemoveRow={(id) => setRows((p) => p.filter((r) => r.id !== id))}
+            />
+
+            {/* 세션 전체 공통 피드백 — 회원 공개, 종목별이 아니라 전체 1개 */}
+            <CompactNoteField
+              label="피드백"
+              color="var(--volt)"
+              badge="회원 공개"
+              placeholder="이번 수업 공개 피드백"
+              value={feedback}
+              onChange={setFeedback}
+            />
+
+            {/* 세션 전체 공통 특이사항 — 트레이너 비공개, 테스트 메모도 이곳에 */}
+            <CompactNoteField
+              label="특이사항"
+              color="var(--ink-2)"
+              badge="트레이너 비공개 · 테스트 메모"
+              placeholder="비공개 특이사항 및 테스트 메모"
+              value={privateNote}
+              onChange={setPrivateNote}
             />
 
             {/* 근육 케어(이완/케어) 내역 — 트레이너 전용 */}
