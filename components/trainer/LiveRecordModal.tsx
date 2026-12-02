@@ -31,6 +31,8 @@ const emptyRow = (): ExerciseSetRow => ({
   weightKg: "",
   reps: "",
   sets: "",
+  score: "",
+  feedback: "",
 });
 
 export function LiveRecordModal({ session, memberId, memberName, onClose, onSaved }: Props) {
@@ -90,6 +92,8 @@ export function LiveRecordModal({ session, memberId, memberName, onClose, onSave
               weightKg: r.weight ?? "",
               reps: r.reps ?? "",
               sets: r.sets ?? "",
+              score: r.score ?? "",
+              feedback: r.feedback ?? "",
             }))
           : [emptyRow()]
       );
@@ -191,6 +195,8 @@ export function LiveRecordModal({ session, memberId, memberName, onClose, onSave
           weight: r.weightKg === "" ? null : r.weightKg,
           reps: r.reps === "" ? null : r.reps,
           sets: r.sets === "" ? null : r.sets,
+          score: r.score === "" ? null : r.score,
+          feedback: r.feedback.trim() || null,
         }))
       );
     }
@@ -292,6 +298,8 @@ export function LiveRecordModal({ session, memberId, memberName, onClose, onSave
                     weightKg: e.weight ?? "",
                     reps: e.reps ?? "",
                     sets: e.sets ?? "",
+                    score: "",
+                    feedback: "",
                   }))
                 )
               }

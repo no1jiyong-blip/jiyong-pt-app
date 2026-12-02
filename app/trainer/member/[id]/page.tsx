@@ -1156,6 +1156,8 @@ function WorkoutTab({
                   records={item.records.map((r) => ({
                     label: r.exercise_name,
                     detail: `${r.sets ?? 0}세트 × ${r.reps ?? 0}회${r.weight ? ` @ ${r.weight}kg` : ""}`,
+                    score: r.score,
+                    feedback: r.feedback,
                   }))}
                   extra={item.session.feedback}
                   privateNote={item.session.private_note}
@@ -1794,7 +1796,7 @@ function FeedCard({
   date: string;
   title: string;
   subtitle: string;
-  records: { label: string; detail: string }[];
+  records: { label: string; detail: string; score?: number | null; feedback?: string | null }[];
   extra?: string | null;
   rpe?: number | null;
   condScore?: number | null;
@@ -1831,9 +1833,24 @@ function FeedCard({
       {open && (
         <div className="px-4 pb-3 pt-0.5 flex flex-col gap-2 anim-fade-slide">
           {records.map((r, i) => (
-            <div key={i} className="flex items-center justify-between gap-3">
-              <span className="font-cond font-bold text-ink-0 text-sm">{r.label}</span>
-              <span className="text-ink-2 text-xs font-cond shrink-0">{r.detail}</span>
+            <div key={i} className="flex flex-col gap-1">
+              <div className="flex items-center justify-between gap-3">
+                <span className="font-cond font-bold text-ink-0 text-sm">{r.label}</span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="text-ink-2 text-xs font-cond">{r.detail}</span>
+                  {r.score != null && (
+                    <span
+                      className="px-1.5 py-0.5 rounded-md font-cond font-bold text-[10px] tabular-nums leading-none"
+                      style={{ background: "rgba(211,255,82,0.12)", color: "var(--volt)" }}
+                    >
+                      {r.score}점
+                    </span>
+                  )}
+                </div>
+              </div>
+              {r.feedback && (
+                <p className="text-[10px] font-cond text-ink-3 leading-relaxed">{r.feedback}</p>
+              )}
             </div>
           ))}
           {(rpe || condScore) && (

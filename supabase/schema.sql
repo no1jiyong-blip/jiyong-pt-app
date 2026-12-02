@@ -89,6 +89,9 @@ create table if not exists exercise_records (
   created_at     timestamptz default now()
 );
 alter table exercise_records add column if not exists description text;
+-- 종목별 수행 점수(0~100, 트레이너 입력) · 종목별 짧은 피드백(트레이너 전용, 회원에게 노출 안 함)
+alter table exercise_records add column if not exists score integer check (score between 0 and 100);
+alter table exercise_records add column if not exists feedback text;
 alter table exercise_records disable row level security;
 create index if not exists idx_exercise_records_session on exercise_records(session_id);
 

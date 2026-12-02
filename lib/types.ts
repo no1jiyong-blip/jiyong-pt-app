@@ -74,6 +74,10 @@ export interface ExerciseRecord {
   reps: number | null;
   sets: number | null;
   description: string | null;
+  // 종목별 수행 점수(0~100) — 트레이너 운동일지 피드에만 표시
+  score: number | null;
+  // 종목별 짧은 피드백 — 트레이너 전용, 회원 화면에는 절대 노출하지 않음
+  feedback: string | null;
   created_at: string;
 }
 

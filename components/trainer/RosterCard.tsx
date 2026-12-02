@@ -1,13 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import {
   Check,
   X,
   Clock,
   CalendarDays,
-  Play,
   Trash2,
   Loader2,
   MoreHorizontal,
@@ -52,6 +51,18 @@ export function RosterCard({
     (h) => h.member_id === member.id && h.week_start === getWeekStartISO()
   );
   const weekHwDone = weekHomework.filter((h) => h.is_completed).length;
+
+  /* 운동 프로그램 버튼에 "n종목 기록됨"을 가볍게 보여주기 위한 카운트 */
+  const [recordCount, setRecordCount] = useState(0);
+  useEffect(() => {
+    (async () => {
+      const { count } = await supabase
+        .from("exercise_records")
+        .select("id", { count: "exact", head: true })
+        .eq("session_id", session.id);
+      setRecordCount(count ?? 0);
+    })();
+  }, [session.id]);
 
   const liveRecordPress = useTactilePress({ tier: "cta", pressScale: 0.975, onPress: onOpenLiveRecord });
 
@@ -224,9 +235,10 @@ export function RosterCard({
 
       {/* 1순위 실시간 운동 기록 → 2순위 출석 완료(토글) → 3순위 숙제 배정(선택) */}
       <div className="px-5 pt-4 pb-5 flex flex-col gap-3" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+        {/* 운동 프로그램 — 예정된 수업 카드의 메인 진입점. 기록된 종목 수를 함께 보여줌 */}
         <button
           {...liveRecordPress.handlers}
-          className="rounded-xl flex items-center justify-center gap-2 font-cond font-bold text-sm"
+          className="rounded-2xl flex items-center justify-between px-4 font-cond font-bold text-sm"
           style={{
             ...liveRecordPress.tactileStyle,
             background: "linear-gradient(135deg, rgba(211,255,82,0.20) 0%, rgba(211,255,82,0.07) 100%)",
@@ -235,8 +247,10 @@ export function RosterCard({
             minHeight: 52,
           }}
         >
-          <Play size={14} />
-          실시간 운동 기록
+          <span>운동 프로그램</span>
+          <span className="font-cond text-xs tabular-nums opacity-90">
+            {recordCount > 0 ? `${recordCount}종목 · 기록 보기` : "기록 보기"}
+          </span>
         </button>
 
         {session.status === "completed" ? (
