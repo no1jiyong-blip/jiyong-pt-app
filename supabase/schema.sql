@@ -153,6 +153,8 @@ create table if not exists session_quality (
   created_at    timestamptz default now(),
   unique (session_id)
 );
+-- 초기 평가/테스트로 어떤 테스트를 진행했는지 간단히 적어두는 메모 (예: "토마스 테스트, Y밸런스")
+alter table session_quality add column if not exists test_note text;
 alter table session_quality disable row level security;
 
 -- ─── 9. body_measurements : 인바디 측정 이력 ───────────────────

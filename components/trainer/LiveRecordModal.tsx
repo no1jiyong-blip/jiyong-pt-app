@@ -1,13 +1,14 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { X, Plus, Loader2, Shield, Scale, ChevronDown, ChevronUp, History, ClipboardList } from "lucide-react";
+import { X, Loader2, Shield, Scale, ChevronDown, ChevronUp, ClipboardList } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { ALL_EXERCISES, type Session, type ExerciseRecord, type SessionQuality, type Member } from "@/lib/types";
 import { getTodayISO } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { AssignHomeworkSheet } from "@/components/trainer/AssignHomeworkSheet";
-import { ExerciseRowInput } from "@/components/trainer/ExerciseRowInput";
+import { ExerciseProgramList, type ExerciseSetRow } from "@/components/trainer/ExerciseProgramList";
+import { CollapsiblePrevSessionBar, type PrevSessionExercise } from "@/components/trainer/CollapsiblePrevSessionBar";
 import { CompactNoteField } from "@/components/trainer/CompactNoteField";
 
 interface Props {
@@ -21,18 +22,19 @@ interface Props {
 interface PrevSessionRef {
   date: string;
   title: string | null;
-  records: { exercise_name: string; weight: number | null; reps: number | null; sets: number | null }[];
+  records: PrevSessionExercise[];
 }
 
-interface Row {
-  exercise_name: string;
-  weight: number;
-  reps: number;
-  sets: number;
-}
+const emptyRow = (): ExerciseSetRow => ({
+  id: crypto.randomUUID(),
+  name: "",
+  weightKg: "",
+  reps: "",
+  sets: "",
+});
 
 export function LiveRecordModal({ session, memberId, memberName, onClose, onSaved }: Props) {
-  const [rows, setRows] = useState<Row[]>([]);
+  const [rows, setRows] = useState<ExerciseSetRow[]>([]);
   const [trainerNote, setTrainerNote] = useState(session.trainer_note ?? "");
   const [feedback, setFeedback] = useState(session.feedback ?? "");
   const [privateNote, setPrivateNote] = useState(session.private_note ?? "");
@@ -64,6 +66,7 @@ export function LiveRecordModal({ session, memberId, memberName, onClose, onSave
   const [leftScore, setLeftScore] = useState<number | null>(null);
   const [rightScore, setRightScore] = useState<number | null>(null);
   const [balanceNote, setBalanceNote] = useState("");
+  const [testNote, setTestNote] = useState("");
   const [existingQualityId, setExistingQualityId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -82,12 +85,13 @@ export function LiveRecordModal({ session, memberId, memberName, onClose, onSave
       setRows(
         (recs ?? []).length > 0
           ? (recs as ExerciseRecord[]).map((r) => ({
-              exercise_name: r.exercise_name,
-              weight: r.weight ?? 0,
-              reps: r.reps ?? 0,
-              sets: r.sets ?? 0,
+              id: r.id,
+              name: r.exercise_name,
+              weightKg: r.weight ?? "",
+              reps: r.reps ?? "",
+              sets: r.sets ?? "",
             }))
-          : [{ exercise_name: "", weight: 0, reps: 0, sets: 0 }]
+          : [emptyRow()]
       );
 
       const { data: q } = await supabase
@@ -102,6 +106,7 @@ export function LiveRecordModal({ session, memberId, memberName, onClose, onSave
         setLeftScore(sq.left_score);
         setRightScore(sq.right_score);
         setBalanceNote(sq.balance_note ?? "");
+        setTestNote(sq.test_note ?? "");
         setExistingQualityId(sq.id);
         setShowQuality(true); // 이미 입력된 평가가 있으면 펼쳐서 보여줌
       }
@@ -162,19 +167,6 @@ export function LiveRecordModal({ session, memberId, memberName, onClose, onSave
     })();
   }, [session.id, memberId]);
 
-  /* 직전 회차 기록 불러오기 — 종목/중량/세트를 그대로 복사해 빠르게 이어 기록 */
-  const loadPrevSession = () => {
-    if (!prevSession || prevSession.records.length === 0) return;
-    setRows(
-      prevSession.records.map((r) => ({
-        exercise_name: r.exercise_name,
-        weight: r.weight ?? 0,
-        reps: r.reps ?? 0,
-        sets: r.sets ?? 0,
-      }))
-    );
-  };
-
   const save = async () => {
     setSaving(true);
 
@@ -190,15 +182,15 @@ export function LiveRecordModal({ session, memberId, memberName, onClose, onSave
 
     // 운동 기록
     await supabase.from("exercise_records").delete().eq("session_id", session.id);
-    const validRows = rows.filter((r) => r.exercise_name.trim());
+    const validRows = rows.filter((r) => r.name.trim());
     if (validRows.length > 0) {
       await supabase.from("exercise_records").insert(
         validRows.map((r) => ({
           session_id: session.id,
-          exercise_name: r.exercise_name.trim(),
-          weight: r.weight || null,
-          reps: r.reps || null,
-          sets: r.sets || null,
+          exercise_name: r.name.trim(),
+          weight: r.weightKg === "" ? null : r.weightKg,
+          reps: r.reps === "" ? null : r.reps,
+          sets: r.sets === "" ? null : r.sets,
         }))
       );
     }
@@ -229,6 +221,7 @@ export function LiveRecordModal({ session, memberId, memberName, onClose, onSave
         left_score: leftScore,
         right_score: rightScore,
         balance_note: balanceNote.trim() || null,
+        test_note: testNote.trim() || null,
       };
       if (existingQualityId) {
         await supabase.from("session_quality").update(qualityData).eq("id", existingQualityId);
@@ -281,33 +274,28 @@ export function LiveRecordModal({ session, memberId, memberName, onClose, onSave
               <Input placeholder="예: 가슴 운동의 날" value={title} onChange={(e) => setTitle(e.target.value)} />
             </Field>
 
-            {/* 직전 회차 참고 — 종목/중량/세트 흐름 확인 + 한 번에 불러와서 이어 기록 */}
-            {prevSession && prevSession.records.length > 0 && (
-              <div className="rounded-xl p-3.5 flex flex-col gap-2" style={{ background: "rgba(255,255,255,0.03)" }}>
-                <div className="flex items-center justify-between gap-3">
-                  <p className="text-[9px] font-cond font-bold text-ink-3 uppercase tracking-wider leading-none">
-                    직전 회차 참고 · {prevSession.date}{prevSession.title ? ` · ${prevSession.title}` : ""}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={loadPrevSession}
-                    className="tap-haptic flex items-center gap-1 text-[10px] font-cond font-bold text-volt bg-volt-glow px-2.5 py-1 rounded-full leading-none shrink-0"
-                  >
-                    <History size={11} /> 불러오기
-                  </button>
-                </div>
-                <div className="flex flex-col gap-1">
-                  {prevSession.records.map((r, i) => (
-                    <div key={i} className="flex items-center justify-between gap-3 text-xs font-cond">
-                      <span className="text-ink-1">{r.exercise_name}</span>
-                      <span className="text-ink-3 tabular-nums shrink-0">
-                        {r.weight ? `${r.weight}kg × ` : ""}{r.reps ?? 0}회 × {r.sets ?? 0}세트
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
+            {/* 직전 회차 참고 — 기본 접힘, 터치 시 펼침 + 한 번에 불러와서 이어 기록 */}
+            <CollapsiblePrevSessionBar
+              prevSession={
+                prevSession
+                  ? {
+                      dateLabel: `${prevSession.date}${prevSession.title ? ` · ${prevSession.title}` : ""}`,
+                      exercises: prevSession.records,
+                    }
+                  : null
+              }
+              onApplyExercises={(exercises) =>
+                setRows(
+                  exercises.map((e) => ({
+                    id: crypto.randomUUID(),
+                    name: e.exercise_name,
+                    weightKg: e.weight ?? "",
+                    reps: e.reps ?? "",
+                    sets: e.sets ?? "",
+                  }))
+                )
+              }
+            />
 
             {/* 트레이너 메모 */}
             <CompactNoteField
@@ -319,32 +307,14 @@ export function LiveRecordModal({ session, memberId, memberName, onClose, onSave
               onChange={setTrainerNote}
             />
 
-            {/* 운동 기록 — 수업의 핵심, 가장 먼저 눈에 들어오도록 카드형 입력 */}
-            <div className="flex flex-col gap-3">
-              <div className="flex items-center justify-between">
-                <FieldLabel label="운동 기록" />
-                <button
-                  onClick={() => setRows((p) => [...p, { exercise_name: "", weight: 0, reps: 0, sets: 0 }])}
-                  className="flex items-center gap-1 text-xs font-cond font-bold text-volt bg-volt-glow px-3 py-1.5 rounded-full leading-none"
-                >
-                  <Plus size={12} strokeWidth={3} /> 추가
-                </button>
-              </div>
-              <div className="flex flex-col gap-2.5">
-                {rows.map((r, i) => (
-                  <ExerciseRowInput
-                    key={i}
-                    row={r}
-                    index={i}
-                    exerciseOptions={ALL_EXERCISES}
-                    onChange={(next) => {
-                      const n = [...rows]; n[i] = next; setRows(n);
-                    }}
-                    onRemove={() => setRows((p) => p.filter((_, idx) => idx !== i))}
-                  />
-                ))}
-              </div>
-            </div>
+            {/* 운동 기록 — 수업의 핵심, 번호 붙은 개별 카드로 가장 먼저 눈에 들어오도록 */}
+            <ExerciseProgramList
+              exercises={rows}
+              exerciseOptions={ALL_EXERCISES}
+              onAdd={() => setRows((p) => [...p, emptyRow()])}
+              onChangeRow={(id, next) => setRows((p) => p.map((r) => (r.id === id ? next : r)))}
+              onRemoveRow={(id) => setRows((p) => p.filter((r) => r.id !== id))}
+            />
 
             {/* 근육 케어(이완/케어) 내역 — 트레이너 전용, 운동일지에서 한눈에 파악 */}
             <CompactNoteField
@@ -384,6 +354,16 @@ export function LiveRecordModal({ session, memberId, memberName, onClose, onSave
               className="rounded-2xl p-5 flex flex-col gap-4 anim-fade-slide"
               style={{ background: "rgba(211,255,82,0.05)", border: "1px solid var(--volt-glow-2)" }}
             >
+              {/* 진행한 테스트 메모 */}
+              <div className="flex flex-col gap-2">
+                <p className="text-[10px] font-cond text-ink-2 leading-none">진행한 테스트 (선택)</p>
+                <Input
+                  placeholder="예: 토마스 테스트, Y밸런스"
+                  value={testNote}
+                  onChange={(e) => setTestNote(e.target.value)}
+                />
+              </div>
+
               {/* 코어 점수 */}
               <div className="flex flex-col gap-2.5">
                 <div className="flex items-center justify-between gap-3">

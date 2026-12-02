@@ -1,0 +1,104 @@
+"use client";
+
+export interface ExerciseSetRow {
+  id: string;
+  name: string;
+  weightKg: number | "";
+  reps: number | "";
+  sets: number | "";
+}
+
+/* 운동 프로그램 — 수업의 핵심, 종목마다 번호가 붙은 독립된 카드로 분리해
+   가장 먼저 눈에 들어오도록 구성. id 기반으로 행을 식별해 추가/삭제/수정 */
+export function ExerciseProgramList({
+  exercises,
+  exerciseOptions,
+  onAdd,
+  onChangeRow,
+  onRemoveRow,
+}: {
+  exercises: ExerciseSetRow[];
+  exerciseOptions: readonly string[];
+  onAdd: () => void;
+  onChangeRow: (id: string, next: ExerciseSetRow) => void;
+  onRemoveRow: (id: string) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-2.5">
+      <div className="flex items-center justify-between">
+        <span className="text-[10px] font-cond font-bold tracking-wider uppercase leading-none text-ink-2">
+          운동 프로그램 ({exercises.length})
+        </span>
+        <button
+          type="button"
+          onClick={onAdd}
+          className="flex items-center gap-1 text-xs font-cond font-bold text-volt bg-volt-glow px-3 py-1.5 rounded-full leading-none"
+        >
+          + 종목 추가
+        </button>
+      </div>
+
+      <div className="flex flex-col gap-2">
+        {exercises.map((row, idx) => {
+          const listId = `ex-opt-${row.id}`;
+          return (
+            <div key={row.id} className="rounded-2xl p-3 flex flex-col gap-2.5" style={{ background: "var(--pt-2)" }}>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex min-w-0 flex-1 items-center gap-2">
+                  <span className="font-cond text-xs tabular-nums text-ink-3 shrink-0">{idx + 1}</span>
+                  <input
+                    type="text"
+                    list={listId}
+                    value={row.name}
+                    onChange={(e) => onChangeRow(row.id, { ...row, name: e.target.value })}
+                    placeholder="종목명 입력"
+                    className="min-w-0 flex-1 bg-transparent text-sm font-cond font-bold text-ink-0 placeholder:text-ink-4 outline-none"
+                  />
+                  <datalist id={listId}>
+                    {exerciseOptions.map((e) => (
+                      <option key={e} value={e} />
+                    ))}
+                  </datalist>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onRemoveRow(row.id)}
+                  className="px-2 py-0.5 text-xs font-cond text-ink-3 hover:text-danger shrink-0"
+                >
+                  삭제
+                </button>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    ["weightKg", "중량 (kg)", "decimal"],
+                    ["reps", "횟수 (회)", "numeric"],
+                    ["sets", "세트", "numeric"],
+                  ] as const
+                ).map(([key, label, mode]) => (
+                  <label key={key} className="flex flex-col gap-1">
+                    <span className="text-[10px] font-cond text-ink-3 leading-none">{label}</span>
+                    <input
+                      type="number"
+                      inputMode={mode}
+                      value={row[key]}
+                      onChange={(e) =>
+                        onChangeRow(row.id, {
+                          ...row,
+                          [key]: e.target.value === "" ? "" : Number(e.target.value),
+                        })
+                      }
+                      className="pt-input text-center tabular-nums"
+                      style={{ minHeight: 40, padding: "8px 6px", fontSize: 13 }}
+                    />
+                  </label>
+                ))}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

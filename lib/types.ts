@@ -130,6 +130,7 @@ export interface SessionQuality {
   left_score: number | null;     // 1-10: 좌측 근력
   right_score: number | null;    // 1-10: 우측 근력
   balance_note: string | null;   // 트레이너 코멘트
+  test_note: string | null;      // 진행한 테스트 간단 메모 (예: "토마스 테스트, Y밸런스")
   created_at: string;
 }
 

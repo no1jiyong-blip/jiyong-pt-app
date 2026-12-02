@@ -19,6 +19,7 @@ import { FEELING_CHOICES, PAIN_AREAS, parseMemo, type FeelingValue } from "@/lib
 import { Confetti } from "@/components/shared/Confetti";
 import { PersonalWorkoutModal } from "@/components/shared/PersonalWorkoutModal";
 import { TabHeader } from "@/components/member/TabHeader";
+import { MemberExerciseItemsView } from "@/components/member/MemberExerciseItemsView";
 
 const DAYS = ["일", "월", "화", "수", "목", "금", "토"];
 
@@ -1230,18 +1231,7 @@ function HistoryRow({ item }: { item: HItem }) {
       {/* 아코디언 */}
       {open && expandable && (
         <div className="pl-[51px] pr-4 pb-3 flex flex-col gap-2">
-          {hasSets && (
-            <div className="flex flex-col gap-1.5">
-              {item.exercises.map((ex, i) => (
-                <div key={i} className="flex items-center justify-between">
-                  <span className="font-bold text-ink-1 text-xs truncate">{ex.name}</span>
-                  <span className="font-mono-num text-ink-3 tabular-nums shrink-0" style={{ fontSize: 11 }}>
-                    {ex.sets}세트 · {ex.reps}회{ex.weight ? ` · ${ex.weight}kg` : ""}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
+          {hasSets && <MemberExerciseItemsView exercises={item.exercises} />}
           {(item.rpe || item.condScore) && (
             <div className="flex gap-4">
               {item.rpe && <span className="text-[10px] font-cond text-ink-3">RPE <b className="text-volt">{item.rpe}</b></span>}
