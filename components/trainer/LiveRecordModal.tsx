@@ -1,12 +1,14 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { X, Plus, Trash2, Loader2, Shield, Scale, ChevronDown, ChevronUp, History, ClipboardList } from "lucide-react";
+import { X, Plus, Loader2, Shield, Scale, ChevronDown, ChevronUp, History, ClipboardList } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { ALL_EXERCISES, type Session, type ExerciseRecord, type SessionQuality, type Member } from "@/lib/types";
 import { getTodayISO } from "@/lib/utils";
-import { Input, Textarea } from "@/components/ui/input";
+import { Input } from "@/components/ui/input";
 import { AssignHomeworkSheet } from "@/components/trainer/AssignHomeworkSheet";
+import { ExerciseRowInput } from "@/components/trainer/ExerciseRowInput";
+import { CompactNoteField } from "@/components/trainer/CompactNoteField";
 
 interface Props {
   session: Session;
@@ -308,19 +310,16 @@ export function LiveRecordModal({ session, memberId, memberName, onClose, onSave
             )}
 
             {/* 트레이너 메모 */}
-            <Field
+            <CompactNoteField
               label="트레이너 계획 / 메모"
               color="var(--info)"
-              hint="회원 MISSION 탭 '트레이너 메모'에 표시됩니다"
-            >
-              <Textarea
-                placeholder="예: 스쿼트 3x8 @80kg, 데드리프트 3x5 @100kg"
-                value={trainerNote}
-                onChange={(e) => setTrainerNote(e.target.value)}
-              />
-            </Field>
+              badge="회원 MISSION 공개"
+              placeholder="예: 스쿼트 3x8 @80kg, 데드리프트 3x5 @100kg"
+              value={trainerNote}
+              onChange={setTrainerNote}
+            />
 
-            {/* 운동 기록 */}
+            {/* 운동 기록 — 수업의 핵심, 가장 먼저 눈에 들어오도록 카드형 입력 */}
             <div className="flex flex-col gap-3">
               <div className="flex items-center justify-between">
                 <FieldLabel label="운동 기록" />
@@ -331,59 +330,31 @@ export function LiveRecordModal({ session, memberId, memberName, onClose, onSave
                   <Plus size={12} strokeWidth={3} /> 추가
                 </button>
               </div>
-              <div className="flex flex-col gap-2">
+              <div className="flex flex-col gap-2.5">
                 {rows.map((r, i) => (
-                  <div key={i} className="grid items-center gap-1.5" style={{ gridTemplateColumns: "minmax(0,2fr) 1fr 1fr 1fr auto" }}>
-                    <input
-                      type="text"
-                      list={`ex-${i}`}
-                      value={r.exercise_name}
-                      onChange={(e) => {
-                        const n = [...rows]; n[i] = { ...n[i], exercise_name: e.target.value }; setRows(n);
-                      }}
-                      placeholder="종목명"
-                      className="pt-input"
-                      style={{ minHeight: 44, padding: "8px 12px", fontSize: 13 }}
-                    />
-                    <datalist id={`ex-${i}`}>
-                      {ALL_EXERCISES.map((e) => <option key={e} value={e} />)}
-                    </datalist>
-                    {(["weight", "reps", "sets"] as const).map((key) => (
-                      <input
-                        key={key}
-                        type="number"
-                        value={r[key] || ""}
-                        onChange={(e) => {
-                          const n = [...rows]; n[i] = { ...n[i], [key]: Number(e.target.value) }; setRows(n);
-                        }}
-                        placeholder={key === "weight" ? "kg" : key === "reps" ? "회" : "세트"}
-                        className="pt-input"
-                        style={{ minHeight: 44, padding: 8, fontSize: 13, textAlign: "center" }}
-                      />
-                    ))}
-                    <button
-                      onClick={() => setRows((p) => p.filter((_, idx) => idx !== i))}
-                      className="w-9 h-9 flex items-center justify-center text-ink-3 hover:text-danger"
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
+                  <ExerciseRowInput
+                    key={i}
+                    row={r}
+                    index={i}
+                    exerciseOptions={ALL_EXERCISES}
+                    onChange={(next) => {
+                      const n = [...rows]; n[i] = next; setRows(n);
+                    }}
+                    onRemove={() => setRows((p) => p.filter((_, idx) => idx !== i))}
+                  />
                 ))}
               </div>
             </div>
 
             {/* 근육 케어(이완/케어) 내역 — 트레이너 전용, 운동일지에서 한눈에 파악 */}
-            <Field
+            <CompactNoteField
               label="근육 케어 / 이완 내역"
               color="var(--ink-2)"
-              hint="회원에게 보이지 않습니다 — 풀어준 근육·부위를 간단히 기록"
-            >
-              <Textarea
-                placeholder="예: 좌측 승모근 이완, 고관절 가동성 케어"
-                value={careNote}
-                onChange={(e) => setCareNote(e.target.value)}
-              />
-            </Field>
+              badge="비공개"
+              placeholder="예: 좌측 승모근 이완, 고관절 가동성 케어"
+              value={careNote}
+              onChange={setCareNote}
+            />
 
             {/* ─── 초기 평가/테스트(코어·밸런스) — 기본 접힘, 필요할 때만 펼침 ─── */}
             <div className="flex flex-col gap-3">
@@ -487,43 +458,34 @@ export function LiveRecordModal({ session, memberId, memberName, onClose, onSave
               </div>
 
               {/* 밸런스 코멘트 */}
-              <div className="flex flex-col gap-2">
-                <p className="text-[10px] font-cond text-ink-2 leading-none">코멘트 (이유/특이사항)</p>
-                <Textarea
-                  placeholder="예: 스쿼트 시 좌측 무릎 외반 주의. 고중량 시 코어 브레이싱 강조 필요."
-                  value={balanceNote}
-                  onChange={(e) => setBalanceNote(e.target.value)}
-                  style={{ minHeight: 72 }}
-                />
-              </div>
+              <CompactNoteField
+                label="코멘트 (이유/특이사항)"
+                placeholder="예: 스쿼트 시 좌측 무릎 외반 주의. 고중량 시 코어 브레이싱 강조 필요."
+                value={balanceNote}
+                onChange={setBalanceNote}
+              />
             </div>
             )}
 
             {/* 피드백 — 회원 공개 */}
-            <Field
-              label="세션 피드백 (회원 공개)"
+            <CompactNoteField
+              label="세션 피드백"
               color="var(--volt)"
-              hint="회원 WORKOUT 탭 운동 히스토리 카드에 표시됩니다"
-            >
-              <Textarea
-                placeholder="이번 세션에 대한 피드백..."
-                value={feedback}
-                onChange={(e) => setFeedback(e.target.value)}
-              />
-            </Field>
+              badge="회원 공개"
+              placeholder="이번 세션에 대한 피드백..."
+              value={feedback}
+              onChange={setFeedback}
+            />
 
             {/* 비공개 특이사항 — 트레이너 전용, 회원에게 절대 노출되지 않음 */}
-            <Field
-              label="비공개 특이사항 (트레이너 전용)"
+            <CompactNoteField
+              label="비공개 특이사항"
               color="var(--ink-2)"
-              hint="회원에게 보이지 않습니다 — 평가·약화/긴장·케어 메모"
-            >
-              <Textarea
-                placeholder="예: 우측 어깨 외회전 약화, 고중량 시 보조 필요"
-                value={privateNote}
-                onChange={(e) => setPrivateNote(e.target.value)}
-              />
-            </Field>
+              badge="트레이너 전용"
+              placeholder="예: 우측 어깨 외회전 약화, 고중량 시 보조 필요"
+              value={privateNote}
+              onChange={setPrivateNote}
+            />
 
             {/* 다음 수업 예정 프로그램 — 접기/펼치기 */}
             <div className="flex flex-col gap-3">
@@ -550,11 +512,11 @@ export function LiveRecordModal({ session, memberId, memberName, onClose, onSave
                     value={nextFocus}
                     onChange={(e) => setNextFocus(e.target.value)}
                   />
-                  <Textarea
-                    placeholder="예정 종목을 쉼표로 구분해 입력 (예: 스쿼트, 레그프레스, 런지)"
+                  <CompactNoteField
+                    label="예정 종목"
+                    placeholder="쉼표로 구분해 입력 (예: 스쿼트, 레그프레스, 런지)"
                     value={nextExercisesText}
-                    onChange={(e) => setNextExercisesText(e.target.value)}
-                    style={{ minHeight: 64 }}
+                    onChange={setNextExercisesText}
                   />
                   <p className="text-[10px] font-cond text-ink-4 leading-none">
                     저장하면 회원 앱 "다음 수업" 카드에 바로 반영됩니다
