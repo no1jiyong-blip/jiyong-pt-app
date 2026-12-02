@@ -123,6 +123,8 @@ export function WorkoutTab({ member, sessions, recordsBySession, personalLogs, h
       return true;
     }).forEach(s => {
       const recs = recordsBySession[s.id] ?? [];
+      // 세션 단위 피드백은 더 이상 입력되지 않으므로, 종목별 공개 피드백을 모아 보여준다
+      const feedbackLines = recs.filter(r => r.feedback?.trim()).map(r => `${r.exercise_name}: ${r.feedback}`);
       items.push({
         id: `pt-${s.id}`, type: "pt", date: s.date,
         title: s.title || "PT 수업",
@@ -132,8 +134,8 @@ export function WorkoutTab({ member, sessions, recordsBySession, personalLogs, h
         tag: "PT 수업",
         totalSets: recs.reduce((a, r) => a + (r.sets ?? 0), 0),
         exercises: recs.map(r => ({ name: r.exercise_name, sets: r.sets ?? 0, reps: r.reps ?? 0, weight: r.weight })),
-        feedback: s.feedback,
-        hasIssue: !!s.feedback,
+        feedback: feedbackLines.length > 0 ? feedbackLines.join("\n") : null,
+        hasIssue: feedbackLines.length > 0,
       });
     });
 
@@ -1241,7 +1243,7 @@ function HistoryRow({ item }: { item: HItem }) {
           {item.feedback && (
             <div className="rounded-xl p-2.5" style={{ background: "rgba(211,255,82,0.06)", border: "1px solid var(--volt-glow-2)" }}>
               <p className="text-[9px] text-volt font-cond font-bold uppercase tracking-wider mb-1.5 leading-none">트레이너 피드백</p>
-              <p className="text-xs text-ink-1 leading-relaxed">{item.feedback}</p>
+              <p className="text-xs text-ink-1 leading-relaxed whitespace-pre-line">{item.feedback}</p>
             </div>
           )}
         </div>

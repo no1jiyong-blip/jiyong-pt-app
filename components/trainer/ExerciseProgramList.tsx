@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { parseWorkoutKeywordSpec, formatWorkoutSpec } from "@/lib/parseWorkoutSpec";
+import { parseRandomSetSequence, summarizeParsedSets, formatWorkoutSpec } from "@/lib/parseSetSequence";
 
 export interface ExerciseSetRow {
   id: string;
@@ -89,15 +89,17 @@ function ProgramRow({
   // 기존 값이 있으면 "80kg 8회 4세트" 형태로 초기 표시 — 신규 행은 빈 칸에서 시작
   const [quickSpecText, setQuickSpecText] = useState(() => formatWorkoutSpec(row));
 
-  /* 빠른 입력 — "80kg 8회 4세트" 같은 자연스러운 표기를 바로 중량/횟수/세트로 반영 */
+  /* 무작위/순차 세트 기록도 그대로 — "40kg 12회 50kg 8회", "50kg 12개, 60kg 10개",
+     "80kg 8회 4세트" 등을 세트 배열로 파싱한 뒤 최고중량·평균횟수·세트수로 요약해 반영 */
   const handleQuickSpecChange = (value: string) => {
     setQuickSpecText(value);
-    const parsed = parseWorkoutKeywordSpec(value);
+    const parsedSets = parseRandomSetSequence(value);
+    const summary = summarizeParsedSets(parsedSets);
     onChange({
       ...row,
-      weightKg: parsed.weightKg !== undefined ? parsed.weightKg : row.weightKg,
-      reps: parsed.reps !== undefined ? parsed.reps : row.reps,
-      sets: parsed.sets !== undefined ? parsed.sets : row.sets,
+      weightKg: summary.weightKg !== "" ? summary.weightKg : row.weightKg,
+      reps: summary.reps !== "" ? summary.reps : row.reps,
+      sets: summary.sets !== "" ? summary.sets : row.sets,
     });
   };
 
@@ -129,12 +131,12 @@ function ProgramRow({
         </button>
       </div>
 
-      {/* 중량·횟수·세트 한 줄 입력 — 예: "80kg 8회 4세트" 또는 "10회 3세트" */}
+      {/* 중량·횟수·세트 입력 — 무작위/순차 세트도 그대로: "40kg 12회 50kg 8회" 또는 "80kg 8회 4세트" */}
       <input
         type="text"
         value={quickSpecText}
         onChange={(e) => handleQuickSpecChange(e.target.value)}
-        placeholder="중량·횟수·세트 입력 (예: 80kg 8회 4세트)"
+        placeholder="예: 40kg 12회 50kg 8회 또는 80kg 8회 4세트"
         className="pt-input text-sm tabular-nums"
         style={{ padding: "10px 12px" }}
       />
