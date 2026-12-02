@@ -41,3 +41,16 @@ export function parseWorkoutKeywordSpec(rawText: string): ParsedVolumeSpec {
 
   return result;
 }
+
+/** parseWorkoutKeywordSpec의 역변환 — 기존 중량/횟수/세트 값을 "80kg 8회 4세트" 형태로 초기 표시할 때 사용 */
+export function formatWorkoutSpec(spec: {
+  weightKg: number | "";
+  reps: number | "";
+  sets: number | "";
+}): string {
+  const parts: string[] = [];
+  if (spec.weightKg !== "") parts.push(`${spec.weightKg}kg`);
+  if (spec.reps !== "") parts.push(`${spec.reps}회`);
+  if (spec.sets !== "") parts.push(`${spec.sets}세트`);
+  return parts.join(" ");
+}

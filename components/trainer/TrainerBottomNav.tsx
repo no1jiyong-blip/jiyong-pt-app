@@ -1,8 +1,8 @@
 "use client";
 
-import { CalendarDays, Users, BarChart3 } from "lucide-react";
+import { CalendarDays, Users, BarChart3, BookOpen } from "lucide-react";
 
-export type TrainerTabKey = "schedule" | "members" | "stats";
+export type TrainerTabKey = "schedule" | "journal" | "members" | "stats";
 
 interface Props {
   active: TrainerTabKey;
@@ -11,6 +11,7 @@ interface Props {
 
 const TABS: { key: TrainerTabKey; label: string; Icon: typeof CalendarDays }[] = [
   { key: "schedule", label: "스케줄", Icon: CalendarDays },
+  { key: "journal", label: "운동일지", Icon: BookOpen },
   { key: "members", label: "회원", Icon: Users },
   { key: "stats", label: "통계", Icon: BarChart3 },
 ];

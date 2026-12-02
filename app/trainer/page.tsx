@@ -11,7 +11,7 @@ import { getTodayISO, getWeekStartISO, daysUntilISO, addMonthsISO } from "@/lib/
 import { parseMemo } from "@/lib/workoutMemo";
 import { Calendar } from "@/components/trainer/Calendar";
 import { RosterCard } from "@/components/trainer/RosterCard";
-import { LiveRecordModal } from "@/components/trainer/LiveRecordModal";
+import { TrainerJournalSection } from "@/components/trainer/TrainerJournalSection";
 import { ChangePasswordModal } from "@/components/shared/ChangePasswordModal";
 import { TrainerBottomNav, type TrainerTabKey } from "@/components/trainer/TrainerBottomNav";
 import { StatsDashboard } from "@/components/trainer/StatsDashboard";
@@ -48,8 +48,8 @@ export default function TrainerDashboard() {
   const [personalLogs, setPersonalLogs] = useState<PersonalLog[]>([]);
   const [registrationEvents, setRegistrationEvents] = useState<RegistrationEvent[]>([]);
   const [selectedDate, setSelectedDate] = useState(getTodayISO());
-  const [liveSession, setLiveSession] = useState<Session | null>(null);
-  const [liveMember, setLiveMember] = useState<Member | null>(null);
+  const [journalMemberId, setJournalMemberId] = useState<string | null>(null);
+  const [journalFocusSessionId, setJournalFocusSessionId] = useState<string | null>(null);
   const [showAddSession, setShowAddSession] = useState(false);
   const [showAddMember, setShowAddMember] = useState(false);
   const [showChangePassword, setShowChangePassword] = useState(false);
@@ -107,6 +107,13 @@ export default function TrainerDashboard() {
     [sessions, selectedDate]
   );
 
+  /* 운동일지 탭에 처음 진입했을 때 선택된 회원이 없으면 첫 활성 회원을 기본으로 띄워줌 */
+  useEffect(() => {
+    if (activeTab !== "journal" || journalMemberId || members.length === 0) return;
+    const firstActive = members.find((m) => m.total_sessions - m.used_sessions > 0);
+    setJournalMemberId((firstActive ?? members[0]).id);
+  }, [activeTab, journalMemberId, members]);
+
   const filteredMembers = useMemo(() => {
     const q = memberSearch.trim().toLowerCase();
     return members.filter((m) => {
@@ -160,7 +167,9 @@ export default function TrainerDashboard() {
               TRAINER
             </p>
             <h1 className="font-display text-3xl text-ink-0 tracking-wider leading-none">
-              {activeTab === "schedule" ? "스케줄 관리" : activeTab === "members" ? "회원 관리" : "통계"}
+              {activeTab === "schedule" ? "스케줄 관리"
+                : activeTab === "journal" ? "운동일지"
+                : activeTab === "members" ? "회원 관리" : "통계"}
             </h1>
           </div>
           <div className="flex items-center gap-2 mt-1 shrink-0">
@@ -222,8 +231,9 @@ export default function TrainerDashboard() {
                           homework={homework}
                           onUpdate={loadData}
                           onOpenLiveRecord={() => {
-                            setLiveSession(s);
-                            setLiveMember(m);
+                            setJournalMemberId(m.id);
+                            setJournalFocusSessionId(s.id);
+                            setActiveTab("journal");
                           }}
                         />
                       );
@@ -232,6 +242,20 @@ export default function TrainerDashboard() {
                 )}
               </section>
             </div>
+          </div>
+        )}
+
+        {activeTab === "journal" && (
+          <div className="section-stack mt-12">
+            <TrainerJournalSection
+              members={members}
+              sessions={sessions}
+              selectedMemberId={journalMemberId}
+              onSelectMember={setJournalMemberId}
+              focusSessionId={journalFocusSessionId}
+              onFocusConsumed={() => setJournalFocusSessionId(null)}
+              onUpdate={loadData}
+            />
           </div>
         )}
 
@@ -397,19 +421,6 @@ export default function TrainerDashboard() {
       <TrainerBottomNav active={activeTab} onChange={setActiveTab} />
 
       {/* Modals */}
-      {liveSession && liveMember && (
-        <LiveRecordModal
-          session={liveSession}
-          memberId={liveMember.id}
-          memberName={liveMember.name}
-          onClose={() => {
-            setLiveSession(null);
-            setLiveMember(null);
-          }}
-          onSaved={loadData}
-        />
-      )}
-
       {showAddSession && (
         <AddSessionModal
           members={members}

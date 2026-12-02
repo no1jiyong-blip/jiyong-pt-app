@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { parseWorkoutKeywordSpec } from "@/lib/parseWorkoutSpec";
+import { parseWorkoutKeywordSpec, formatWorkoutSpec } from "@/lib/parseWorkoutSpec";
 
 export interface ExerciseSetRow {
   id: string;
@@ -86,7 +86,8 @@ function ProgramRow({
   onRemove: () => void;
 }) {
   const listId = `ex-opt-${row.id}`;
-  const [quickSpecText, setQuickSpecText] = useState("");
+  // 기존 값이 있으면 "80kg 8회 4세트" 형태로 초기 표시 — 신규 행은 빈 칸에서 시작
+  const [quickSpecText, setQuickSpecText] = useState(() => formatWorkoutSpec(row));
 
   /* 빠른 입력 — "80kg 8회 4세트" 같은 자연스러운 표기를 바로 중량/횟수/세트로 반영 */
   const handleQuickSpecChange = (value: string) => {
@@ -128,42 +129,15 @@ function ProgramRow({
         </button>
       </div>
 
-      {/* 빠른 입력 — 예: "80kg 8회 4세트" 또는 "100kg 5x5" */}
+      {/* 중량·횟수·세트 한 줄 입력 — 예: "80kg 8회 4세트" 또는 "10회 3세트" */}
       <input
         type="text"
         value={quickSpecText}
         onChange={(e) => handleQuickSpecChange(e.target.value)}
-        placeholder="빠른 입력 (예: 80kg 8회 4세트 또는 12회 3세트)"
-        className="pt-input text-xs"
-        style={{ padding: "8px 12px" }}
+        placeholder="중량·횟수·세트 입력 (예: 80kg 8회 4세트)"
+        className="pt-input text-sm tabular-nums"
+        style={{ padding: "10px 12px" }}
       />
-
-      <div className="grid grid-cols-3 gap-2">
-        {(
-          [
-            ["weightKg", "중량 (kg)", "decimal"],
-            ["reps", "횟수 (회)", "numeric"],
-            ["sets", "세트", "numeric"],
-          ] as const
-        ).map(([key, label, mode]) => (
-          <label key={key} className="flex flex-col gap-1">
-            <span className="text-[10px] font-cond text-ink-3 leading-none">{label}</span>
-            <input
-              type="number"
-              inputMode={mode}
-              value={row[key]}
-              onChange={(e) =>
-                onChange({
-                  ...row,
-                  [key]: e.target.value === "" ? "" : Number(e.target.value),
-                })
-              }
-              className="pt-input text-center tabular-nums"
-              style={{ minHeight: 40, padding: "8px 6px", fontSize: 13 }}
-            />
-          </label>
-        ))}
-      </div>
 
       {/* 수행 점수(0~100) + 빠른 점수 칩 — 트레이너 전용 */}
       <div className="flex items-center justify-between gap-2">
@@ -210,7 +184,7 @@ function ProgramRow({
           type="text"
           value={row.feedback}
           onChange={(e) => onChange({ ...row, feedback: e.target.value })}
-          placeholder="종목 피드백 (작게 메모)"
+          placeholder="피드백 (회원 공개)"
           className="pt-input text-xs"
           style={{ padding: "8px 12px" }}
         />
@@ -218,7 +192,7 @@ function ProgramRow({
           type="text"
           value={row.note}
           onChange={(e) => onChange({ ...row, note: e.target.value })}
-          placeholder="종목 특이사항 (예: TFL 단축, 좌측 약화)"
+          placeholder="특이사항 (트레이너 비공개)"
           className="pt-input text-xs"
           style={{ padding: "8px 12px" }}
         />
