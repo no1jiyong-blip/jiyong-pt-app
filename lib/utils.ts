@@ -46,6 +46,17 @@ export function addMonthsISO(baseISO: string, months: number): string {
   return `${y}-${m}-${day}`;
 }
 
+/** 기준 날짜(ISO)에서 N일 뒤 날짜를 ISO로 — 다음 주 프로그램 플래너에서 새 예정 회차 슬롯의
+    기본 날짜(마지막 예정 회차 + 7일)를 계산할 때 사용 */
+export function addDaysISO(baseISO: string, days: number): string {
+  const d = new Date(`${baseISO}T00:00:00`);
+  d.setDate(d.getDate() + days);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
 export function getWeekStartISO(): string {
   const d = new Date();
   const day = d.getDay();

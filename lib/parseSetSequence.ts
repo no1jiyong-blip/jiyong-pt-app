@@ -127,3 +127,18 @@ export function formatWorkoutSpec(spec: {
   if (spec.sets !== "") parts.push(`${spec.sets}세트`);
   return parts.join(" ");
 }
+
+/** DB에 저장된 중량/횟수/세트(number | null)를 "115kg × 8회 · 4세트"처럼 한 줄로 압축 —
+    운동일지 카드의 종목 리스트에서 "중량 - · 횟수 - · 세트 -" 같은 중복 라벨 대신 사용 */
+export function formatCompactSpec(spec: {
+  weightKg: number | null;
+  reps: number | null;
+  sets: number | null;
+}): string {
+  const weightReps: string[] = [];
+  if (spec.weightKg != null) weightReps.push(`${spec.weightKg}kg`);
+  if (spec.reps != null) weightReps.push(`${spec.reps}회`);
+  const main = weightReps.join(" × ");
+  if (spec.sets != null) return main ? `${main} · ${spec.sets}세트` : `${spec.sets}세트`;
+  return main;
+}

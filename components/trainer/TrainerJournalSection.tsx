@@ -7,6 +7,7 @@ import type { Member, Session, ExerciseRecord } from "@/lib/types";
 import { getTodayISO } from "@/lib/utils";
 import { JournalMemberSelector, type JournalMemberOption } from "@/components/trainer/JournalMemberSelector";
 import { TrainerWorkoutJournalHub } from "@/components/trainer/TrainerWorkoutJournalHub";
+import { NextWeekProgramPlanner } from "@/components/trainer/NextWeekProgramPlanner";
 import { LiveRecordModal, type LiveRecordModalMode } from "@/components/trainer/LiveRecordModal";
 
 interface Props {
@@ -30,9 +31,12 @@ export function TrainerJournalSection({
   const selectedMember = members.find((m) => m.id === selectedMemberId) ?? null;
   const memberSessions = selectedMemberId ? sessions.filter((s) => s.member_id === selectedMemberId) : [];
   const completedSessions = memberSessions.filter((s) => s.status === "completed");
-  const nextUpcoming = [...memberSessions]
+  // 다음 주 프로그램 플래너용 — 예정된(아직 안 지난) 회차를 날짜순으로 최대 5개까지
+  const upcomingSessions = [...memberSessions]
     .filter((s) => s.status === "scheduled" && s.date >= getTodayISO())
-    .sort((a, b) => a.date.localeCompare(b.date))[0] ?? null;
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .slice(0, 5);
+  const maxSessionNumber = memberSessions.reduce((max, s) => Math.max(max, s.session_number ?? 0), 0);
 
   const memberOptions: JournalMemberOption[] = members.map((m) => ({
     id: m.id, name: m.name, isActive: m.total_sessions - m.used_sessions > 0,
@@ -77,12 +81,6 @@ export function TrainerJournalSection({
     openDraft(latest.id);
   };
 
-  const saveNextPlan = async (plan: string) => {
-    if (!nextUpcoming) { alert("예정된 다음 수업이 없어 지정할 수 없습니다"); return; }
-    await supabase.from("sessions").update({ title: plan.trim() || null }).eq("id", nextUpcoming.id);
-    onUpdate();
-  };
-
   return (
     <div className="px-6 flex flex-col gap-6">
       <JournalMemberSelector members={memberOptions} selectedMemberId={selectedMemberId} onSelectMember={onSelectMember} />
@@ -92,16 +90,24 @@ export function TrainerJournalSection({
       ) : loadingRecords ? (
         <div className="py-12 text-center"><Loader2 className="animate-spin text-volt mx-auto" size={24} /></div>
       ) : (
-        <TrainerWorkoutJournalHub
-          key={selectedMember.id}
-          sessions={completedSessions}
-          recordsBySession={recordsBySession}
-          nextPlanValue={nextUpcoming?.title ?? ""}
-          onCreateNew={() => openDraft()}
-          onImportFromLatest={importFromLatest}
-          onEditSession={(s) => setModalMode({ type: "edit", session: s })}
-          onSaveNextPlan={saveNextPlan}
-        />
+        <>
+          <NextWeekProgramPlanner
+            key={`plan-${selectedMember.id}`}
+            memberId={selectedMember.id}
+            upcomingSessions={upcomingSessions}
+            recordsBySession={recordsBySession}
+            maxSessionNumber={maxSessionNumber}
+            onUpdate={onUpdate}
+          />
+          <TrainerWorkoutJournalHub
+            key={selectedMember.id}
+            sessions={completedSessions}
+            recordsBySession={recordsBySession}
+            onCreateNew={() => openDraft()}
+            onImportFromLatest={importFromLatest}
+            onEditSession={(s) => setModalMode({ type: "edit", session: s })}
+          />
+        </>
       )}
 
       {modalMode && selectedMember && (

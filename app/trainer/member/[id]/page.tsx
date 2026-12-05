@@ -606,19 +606,6 @@ function WorkoutTab({
   /* 예정된 수업(출석 처리 대기) / 완료된 운동일지 — 역할이 다르므로 섹션을 분리해서 다룸 */
   const upcomingSessions = sessions.filter((s) => s.status !== "completed");
   const completedSessions = sessions.filter((s) => s.status === "completed");
-  const nextUpcomingSession = [...upcomingSessions]
-    .filter((s) => s.status === "scheduled" && s.date >= getTodayISO())
-    .sort((a, b) => a.date.localeCompare(b.date))[0] ?? null;
-
-  /* 다음 수업 예정 프로그램 지정 — 가장 가까운 예정 회차의 제목에 반영(회원 앱 "다음 수업" 카드와 동일한 연결) */
-  const saveNextPlan = async (plan: string) => {
-    if (!nextUpcomingSession) {
-      alert("예정된 다음 수업이 없어 지정할 수 없습니다");
-      return;
-    }
-    await supabase.from("sessions").update({ title: plan.trim() || null }).eq("id", nextUpcomingSession.id);
-    onUpdate();
-  };
 
   /* 직전 회차 불러오기 — 새 수업을 만들고 가장 최근 완료 회차의 종목·중량·세트를 그대로 복사 */
   const importFromLatest = async () => {
@@ -954,11 +941,9 @@ function WorkoutTab({
         <TrainerWorkoutJournalHub
           sessions={completedSessions}
           recordsBySession={recordsBySession}
-          nextPlanValue={nextUpcomingSession?.title ?? ""}
           onCreateNew={() => setShowNewSession(true)}
           onImportFromLatest={importFromLatest}
           onEditSession={onEditSession}
-          onSaveNextPlan={saveNextPlan}
         />
       </section>
 

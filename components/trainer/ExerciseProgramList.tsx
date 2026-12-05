@@ -32,12 +32,15 @@ function clampScore(raw: string): number | "" {
 export function ExerciseProgramList({
   exercises,
   exerciseOptions,
+  showScore = true,
   onAdd,
   onChangeRow,
   onRemoveRow,
 }: {
   exercises: ExerciseSetRow[];
   exerciseOptions: readonly string[];
+  // 다음 주 프로그램 플래너처럼 "목표 세트"만 미리 잡아둘 때는 수행 점수가 아직 의미가 없으므로 숨김
+  showScore?: boolean;
   onAdd: () => void;
   onChangeRow: (id: string, next: ExerciseSetRow) => void;
   onRemoveRow: (id: string) => void;
@@ -64,6 +67,7 @@ export function ExerciseProgramList({
             row={row}
             index={idx}
             exerciseOptions={exerciseOptions}
+            showScore={showScore}
             onChange={(next) => onChangeRow(row.id, next)}
             onRemove={() => onRemoveRow(row.id)}
           />
@@ -77,12 +81,14 @@ function ProgramRow({
   row,
   index,
   exerciseOptions,
+  showScore,
   onChange,
   onRemove,
 }: {
   row: ExerciseSetRow;
   index: number;
   exerciseOptions: readonly string[];
+  showScore: boolean;
   onChange: (next: ExerciseSetRow) => void;
   onRemove: () => void;
 }) {
@@ -162,46 +168,48 @@ function ProgramRow({
         style={{ height: 36, minHeight: 0, padding: "0 12px", lineHeight: "36px" }}
       />
 
-      {/* 수행 점수(40~100) + 빠른 점수 칩 — 높이·중앙선을 맞춰 한 줄로 정렬 */}
-      <div className="flex items-center justify-between gap-2.5">
-        <div className="flex items-center gap-1.5 text-xs font-cond text-ink-3 shrink-0">
-          <span>점수</span>
-          <input
-            type="number"
-            inputMode="numeric"
-            min={40}
-            max={100}
-            value={row.score}
-            onChange={(e) => onChange({ ...row, score: clampScore(e.target.value) })}
-            placeholder="점수"
-            className="pt-input-flat text-center tabular-nums font-cond font-bold text-volt"
-            style={{ width: 56, height: 32, minHeight: 0, padding: "0 4px", fontSize: 12, lineHeight: "32px" }}
-          />
-          <span className="text-[11px] font-cond text-ink-4">점</span>
+      {/* 수행 점수(40~100) + 빠른 점수 칩 — 높이·중앙선을 맞춰 한 줄로 정렬. 계획 단계(목표 세트)에서는 숨김 */}
+      {showScore && (
+        <div className="flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-1.5 text-xs font-cond text-ink-3 shrink-0">
+            <span>점수</span>
+            <input
+              type="number"
+              inputMode="numeric"
+              min={40}
+              max={100}
+              value={row.score}
+              onChange={(e) => onChange({ ...row, score: clampScore(e.target.value) })}
+              placeholder="점수"
+              className="pt-input-flat text-center tabular-nums font-cond font-bold text-volt"
+              style={{ width: 56, height: 32, minHeight: 0, padding: "0 4px", fontSize: 12, lineHeight: "32px" }}
+            />
+            <span className="text-[11px] font-cond text-ink-4">점</span>
+          </div>
+          <div className="flex items-center gap-1 shrink-0">
+            {SCORE_PRESETS.map((preset) => {
+              const active = row.score === preset;
+              return (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => onChange({ ...row, score: preset })}
+                  className="flex items-center justify-center rounded-md text-[11px] font-cond font-bold tabular-nums transition-colors"
+                  style={{
+                    height: 32,
+                    width: 30,
+                    ...(active
+                      ? { background: "rgba(211,255,82,0.15)", color: "var(--volt)" }
+                      : { background: "transparent", color: "var(--ink-4)" }),
+                  }}
+                >
+                  {preset}
+                </button>
+              );
+            })}
+          </div>
         </div>
-        <div className="flex items-center gap-1 shrink-0">
-          {SCORE_PRESETS.map((preset) => {
-            const active = row.score === preset;
-            return (
-              <button
-                key={preset}
-                type="button"
-                onClick={() => onChange({ ...row, score: preset })}
-                className="flex items-center justify-center rounded-md text-[11px] font-cond font-bold tabular-nums transition-colors"
-                style={{
-                  height: 32,
-                  width: 30,
-                  ...(active
-                    ? { background: "rgba(211,255,82,0.15)", color: "var(--volt)" }
-                    : { background: "transparent", color: "var(--ink-4)" }),
-                }}
-              >
-                {preset}
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      )}
     </div>
   );
 }

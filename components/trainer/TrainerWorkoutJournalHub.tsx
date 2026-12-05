@@ -4,15 +4,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, History, Plus, Search } from "lucide-react";
 import type { Session, ExerciseRecord } from "@/lib/types";
 import { formatShortKoreanDate } from "@/lib/utils";
+import { formatCompactSpec } from "@/lib/parseSetSequence";
 
 interface Props {
   sessions: Session[]; // 완료된 회차만 (status === "completed")
   recordsBySession: Record<string, ExerciseRecord[]>;
-  nextPlanValue: string;
   onCreateNew: () => void;
   onImportFromLatest: () => void;
   onEditSession: (s: Session) => void;
-  onSaveNextPlan: (plan: string) => void;
 }
 
 type MonthFilterMode = "this_month" | "last_month" | "all";
@@ -38,17 +37,15 @@ function matchesKeyword(session: Session, records: ExerciseRecord[], rawQuery: s
 
 /* 관리자 운동일지 허브 — 최신 회차가 위, 월별 필터·날짜 스트립·제목/종목 키워드 검색으로
    원하는 회차를 빠르게 찾고, 종목별 상세(점수)와 세션 공통 피드백(공개)·특이사항(비공개,
-   테스트 메모 포함)·근육 케어(비공개)를 펼쳐 확인. 새 운동일지 작성·직전 회차 불러오기·수정·
-   다음 수업 예정 프로그램 지정을 한 화면에서 처리. 숙제 관리/개인 운동 모니터링 피드는
-   다루지 않는 순수 운동일지 전용 화면 */
+   테스트 메모 포함)·근육 케어(비공개)를 펼쳐 확인. 새 운동일지 작성·직전 회차 불러오기·수정을
+   한 화면에서 처리. 다음 수업 프로그램 계획은 상단 NextWeekProgramPlanner가 전담하므로
+   여기서는 다루지 않는다. 숙제 관리/개인 운동 모니터링 피드도 없는 순수 운동일지 전용 화면 */
 export function TrainerWorkoutJournalHub({
   sessions,
   recordsBySession,
-  nextPlanValue,
   onCreateNew,
   onImportFromLatest,
   onEditSession,
-  onSaveNextPlan,
 }: Props) {
   const [monthMode, setMonthMode] = useState<MonthFilterMode>("all");
   const [customMonth, setCustomMonth] = useState<string | null>(null);
@@ -61,15 +58,12 @@ export function TrainerWorkoutJournalHub({
     );
     return sorted[0] ? { [sorted[0].id]: true } : {};
   });
-  const [planDraft, setPlanDraft] = useState(nextPlanValue);
   // 최신 회차 id를 추적 — "새 운동일지"/"직전 불러오기"로 새 회차가 추가되면 그 회차만 추가로 펼쳐준다
   const latestIdRef = useRef<string | null>(
     [...sessions].sort((a, b) =>
       a.date === b.date ? (b.session_number ?? 0) - (a.session_number ?? 0) : b.date.localeCompare(a.date)
     )[0]?.id ?? null
   );
-
-  useEffect(() => setPlanDraft(nextPlanValue), [nextPlanValue]);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
@@ -306,7 +300,6 @@ export function TrainerWorkoutJournalHub({
         <div className="flex flex-col gap-2.5">
           {visibleSessions.map((s) => {
             const isExpanded = !!expandedIds[s.id];
-            const isLatest = latest?.id === s.id;
             const records = recordsBySession[s.id] ?? [];
 
             return (
@@ -358,71 +351,38 @@ export function TrainerWorkoutJournalHub({
                       </p>
                     )}
 
-                    {/* 종목별 상세 전체 펼침 + 검색 키워드 매칭 종목 강조 */}
-                    <div className="flex flex-col gap-2">
-                      {records.length === 0 ? (
-                        <p className="text-xs font-cond text-ink-4 text-center py-2">기록된 종목이 없습니다</p>
-                      ) : (
-                        records.map((r, i) => {
+                    {/* 종목별 상세 — 개별 박스 대신 하나의 리스트 컨테이너 + 구분선으로 압축 */}
+                    {records.length === 0 ? (
+                      <p className="text-xs font-cond text-ink-4 text-center py-2">기록된 종목이 없습니다</p>
+                    ) : (
+                      <div className="rounded-xl overflow-hidden divide-y divide-white/[0.06]" style={{ background: "var(--pt-2)" }}>
+                        {records.map((r, i) => {
                           const isMatchedItem = !!normalizedQuery && r.exercise_name.toLowerCase().includes(normalizedQuery);
+                          const spec = r.description || formatCompactSpec({ weightKg: r.weight, reps: r.reps, sets: r.sets });
                           return (
-                            <div
-                              key={r.id}
-                              className="rounded-xl p-3 flex flex-col gap-1.5"
-                              style={{
-                                background: "var(--pt-2)",
-                                boxShadow: isMatchedItem ? "0 0 0 1px rgba(211,255,82,0.7)" : undefined,
-                              }}
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <div className="flex min-w-0 items-center gap-2">
-                                  <span className="font-cond text-xs tabular-nums text-ink-3 shrink-0">{i + 1}</span>
-                                  <span
+                            <div key={r.id} className="flex items-center justify-between gap-2 px-3 py-2.5">
+                              <div className="flex min-w-0 flex-1 items-center gap-2">
+                                <span className="font-cond text-xs tabular-nums text-ink-3 shrink-0">{i + 1}</span>
+                                <div className="min-w-0 flex-1">
+                                  <p
                                     className="truncate text-sm font-cond font-bold"
                                     style={{ color: isMatchedItem ? "var(--volt)" : "var(--ink-0)" }}
                                   >
                                     {r.exercise_name}
-                                  </span>
+                                  </p>
+                                  {spec && (
+                                    <p className="font-cond text-[11px] tabular-nums text-ink-3 truncate">{spec}</p>
+                                  )}
                                 </div>
+                              </div>
+                              {r.score != null && (
                                 <span className="font-mono-num shrink-0 text-sm font-bold tabular-nums text-volt">
-                                  {r.score != null ? `${r.score}점` : "-"}
+                                  {r.score}점
                                 </span>
-                              </div>
-                              <div className="flex flex-wrap gap-2 font-cond text-[11px] tabular-nums text-ink-3">
-                                <span>중량 {r.weight ? `${r.weight}kg` : "-"}</span>
-                                <span>·</span>
-                                <span>횟수 {r.reps ?? "-"}회</span>
-                                <span>·</span>
-                                <span>세트 {r.sets ?? "-"}세트</span>
-                              </div>
-                              {r.description && (
-                                <p className="font-cond text-[11px] tabular-nums text-ink-4">{r.description}</p>
                               )}
                             </div>
                           );
-                        })
-                      )}
-                    </div>
-
-                    {/* 다음 수업 예정 프로그램 지정 — 가장 최신 회차에서만(예정된 다음 수업은 하나뿐이라) */}
-                    {isLatest && (
-                      <div className="flex items-center gap-2 pt-0.5">
-                        <input
-                          type="text"
-                          value={planDraft}
-                          onChange={(e) => setPlanDraft(e.target.value)}
-                          placeholder="다음 수업 예정 프로그램 지정"
-                          className="pt-input min-w-0 flex-1 text-xs"
-                          style={{ padding: "8px 12px" }}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => onSaveNextPlan(planDraft)}
-                          className="tap-haptic shrink-0 rounded-xl px-3 py-2 text-xs font-cond font-bold text-volt"
-                          style={{ background: "var(--pt-1)" }}
-                        >
-                          저장
-                        </button>
+                        })}
                       </div>
                     )}
                   </div>
