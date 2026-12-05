@@ -8,6 +8,7 @@ import { getTodayISO } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { ExerciseProgramList, type ExerciseSetRow } from "@/components/trainer/ExerciseProgramList";
 import { CompactNoteField } from "@/components/trainer/CompactNoteField";
+import { insertExerciseRecordsWithFallback } from "@/lib/exerciseRecords";
 
 /* "edit": 이미 존재하는 회차를 수정 — 저장 즉시 해당 session row를 업데이트.
    "draft": 아직 DB에 아무 것도 생성하지 않은 새 운동일지 — "저장"을 눌러야만
@@ -63,11 +64,13 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
   /* 근육 케어(이완/케어) 내역 — 트레이너 전용, 운동일지에서 한눈에 파악 */
   const [careNote, setCareNote] = useState(mode.type === "edit" ? mode.session.care_note ?? "" : "");
   const [title, setTitle] = useState(mode.type === "edit" ? mode.session.title ?? "" : "");
+  // 새 운동일지(draft)는 날짜를 직접 지정할 수 있음 — 기본값은 오늘. 기존 회차 수정(edit)은 날짜가 이미 고정돼 있어 그대로 표시만 함
+  const [draftDate, setDraftDate] = useState(getTodayISO());
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
 
   const headerSessionNumber = mode.type === "edit" ? mode.session.session_number ?? "?" : mode.nextSessionNumber;
-  const headerDate = mode.type === "edit" ? mode.session.date : getTodayISO();
+  const headerDate = mode.type === "edit" ? mode.session.date : draftDate;
   // effect 재실행 범위를 모드의 실질적인 식별값으로만 한정 — mode 객체 자체는 매 렌더마다 새로 생성돼도 무방
   const modeKey = mode.type === "edit" ? `edit:${mode.session.id}` : `draft:${mode.copyFromSessionId ?? "new"}`;
 
@@ -153,10 +156,15 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
       }
       sessionId = mode.session.id;
     } else {
+      if (!draftDate) {
+        alert("날짜를 선택해 주세요");
+        setSaving(false);
+        return;
+      }
       // "저장"을 누른 이 시점에만 완료 회차를 실제로 생성 + 세션 차감 — 취소 시에는 아무 것도 생기지 않음
       const { data: newSession, error: sessionInsertError } = await supabase.from("sessions").insert({
         member_id: memberId,
-        date: getTodayISO(),
+        date: draftDate,
         status: "completed",
         session_number: mode.nextSessionNumber,
         title: title.trim() || null,
@@ -187,26 +195,14 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
       console.error("[LiveRecordModal] exercise_records delete failed:", deleteRecordsError);
     }
 
-    const validRows = rows.filter((r) => r.name.trim());
-    if (validRows.length > 0) {
-      const { error: insertRecordsError } = await supabase.from("exercise_records").insert(
-        validRows.map((r) => ({
-          session_id: sessionId,
-          exercise_name: r.name.trim(),
-          weight: r.weightKg === "" ? null : r.weightKg,
-          reps: r.reps === "" ? null : r.reps,
-          sets: r.sets === "" ? null : r.sets,
-          score: r.score === "" ? null : r.score,
-          // 세트별 흐름 요약("40kg×12회 · 50kg×8회") — 통계용 weight/reps/sets와 별개로 보존
-          description: r.setSequenceSummary || null,
-        }))
-      );
-      if (insertRecordsError) {
-        console.error("[LiveRecordModal] exercise_records insert failed:", insertRecordsError);
-        alert(`종목 저장에 실패했습니다. 세션 메모는 저장됐지만 종목이 비어 있을 수 있습니다.\n${insertRecordsError.message}\n다시 시도해 주세요.`);
-        setSaving(false);
-        return; // 모달을 닫지 않고 그대로 두어 트레이너가 즉시 재시도할 수 있게 함
-      }
+    // score/description 컬럼이 아직 DB에 반영되지 않은 경우(PGRST204) 자동으로 컬럼을
+    // 줄여 재시도 — 마이그레이션 적용 전에도 종목 기록 자체는 유실되지 않게 함
+    const { error: insertRecordsError } = await insertExerciseRecordsWithFallback(sessionId, rows);
+    if (insertRecordsError) {
+      console.error("[LiveRecordModal] exercise_records insert failed:", insertRecordsError);
+      alert(`종목 저장에 실패했습니다. 세션 메모는 저장됐지만 종목이 비어 있을 수 있습니다.\n${insertRecordsError.message}\n다시 시도해 주세요.`);
+      setSaving(false);
+      return; // 모달을 닫지 않고 그대로 두어 트레이너가 즉시 재시도할 수 있게 함
     }
 
     setSaving(false);
@@ -240,14 +236,27 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
           </button>
         </div>
 
-        {/* 본문 — flex-1 overflow-y-auto로 스크롤, 헤더/하단 CTA는 고정 */}
-        <div className="flex-1 overflow-y-auto px-5 pb-5 flex flex-col gap-4">
+        {/* 본문 — flex-1 overflow-y-auto로 스크롤, 헤더/하단 CTA는 고정. 하단 CTA와 겹치지 않게 여유 패딩 */}
+        <div className="flex-1 overflow-y-auto px-5 pb-8 flex flex-col gap-4">
           {loading ? (
             <div className="py-12 text-center">
               <Loader2 className="animate-spin text-volt mx-auto" size={28} />
             </div>
           ) : (
             <>
+              {/* 날짜 지정 — 새 운동일지(draft)만: 오늘이 아닌 날로 미리 생성할 수 있게 */}
+              {mode.type === "draft" && (
+                <Field label="날짜">
+                  <input
+                    type="date"
+                    value={draftDate}
+                    onChange={(e) => setDraftDate(e.target.value)}
+                    className="pt-input-slim"
+                    style={{ ...SLIM_INPUT_STYLE, colorScheme: "dark" }}
+                  />
+                </Field>
+              )}
+
               {/* 운동 프로그램 제목 */}
               <Field label="운동 프로그램 제목">
                 <Input
@@ -294,9 +303,18 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
           )}
         </div>
 
-        {/* 하단 CTA — shrink-0로 항상 바닥에 고정, 상단 X 닫기가 있으므로 취소 버튼은 없음 */}
+        {/* 하단 CTA — shrink-0로 항상 바닥에 고정, 상단 X 닫기가 있으므로 취소 버튼은 없음.
+            safe-area-inset-bottom이 0인 기기에서도 최소 여백이 보장되도록 더해서 계산
+            (기존 .safe-pb는 padding-bottom을 통째로 inset 값으로 "교체"해 버려서
+            홈 인디케이터가 없는/작은 기기에서는 여백이 아예 사라지는 문제가 있었음) */}
         {!loading && (
-          <div className="shrink-0 p-5 pt-3 safe-pb" style={{ borderTop: "1px solid rgba(255,255,255,0.05)" }}>
+          <div
+            className="shrink-0 px-5 pt-3"
+            style={{
+              borderTop: "1px solid rgba(255,255,255,0.05)",
+              paddingBottom: "calc(16px + env(safe-area-inset-bottom))",
+            }}
+          >
             <button
               onClick={save}
               disabled={saving}

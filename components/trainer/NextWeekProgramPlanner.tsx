@@ -1,12 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { ChevronDown, ChevronUp, Plus } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { ALL_EXERCISES, type Session, type ExerciseRecord } from "@/lib/types";
 import { addDaysISO, formatShortKoreanDate, getTodayISO } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { ExerciseProgramList, type ExerciseSetRow } from "@/components/trainer/ExerciseProgramList";
+import { insertExerciseRecordsWithFallback } from "@/lib/exerciseRecords";
 
 const MAX_SLOTS = 5;
 
@@ -41,14 +42,36 @@ export function NextWeekProgramPlanner({
 }) {
   const [expanded, setExpanded] = useState(false);
   const [addingSlot, setAddingSlot] = useState(false);
+  const [newSlotDate, setNewSlotDate] = useState(() =>
+    addDaysISO(upcomingSessions[upcomingSessions.length - 1]?.date ?? getTodayISO(), 7)
+  );
+
+  // 회차 번호가 null/비어 있는 레거시 예정 회차도 날짜순으로 빈 번호를 채워 "?회차"로 보이지 않게 함
+  const displayNumberById = useMemo(() => {
+    const map = new Map<string, number>();
+    let next = maxSessionNumber + 1;
+    upcomingSessions.forEach((s) => {
+      if (s.session_number != null) {
+        map.set(s.id, s.session_number);
+        next = s.session_number + 1;
+      } else {
+        map.set(s.id, next);
+        next += 1;
+      }
+    });
+    return map;
+  }, [upcomingSessions, maxSessionNumber]);
 
   const addSlot = async () => {
     if (upcomingSessions.length >= MAX_SLOTS || addingSlot) return;
+    if (!newSlotDate) {
+      alert("날짜를 선택해 주세요");
+      return;
+    }
     setAddingSlot(true);
-    const lastDate = upcomingSessions[upcomingSessions.length - 1]?.date ?? getTodayISO();
     const { error } = await supabase.from("sessions").insert({
       member_id: memberId,
-      date: addDaysISO(lastDate, 7),
+      date: newSlotDate,
       status: "scheduled",
       session_number: maxSessionNumber + 1,
     });
@@ -56,6 +79,7 @@ export function NextWeekProgramPlanner({
       console.error("[NextWeekProgramPlanner] slot insert failed:", error);
       alert(`예정 회차 추가에 실패했습니다.\n${error.message}`);
     } else {
+      setNewSlotDate(addDaysISO(newSlotDate, 7));
       onUpdate();
     }
     setAddingSlot(false);
@@ -79,28 +103,38 @@ export function NextWeekProgramPlanner({
         <div className="flex flex-col gap-2.5 px-3 pb-3 anim-fade-slide">
           {upcomingSessions.length === 0 ? (
             <p className="text-xs font-cond text-ink-4 text-center py-3">
-              예정된 회차가 없습니다. 아래에서 회차를 추가해 미리 설계해 보세요.
+              예정된 회차가 없습니다. 아래에서 날짜를 지정해 미리 설계해 보세요.
             </p>
           ) : (
             upcomingSessions.map((s) => (
               <PlanSlotCard
                 key={s.id}
                 session={s}
+                displayNumber={displayNumberById.get(s.id) ?? null}
                 records={recordsBySession[s.id] ?? []}
                 onSaved={onUpdate}
               />
             ))
           )}
           {upcomingSessions.length < MAX_SLOTS && (
-            <button
-              type="button"
-              onClick={addSlot}
-              disabled={addingSlot}
-              className="tap-haptic flex items-center justify-center gap-1 rounded-xl py-2.5 text-xs font-cond font-bold text-volt"
-              style={{ background: "var(--pt-3)" }}
-            >
-              <Plus size={12} strokeWidth={3} /> {addingSlot ? "추가 중..." : "예정 회차 추가"}
-            </button>
+            <div className="flex items-center gap-2">
+              <input
+                type="date"
+                value={newSlotDate}
+                onChange={(e) => setNewSlotDate(e.target.value)}
+                className="pt-input-slim min-w-0 flex-1 text-xs tabular-nums"
+                style={{ height: 36, minHeight: 0, borderRadius: 10, border: "none", background: "var(--pt-3)", padding: "0 10px", lineHeight: "36px", colorScheme: "dark" }}
+              />
+              <button
+                type="button"
+                onClick={addSlot}
+                disabled={addingSlot}
+                className="tap-haptic flex shrink-0 items-center justify-center gap-1 rounded-xl px-3 text-xs font-cond font-bold text-volt"
+                style={{ background: "var(--pt-3)", height: 36 }}
+              >
+                <Plus size={12} strokeWidth={3} /> {addingSlot ? "추가 중..." : "예정 회차 추가"}
+              </button>
+            </div>
           )}
         </div>
       )}
@@ -110,10 +144,12 @@ export function NextWeekProgramPlanner({
 
 function PlanSlotCard({
   session,
+  displayNumber,
   records,
   onSaved,
 }: {
   session: Session;
+  displayNumber: number | null;
   records: ExerciseRecord[];
   onSaved: () => void;
 }) {
@@ -149,24 +185,14 @@ function PlanSlotCard({
       console.error("[NextWeekProgramPlanner] exercise_records delete failed:", deleteError);
     }
 
-    const validRows = rows.filter((r) => r.name.trim());
-    if (validRows.length > 0) {
-      const { error: insertError } = await supabase.from("exercise_records").insert(
-        validRows.map((r) => ({
-          session_id: session.id,
-          exercise_name: r.name.trim(),
-          weight: r.weightKg === "" ? null : r.weightKg,
-          reps: r.reps === "" ? null : r.reps,
-          sets: r.sets === "" ? null : r.sets,
-          description: r.setSequenceSummary || null,
-        }))
-      );
-      if (insertError) {
-        console.error("[NextWeekProgramPlanner] exercise_records insert failed:", insertError);
-        alert(`예정 종목 저장에 실패했습니다.\n${insertError.message}`);
-        setSaving(false);
-        return;
-      }
+    // score/description 컬럼이 아직 DB에 반영되지 않은 경우(PGRST204) 자동으로 컬럼을
+    // 줄여 재시도 — 마이그레이션 적용 전에도 예정 종목 자체는 유실되지 않게 함
+    const { error: insertError } = await insertExerciseRecordsWithFallback(session.id, rows);
+    if (insertError) {
+      console.error("[NextWeekProgramPlanner] exercise_records insert failed:", insertError);
+      alert(`예정 종목 저장에 실패했습니다.\n${insertError.message}`);
+      setSaving(false);
+      return;
     }
 
     setSaving(false);
@@ -177,7 +203,7 @@ function PlanSlotCard({
   return (
     <div className="rounded-xl p-3 flex flex-col gap-2.5" style={{ background: "var(--pt-3)" }}>
       <span className="font-cond text-xs font-bold tabular-nums text-ink-3">
-        {session.session_number ?? "?"}회차 · {formatShortKoreanDate(session.date)}
+        {displayNumber ?? session.session_number ?? "?"}회차 · {formatShortKoreanDate(session.date)}
       </span>
 
       <Input
