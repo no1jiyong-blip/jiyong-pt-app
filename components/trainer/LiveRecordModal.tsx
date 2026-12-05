@@ -248,19 +248,22 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
         {/* Drag handle */}
         <div className="md:hidden mx-auto rounded-full" style={{ width: 40, height: 4, backgroundColor: "var(--pt-5)" }} />
 
-        {/* 헤더 — 회차·날짜 */}
+        {/* 헤더 — 라벨/타이틀/회차·날짜를 위계별로 분리 */}
         <div className="flex items-start justify-between gap-3">
-          <div className="flex flex-col gap-2 min-w-0">
-            <p className="text-xs text-volt font-cond font-bold tracking-wider leading-none uppercase">새 운동일지</p>
-            <h3 className="font-display text-2xl text-ink-0 tracking-wider leading-none truncate">
-              {memberName} · {headerSessionNumber}회차 · {headerDate}
+          <div className="flex flex-col gap-1 min-w-0">
+            <p className="text-[11px] text-ink-3 font-cond font-bold tracking-wider leading-none uppercase">새 운동일지</p>
+            <h3 className="font-display text-2xl text-ink-0 tracking-wide leading-none truncate mt-0.5">
+              {memberName}
             </h3>
+            <p className="font-cond text-xs tabular-nums text-ink-3 leading-none">
+              {headerSessionNumber}회차 · {headerDate.replace(/-/g, ".")}
+            </p>
           </div>
           <button
             onClick={onClose}
-            className="w-9 h-9 rounded-full bg-pt-2 hover:bg-pt-4 flex items-center justify-center text-ink-2 shrink-0"
+            className="p-1.5 -m-1.5 text-ink-3 hover:text-ink-0 transition-colors shrink-0"
           >
-            <X size={14} />
+            <X size={18} />
           </button>
         </div>
 
@@ -276,6 +279,7 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
                 placeholder="예: 가슴 운동의 날"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
+                className="pt-input-slim"
                 style={SLIM_INPUT_STYLE}
               />
             </Field>
@@ -289,69 +293,66 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
               onRemoveRow={(id) => setRows((p) => p.filter((r) => r.id !== id))}
             />
 
-            {/* 세션 공통 메모 3종 — 피드백(공개, 볼트 톤) / 특이사항·근육 케어(비공개, 차분한 회색) */}
+            {/* 세션 공통 메모 3종 — 라벨 색은 모두 동일(--ink-2)하게 통일하고,
+                공개/비공개 구분은 placeholder 문구로만 전달 */}
             <div className="flex flex-col gap-2">
               <CompactNoteField
                 label="피드백"
-                color="var(--volt)"
-                placeholder="이번 수업 공개 피드백"
+                placeholder="공개 · 이번 수업 피드백"
                 value={feedback}
                 onChange={setFeedback}
               />
               <CompactNoteField
                 label="특이사항"
-                color="var(--ink-3)"
-                placeholder="비공개 특이사항 및 테스트 메모"
+                placeholder="비공개 · 특이사항 및 테스트 메모"
                 value={privateNote}
                 onChange={setPrivateNote}
               />
               <CompactNoteField
                 label="근육 케어"
-                color="var(--ink-3)"
-                placeholder="예: 좌측 승모근 이완, 고관절 가동성 케어"
+                placeholder="비공개 · 예: 좌측 승모근 이완, 고관절 가동성"
                 value={careNote}
                 onChange={setCareNote}
               />
             </div>
 
-            {/* 다음 수업 예정 프로그램 — 접기/펼치기 */}
-            <div className="flex flex-col gap-2">
-              <button
-                type="button"
-                onClick={() => setShowNextProgram((v) => !v)}
-                className="tap-haptic flex items-center justify-between gap-3 w-full text-left"
-              >
-                <FieldLabel label="다음 수업 예정 프로그램" />
-                {showNextProgram ? <ChevronUp size={14} className="text-ink-3 shrink-0" /> : <ChevronDown size={14} className="text-ink-3 shrink-0" />}
-              </button>
-              {!nextSessionId ? (
-                <p className="text-[11px] font-cond text-ink-4 leading-relaxed">
-                  예정된 다음 수업이 없어 지정할 수 없습니다
-                </p>
-              ) : !showNextProgram ? (
-                <p className="text-[11px] font-cond text-ink-4 leading-relaxed truncate">
-                  {nextFocus || nextExercisesText ? `${nextFocus || "포커스 미지정"}${nextExercisesText ? ` · ${nextExercisesText}` : ""}` : "탭해서 다음 수업 프로그램을 지정하세요"}
-                </p>
-              ) : (
-                <div className="flex flex-col gap-1.5 anim-fade-slide">
-                  <Input
-                    placeholder="다음 수업 포커스 (예: 하체 집중)"
-                    value={nextFocus}
-                    onChange={(e) => setNextFocus(e.target.value)}
-                    style={SLIM_INPUT_STYLE}
-                  />
-                  <CompactNoteField
-                    label="예정 종목"
-                    placeholder="쉼표로 구분해 입력 (예: 스쿼트, 레그프레스, 런지)"
-                    value={nextExercisesText}
-                    onChange={setNextExercisesText}
-                  />
-                  <p className="text-[10px] font-cond text-ink-4 leading-none">
-                    저장하면 회원 앱 "다음 수업" 카드에 바로 반영됩니다
+            {/* 다음 수업 예정 프로그램 — 예정된 다음 수업이 있을 때만 노출 (접기/펼치기) */}
+            {nextSessionId && (
+              <div className="flex flex-col gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowNextProgram((v) => !v)}
+                  className="tap-haptic flex items-center justify-between gap-3 w-full text-left"
+                >
+                  <FieldLabel label="다음 수업 예정 프로그램" />
+                  {showNextProgram ? <ChevronUp size={14} className="text-ink-3 shrink-0" /> : <ChevronDown size={14} className="text-ink-3 shrink-0" />}
+                </button>
+                {!showNextProgram ? (
+                  <p className="text-[11px] font-cond text-ink-4 leading-relaxed truncate">
+                    {nextFocus || nextExercisesText ? `${nextFocus || "포커스 미지정"}${nextExercisesText ? ` · ${nextExercisesText}` : ""}` : "탭해서 다음 수업 프로그램을 지정하세요"}
                   </p>
-                </div>
-              )}
-            </div>
+                ) : (
+                  <div className="flex flex-col gap-1.5 anim-fade-slide">
+                    <Input
+                      placeholder="다음 수업 포커스 (예: 하체 집중)"
+                      value={nextFocus}
+                      onChange={(e) => setNextFocus(e.target.value)}
+                      className="pt-input-slim"
+                      style={SLIM_INPUT_STYLE}
+                    />
+                    <CompactNoteField
+                      label="예정 종목"
+                      placeholder="쉼표로 구분해 입력 (예: 스쿼트, 레그프레스, 런지)"
+                      value={nextExercisesText}
+                      onChange={setNextExercisesText}
+                    />
+                    <p className="text-[10px] font-cond text-ink-4 leading-none">
+                      저장하면 회원 앱 "다음 수업" 카드에 바로 반영됩니다
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* 저장/취소 — 저장이 주 버튼으로 공간을 차지하고, 취소는 텍스트형 보조 버튼으로 위계를 낮춤 */}
             <div className="flex items-center gap-2 pt-1">
@@ -359,7 +360,14 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
                 onClick={save}
                 disabled={saving}
                 className="btn-volt font-display tracking-wider flex-1"
-                style={{ minHeight: 50, fontSize: 15, boxShadow: "none" }}
+                style={{
+                  minHeight: 50,
+                  fontSize: 15,
+                  borderRadius: 12,
+                  background: "var(--volt)",
+                  color: "#000",
+                  boxShadow: "none",
+                }}
               >
                 {saving ? "저장 중..." : "저장"}
               </button>

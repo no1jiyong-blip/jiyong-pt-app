@@ -124,7 +124,7 @@ function ProgramRow({
   };
 
   return (
-    <div className="rounded-xl p-2.5 flex flex-col gap-1.5" style={{ background: "var(--pt-3)" }}>
+    <div className="rounded-xl p-3 flex flex-col gap-1.5" style={{ background: "var(--pt-4)" }}>
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <span className="font-cond text-xs tabular-nums text-ink-3 shrink-0">{index + 1}</span>
