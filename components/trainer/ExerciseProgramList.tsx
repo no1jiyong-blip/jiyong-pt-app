@@ -145,18 +145,18 @@ function ProgramRow({
         </button>
       </div>
 
-      {/* 중량·횟수·세트 입력 — 무작위/순차 세트도 그대로: "40kg 12회 50kg 8회" 또는 "80kg 8회 4세트" */}
+      {/* 중량·횟수·세트 입력 — 무작위/순차 세트도 그대로: "40kg 12회 50kg 8회" */}
       <input
         type="text"
         value={quickSpecText}
         onChange={(e) => handleQuickSpecChange(e.target.value)}
         onBlur={handleQuickSpecBlur}
-        placeholder="예: 40kg 12회 50kg 8회 또는 80kg 8회 4세트"
-        className="pt-input text-xs tabular-nums"
-        style={{ padding: "6px 10px", height: 28 }}
+        placeholder="예: 40kg 12회 50kg 8회"
+        className="pt-input-flat text-xs tabular-nums"
+        style={{ height: 36, minHeight: 0, padding: "0 12px", lineHeight: "36px" }}
       />
 
-      {/* 수행 점수(40~100) + 빠른 점수 칩 — 한 줄에 꽉 들어가도록 소형화 */}
+      {/* 수행 점수(40~100) + 빠른 점수 칩 — 높이·중앙선을 맞춰 한 줄로 정렬 */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-xs font-cond text-ink-3 shrink-0">
           <span>점수</span>
@@ -168,8 +168,8 @@ function ProgramRow({
             value={row.score}
             onChange={(e) => onChange({ ...row, score: clampScore(e.target.value) })}
             placeholder="점수"
-            className="pt-input text-center tabular-nums font-cond font-bold text-volt"
-            style={{ width: 58, height: 28, padding: "0 4px", fontSize: 12, lineHeight: "28px" }}
+            className="pt-input-flat text-center tabular-nums font-cond font-bold text-volt"
+            style={{ width: 56, height: 32, minHeight: 0, padding: "0 4px", fontSize: 12, lineHeight: "32px" }}
           />
           <span className="text-[11px] font-cond text-ink-4">점</span>
         </div>
@@ -181,10 +181,10 @@ function ProgramRow({
                 key={preset}
                 type="button"
                 onClick={() => onChange({ ...row, score: preset })}
-                className="flex items-center justify-center rounded-md text-[10px] font-cond font-bold tabular-nums transition-colors"
+                className="flex items-center justify-center rounded-md text-[11px] font-cond font-bold tabular-nums transition-colors"
                 style={{
-                  height: 22,
-                  width: 26,
+                  height: 32,
+                  width: 30,
                   ...(active
                     ? { background: "rgba(211,255,82,0.15)", color: "var(--volt)" }
                     : { background: "var(--pt-1)", color: "var(--ink-3)" }),
