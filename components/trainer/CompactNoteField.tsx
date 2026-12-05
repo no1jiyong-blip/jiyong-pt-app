@@ -1,8 +1,9 @@
 "use client";
 
-/* 컴팩트한 메모/피드백 입력 필드 — 과도한 높이와 불필요한 외곽 라인 없이
-   라벨 + 공개 범위 배지 + textarea만으로 구성. LiveRecordModal의 트레이너
-   메모·케어 내역·피드백·비공개 특이사항 등 텍스트 입력 전반에서 공용으로 쓴다 */
+/* 한 줄 입력 필드 — 라벨 + 공개 범위 배지를 좌측 고정폭 컬럼에 묶고, 우측에
+   단일 라인 input만 배치하는 토스 스타일 압축 레이아웃. 박스/보더 없이
+   배경 명도 차이(--pt-2)만으로 입력 영역을 구분한다. LiveRecordModal의
+   세션 공통 피드백·특이사항·케어 내역·다음 수업 예정 종목 입력에서 공용으로 쓴다 */
 export function CompactNoteField({
   label,
   badge,
@@ -10,7 +11,6 @@ export function CompactNoteField({
   placeholder,
   value,
   onChange,
-  rows = 2,
 }: {
   label: string;
   badge?: string;
@@ -18,27 +18,35 @@ export function CompactNoteField({
   placeholder: string;
   value: string;
   onChange: (val: string) => void;
-  rows?: number;
 }) {
+  const isVolt = color === "var(--volt)";
   return (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex items-center justify-between gap-2">
+    <div className="flex items-center gap-3">
+      <div className="flex flex-col items-start gap-1 w-[64px] shrink-0">
         <span
-          className="text-[10px] font-cond font-bold tracking-wider uppercase leading-none"
+          className="text-[11px] font-cond font-bold leading-none"
           style={{ color: color ?? "var(--ink-2)" }}
         >
           {label}
         </span>
         {badge && (
-          <span className="text-[10px] font-cond text-ink-4 leading-none shrink-0">{badge}</span>
+          <span
+            className="rounded-full px-1.5 py-[1px] text-[9px] font-cond leading-tight whitespace-nowrap"
+            style={{
+              background: isVolt ? "rgba(211,255,82,0.12)" : "var(--pt-4)",
+              color: isVolt ? "var(--volt)" : "var(--ink-4)",
+            }}
+          >
+            {badge}
+          </span>
         )}
       </div>
-      <textarea
-        rows={rows}
+      <input
+        type="text"
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className="w-full resize-none rounded-xl px-3.5 py-2.5 text-sm font-cond text-ink-0 placeholder:text-ink-4 outline-none transition-shadow focus:ring-1 focus:ring-[rgba(211,255,82,0.5)]"
+        className="min-w-0 flex-1 rounded-xl px-3.5 py-2.5 text-sm font-cond text-ink-0 placeholder:text-ink-4 outline-none"
         style={{ background: "var(--pt-2)" }}
       />
     </div>

@@ -224,8 +224,8 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
       <div
-        className="w-full md:max-w-lg max-h-[92vh] overflow-y-auto bg-pt-3 anim-fade-slide flex flex-col gap-6 p-7 safe-pb"
-        style={{ border: "1px solid var(--volt-glow-2)", borderRadius: "24px 24px 0 0" }}
+        className="w-full md:max-w-lg max-h-[92vh] overflow-y-auto bg-pt-3 anim-fade-slide flex flex-col gap-5 p-6 safe-pb"
+        style={{ border: "1px solid rgba(255,255,255,0.06)", borderRadius: "24px 24px 0 0" }}
       >
         {/* Drag handle */}
         <div className="md:hidden mx-auto rounded-full" style={{ width: 40, height: 4, backgroundColor: "var(--pt-5)" }} />
@@ -266,38 +266,36 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
               onRemoveRow={(id) => setRows((p) => p.filter((r) => r.id !== id))}
             />
 
-            {/* 세션 전체 공통 피드백 — 회원 공개, 종목별이 아니라 전체 1개 */}
-            <CompactNoteField
-              label="피드백"
-              color="var(--volt)"
-              badge="회원 공개"
-              placeholder="이번 수업 공개 피드백"
-              value={feedback}
-              onChange={setFeedback}
-            />
-
-            {/* 세션 전체 공통 특이사항 — 트레이너 비공개, 테스트 메모도 이곳에 */}
-            <CompactNoteField
-              label="특이사항"
-              color="var(--ink-2)"
-              badge="트레이너 비공개 · 테스트 메모"
-              placeholder="비공개 특이사항 및 테스트 메모"
-              value={privateNote}
-              onChange={setPrivateNote}
-            />
-
-            {/* 근육 케어(이완/케어) 내역 — 트레이너 전용 */}
-            <CompactNoteField
-              label="근육 케어 / 이완 내역"
-              color="var(--ink-2)"
-              badge="비공개"
-              placeholder="예: 좌측 승모근 이완, 고관절 가동성 케어"
-              value={careNote}
-              onChange={setCareNote}
-            />
+            {/* 세션 공통 메모 3종 — 피드백(공개) / 특이사항(비공개, 테스트 메모 포함) / 근육 케어(비공개) */}
+            <div className="flex flex-col gap-2.5">
+              <CompactNoteField
+                label="피드백"
+                color="var(--volt)"
+                badge="공개"
+                placeholder="이번 수업 공개 피드백"
+                value={feedback}
+                onChange={setFeedback}
+              />
+              <CompactNoteField
+                label="특이사항"
+                color="var(--ink-2)"
+                badge="비공개"
+                placeholder="비공개 특이사항 및 테스트 메모"
+                value={privateNote}
+                onChange={setPrivateNote}
+              />
+              <CompactNoteField
+                label="근육 케어"
+                color="var(--ink-2)"
+                badge="비공개"
+                placeholder="예: 좌측 승모근 이완, 고관절 가동성 케어"
+                value={careNote}
+                onChange={setCareNote}
+              />
+            </div>
 
             {/* 다음 수업 예정 프로그램 — 접기/펼치기 */}
-            <div className="flex flex-col gap-3">
+            <div className="flex flex-col gap-2.5">
               <button
                 type="button"
                 onClick={() => setShowNextProgram((v) => !v)}
@@ -315,7 +313,7 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
                   {nextFocus || nextExercisesText ? `${nextFocus || "포커스 미지정"}${nextExercisesText ? ` · ${nextExercisesText}` : ""}` : "탭해서 다음 수업 프로그램을 지정하세요"}
                 </p>
               ) : (
-                <div className="flex flex-col gap-2.5 anim-fade-slide">
+                <div className="flex flex-col gap-2 anim-fade-slide">
                   <Input
                     placeholder="다음 수업 포커스 (예: 하체 집중)"
                     value={nextFocus}
@@ -334,17 +332,21 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
               )}
             </div>
 
-            {/* 저장/취소 */}
-            <div className="grid grid-cols-2 gap-3 pt-2">
+            {/* 저장/취소 — 저장이 주 버튼으로 공간을 차지하고, 취소는 텍스트형 보조 버튼으로 위계를 낮춤 */}
+            <div className="flex items-center gap-2 pt-1">
               <button
                 onClick={save}
                 disabled={saving}
-                className="btn-volt font-display tracking-wider"
-                style={{ minHeight: 60, fontSize: 16 }}
+                className="btn-volt font-display tracking-wider flex-1"
+                style={{ minHeight: 54, fontSize: 15, boxShadow: "none" }}
               >
                 {saving ? "저장 중..." : "저장"}
               </button>
-              <button onClick={onClose} className="btn-ghost" style={{ minHeight: 60 }}>
+              <button
+                onClick={onClose}
+                className="font-cond font-bold text-ink-3 hover:text-ink-1 transition-colors shrink-0"
+                style={{ minHeight: 54, padding: "0 18px" }}
+              >
                 취소
               </button>
             </div>
@@ -375,7 +377,7 @@ function Field({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-2.5">
+    <div className="flex flex-col gap-2">
       <div className="flex flex-col gap-1">
         <FieldLabel label={label} color={color} />
         {hint && (

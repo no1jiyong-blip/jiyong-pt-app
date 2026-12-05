@@ -118,7 +118,7 @@ function ProgramRow({
   };
 
   return (
-    <div className="rounded-xl p-3 flex flex-col gap-2" style={{ background: "var(--pt-2)" }}>
+    <div className="rounded-xl p-2.5 flex flex-col gap-1.5" style={{ background: "var(--pt-2)" }}>
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <span className="font-cond text-xs tabular-nums text-ink-3 shrink-0">{index + 1}</span>
@@ -153,12 +153,12 @@ function ProgramRow({
         onBlur={handleQuickSpecBlur}
         placeholder="예: 40kg 12회 50kg 8회 또는 80kg 8회 4세트"
         className="pt-input text-xs tabular-nums"
-        style={{ padding: "8px 12px" }}
+        style={{ padding: "7px 10px", height: 32 }}
       />
 
-      {/* 수행 점수(40~100) + 빠른 점수 칩 */}
+      {/* 수행 점수(40~100) + 빠른 점수 칩 — 한 줄에 꽉 들어가도록 소형화 */}
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 text-xs font-cond text-ink-3">
+        <div className="flex items-center gap-1.5 text-xs font-cond text-ink-3 shrink-0">
           <span>점수</span>
           <input
             type="number"
@@ -169,11 +169,11 @@ function ProgramRow({
             onChange={(e) => onChange({ ...row, score: clampScore(e.target.value) })}
             placeholder="점수"
             className="pt-input text-center tabular-nums font-cond font-bold text-volt"
-            style={{ width: 64, height: 32, padding: "0 4px", fontSize: 13 }}
+            style={{ width: 60, height: 30, padding: "0 4px", fontSize: 13 }}
           />
           <span className="text-[11px] font-cond text-ink-4">점</span>
         </div>
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1 shrink-0">
           {SCORE_PRESETS.map((preset) => {
             const active = row.score === preset;
             return (
@@ -181,9 +181,10 @@ function ProgramRow({
                 key={preset}
                 type="button"
                 onClick={() => onChange({ ...row, score: preset })}
-                className="rounded-md px-2 text-[11px] font-cond font-bold tabular-nums transition-colors"
+                className="flex items-center justify-center rounded-md text-[11px] font-cond font-bold tabular-nums transition-colors"
                 style={{
-                  height: 28,
+                  height: 24,
+                  width: 28,
                   ...(active
                     ? { background: "rgba(211,255,82,0.15)", color: "var(--volt)" }
                     : { background: "var(--pt-1)", color: "var(--ink-3)" }),
