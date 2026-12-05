@@ -21,10 +21,10 @@ export function CompactNoteField({
 }) {
   const isVolt = color === "var(--volt)";
   return (
-    <div className="flex items-center gap-3">
-      <div className="flex flex-col items-start gap-1 w-[64px] shrink-0">
+    <div className="flex items-center gap-2.5">
+      <div className="flex flex-col items-start gap-0.5 w-[60px] shrink-0">
         <span
-          className="text-[11px] font-cond font-bold leading-none"
+          className="text-[10px] font-cond font-bold leading-none"
           style={{ color: color ?? "var(--ink-2)" }}
         >
           {label}
@@ -46,7 +46,7 @@ export function CompactNoteField({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className="min-w-0 flex-1 rounded-xl px-3.5 py-2.5 text-sm font-cond text-ink-0 placeholder:text-ink-4 outline-none"
+        className="min-w-0 flex-1 rounded-xl px-3 py-2 text-sm font-cond text-ink-0 placeholder:text-ink-4 outline-none"
         style={{ background: "var(--pt-2)" }}
       />
     </div>

@@ -54,7 +54,7 @@ export function ExerciseProgramList({
         </button>
       </div>
 
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-1.5">
         {exercises.map((row, idx) => (
           <ProgramRow
             key={row.id}
@@ -153,7 +153,7 @@ function ProgramRow({
         onBlur={handleQuickSpecBlur}
         placeholder="예: 40kg 12회 50kg 8회 또는 80kg 8회 4세트"
         className="pt-input text-xs tabular-nums"
-        style={{ padding: "7px 10px", height: 32 }}
+        style={{ padding: "6px 10px", height: 28 }}
       />
 
       {/* 수행 점수(40~100) + 빠른 점수 칩 — 한 줄에 꽉 들어가도록 소형화 */}
@@ -169,7 +169,7 @@ function ProgramRow({
             onChange={(e) => onChange({ ...row, score: clampScore(e.target.value) })}
             placeholder="점수"
             className="pt-input text-center tabular-nums font-cond font-bold text-volt"
-            style={{ width: 60, height: 30, padding: "0 4px", fontSize: 13 }}
+            style={{ width: 58, height: 28, padding: "0 4px", fontSize: 12, lineHeight: "28px" }}
           />
           <span className="text-[11px] font-cond text-ink-4">점</span>
         </div>
@@ -181,10 +181,10 @@ function ProgramRow({
                 key={preset}
                 type="button"
                 onClick={() => onChange({ ...row, score: preset })}
-                className="flex items-center justify-center rounded-md text-[11px] font-cond font-bold tabular-nums transition-colors"
+                className="flex items-center justify-center rounded-md text-[10px] font-cond font-bold tabular-nums transition-colors"
                 style={{
-                  height: 24,
-                  width: 28,
+                  height: 22,
+                  width: 26,
                   ...(active
                     ? { background: "rgba(211,255,82,0.15)", color: "var(--volt)" }
                     : { background: "var(--pt-1)", color: "var(--ink-3)" }),

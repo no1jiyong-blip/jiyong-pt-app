@@ -224,7 +224,7 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
       <div
-        className="w-full md:max-w-lg max-h-[92vh] overflow-y-auto bg-pt-3 anim-fade-slide flex flex-col gap-5 p-6 safe-pb"
+        className="w-full md:max-w-lg max-h-[92vh] overflow-y-auto bg-pt-3 anim-fade-slide flex flex-col gap-4 p-5 safe-pb"
         style={{ border: "1px solid rgba(255,255,255,0.06)", borderRadius: "24px 24px 0 0" }}
       >
         {/* Drag handle */}
@@ -254,7 +254,12 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
           <>
             {/* 운동 프로그램 제목 */}
             <Field label="운동 프로그램 제목">
-              <Input placeholder="예: 가슴 운동의 날" value={title} onChange={(e) => setTitle(e.target.value)} />
+              <Input
+                placeholder="예: 가슴 운동의 날"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                style={{ padding: "11px 14px" }}
+              />
             </Field>
 
             {/* 운동 프로그램 — 종목별 상세(중량·횟수·세트·점수) */}
@@ -267,7 +272,7 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
             />
 
             {/* 세션 공통 메모 3종 — 피드백(공개) / 특이사항(비공개, 테스트 메모 포함) / 근육 케어(비공개) */}
-            <div className="flex flex-col gap-2.5">
+            <div className="flex flex-col gap-2">
               <CompactNoteField
                 label="피드백"
                 color="var(--volt)"
@@ -295,7 +300,7 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
             </div>
 
             {/* 다음 수업 예정 프로그램 — 접기/펼치기 */}
-            <div className="flex flex-col gap-2.5">
+            <div className="flex flex-col gap-2">
               <button
                 type="button"
                 onClick={() => setShowNextProgram((v) => !v)}
@@ -313,11 +318,12 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
                   {nextFocus || nextExercisesText ? `${nextFocus || "포커스 미지정"}${nextExercisesText ? ` · ${nextExercisesText}` : ""}` : "탭해서 다음 수업 프로그램을 지정하세요"}
                 </p>
               ) : (
-                <div className="flex flex-col gap-2 anim-fade-slide">
+                <div className="flex flex-col gap-1.5 anim-fade-slide">
                   <Input
                     placeholder="다음 수업 포커스 (예: 하체 집중)"
                     value={nextFocus}
                     onChange={(e) => setNextFocus(e.target.value)}
+                    style={{ padding: "11px 14px" }}
                   />
                   <CompactNoteField
                     label="예정 종목"
@@ -338,14 +344,14 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
                 onClick={save}
                 disabled={saving}
                 className="btn-volt font-display tracking-wider flex-1"
-                style={{ minHeight: 54, fontSize: 15, boxShadow: "none" }}
+                style={{ minHeight: 50, fontSize: 15, boxShadow: "none" }}
               >
                 {saving ? "저장 중..." : "저장"}
               </button>
               <button
                 onClick={onClose}
                 className="font-cond font-bold text-ink-3 hover:text-ink-1 transition-colors shrink-0"
-                style={{ minHeight: 54, padding: "0 18px" }}
+                style={{ minHeight: 50, padding: "0 16px" }}
               >
                 취소
               </button>
@@ -377,7 +383,7 @@ function Field({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-1.5">
       <div className="flex flex-col gap-1">
         <FieldLabel label={label} color={color} />
         {hint && (
