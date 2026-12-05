@@ -174,7 +174,7 @@ export function TrainerWorkoutJournalHub({
             type="button"
             onClick={onCreateNew}
             className="tap-haptic flex items-center gap-1 px-3 py-1.5 rounded-full font-cond font-bold text-[11px] leading-none"
-            style={{ background: "rgba(211,255,82,0.1)", color: "var(--volt)", border: "1px solid var(--volt-glow-2)" }}
+            style={{ background: "var(--pt-2)", color: "var(--volt)" }}
           >
             <Plus size={12} strokeWidth={3} /> 새 운동일지
           </button>
@@ -395,6 +395,9 @@ export function TrainerWorkoutJournalHub({
                                 <span>·</span>
                                 <span>세트 {r.sets ?? "-"}세트</span>
                               </div>
+                              {r.description && (
+                                <p className="font-cond text-[11px] tabular-nums text-ink-4">{r.description}</p>
+                              )}
                             </div>
                           );
                         })

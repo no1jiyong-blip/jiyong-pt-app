@@ -27,6 +27,19 @@ interface Props {
   onSaved: () => void;
 }
 
+// 전역 .pt-input(보더+min-height 56px+포커스 글로우)을 완전히 덮어써 슬림한 rounded-xl 입력란으로 —
+// "운동 프로그램 제목"/"다음 수업 포커스" 입력란에서 공용으로 쓴다
+const SLIM_INPUT_STYLE: React.CSSProperties = {
+  minHeight: 0,
+  height: 40,
+  borderRadius: 12,
+  border: "none",
+  background: "var(--pt-4)",
+  padding: "0 14px",
+  lineHeight: "40px",
+  boxShadow: "none",
+};
+
 const emptyRow = (): ExerciseSetRow => ({
   id: crypto.randomUUID(),
   name: "",
@@ -34,6 +47,7 @@ const emptyRow = (): ExerciseSetRow => ({
   reps: "",
   sets: "",
   score: "",
+  setSequenceSummary: "",
 });
 
 /* 새 운동일지 작성/수정 — 회차·날짜·운동 프로그램 제목, 종목별 상세(중량·횟수·세트·점수),
@@ -85,6 +99,7 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
                 reps: r.reps ?? "",
                 sets: r.sets ?? "",
                 score: r.score ?? "",
+                setSequenceSummary: r.description ?? "",
               }))
             : [emptyRow()]
         );
@@ -104,6 +119,7 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
                 reps: r.reps ?? "",
                 sets: r.sets ?? "",
                 score: r.score ?? "",
+                setSequenceSummary: r.description ?? "",
               }))
             : [emptyRow()]
         );
@@ -191,6 +207,8 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
           reps: r.reps === "" ? null : r.reps,
           sets: r.sets === "" ? null : r.sets,
           score: r.score === "" ? null : r.score,
+          // 세트별 흐름 요약("40kg×12회 · 50kg×8회") — 통계용 weight/reps/sets와 별개로 보존
+          description: r.setSequenceSummary || null,
         }))
       );
     }
@@ -225,7 +243,7 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
     >
       <div
         className="w-full md:max-w-lg max-h-[92vh] overflow-y-auto bg-pt-3 anim-fade-slide flex flex-col gap-4 p-5 safe-pb"
-        style={{ border: "1px solid rgba(255,255,255,0.06)", borderRadius: "24px 24px 0 0" }}
+        style={{ border: "1px solid rgba(255,255,255,0.04)", borderRadius: "24px 24px 0 0" }}
       >
         {/* Drag handle */}
         <div className="md:hidden mx-auto rounded-full" style={{ width: 40, height: 4, backgroundColor: "var(--pt-5)" }} />
@@ -240,9 +258,9 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
           </div>
           <button
             onClick={onClose}
-            className="w-11 h-11 rounded-full bg-pt-2 hover:bg-pt-4 flex items-center justify-center text-ink-2 shrink-0"
+            className="w-9 h-9 rounded-full bg-pt-2 hover:bg-pt-4 flex items-center justify-center text-ink-2 shrink-0"
           >
-            <X size={16} />
+            <X size={14} />
           </button>
         </div>
 
@@ -258,7 +276,7 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
                 placeholder="예: 가슴 운동의 날"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                style={{ padding: "11px 14px" }}
+                style={SLIM_INPUT_STYLE}
               />
             </Field>
 
@@ -271,28 +289,25 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
               onRemoveRow={(id) => setRows((p) => p.filter((r) => r.id !== id))}
             />
 
-            {/* 세션 공통 메모 3종 — 피드백(공개) / 특이사항(비공개, 테스트 메모 포함) / 근육 케어(비공개) */}
+            {/* 세션 공통 메모 3종 — 피드백(공개, 볼트 톤) / 특이사항·근육 케어(비공개, 차분한 회색) */}
             <div className="flex flex-col gap-2">
               <CompactNoteField
                 label="피드백"
                 color="var(--volt)"
-                badge="공개"
                 placeholder="이번 수업 공개 피드백"
                 value={feedback}
                 onChange={setFeedback}
               />
               <CompactNoteField
                 label="특이사항"
-                color="var(--ink-2)"
-                badge="비공개"
+                color="var(--ink-3)"
                 placeholder="비공개 특이사항 및 테스트 메모"
                 value={privateNote}
                 onChange={setPrivateNote}
               />
               <CompactNoteField
                 label="근육 케어"
-                color="var(--ink-2)"
-                badge="비공개"
+                color="var(--ink-3)"
                 placeholder="예: 좌측 승모근 이완, 고관절 가동성 케어"
                 value={careNote}
                 onChange={setCareNote}
@@ -306,7 +321,7 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
                 onClick={() => setShowNextProgram((v) => !v)}
                 className="tap-haptic flex items-center justify-between gap-3 w-full text-left"
               >
-                <FieldLabel label="다음 수업 예정 프로그램" color="var(--info)" />
+                <FieldLabel label="다음 수업 예정 프로그램" />
                 {showNextProgram ? <ChevronUp size={14} className="text-ink-3 shrink-0" /> : <ChevronDown size={14} className="text-ink-3 shrink-0" />}
               </button>
               {!nextSessionId ? (
@@ -323,7 +338,7 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
                     placeholder="다음 수업 포커스 (예: 하체 집중)"
                     value={nextFocus}
                     onChange={(e) => setNextFocus(e.target.value)}
-                    style={{ padding: "11px 14px" }}
+                    style={SLIM_INPUT_STYLE}
                   />
                   <CompactNoteField
                     label="예정 종목"

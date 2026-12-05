@@ -11,6 +11,9 @@ export interface ExerciseSetRow {
   sets: number | "";
   // 수행 점수(40~100) — 트레이너 운동일지 피드 + GROWTH 탭 집계에 쓰임, 회원에게 점수 자체는 노출 안 함
   score: number | "";
+  // 세트별 흐름 요약("40kg×12회 · 50kg×8회") — exercise_records.description에 그대로 저장되어
+  // 통계용 요약값(weight/reps/sets)과 별개로 운동일지 카드에서도 원래 입력한 세트 흐름을 보여준다
+  setSequenceSummary: string;
 }
 
 const SCORE_PRESETS = [60, 70, 80, 90, 100] as const;
@@ -48,7 +51,7 @@ export function ExerciseProgramList({
         <button
           type="button"
           onClick={onAdd}
-          className="flex items-center gap-1 text-xs font-cond font-bold text-volt bg-volt-glow px-3 py-1.5 rounded-full leading-none"
+          className="flex items-center gap-1 text-xs font-cond font-bold text-volt px-2 py-1 leading-none"
         >
           + 종목 추가
         </button>
@@ -84,26 +87,29 @@ function ProgramRow({
   onRemove: () => void;
 }) {
   const listId = `ex-opt-${row.id}`;
-  // 기존 값이 있으면 "80kg 8회 4세트" 형태로 초기 표시 — 신규 행은 빈 칸에서 시작
-  const [quickSpecText, setQuickSpecText] = useState(() => formatWorkoutSpec(row));
+  // 저장된 세트별 흐름 요약이 있으면 그걸 그대로, 없으면 "80kg 8회 4세트" 형태로 초기 표시
+  const [quickSpecText, setQuickSpecText] = useState(() => row.setSequenceSummary || formatWorkoutSpec(row));
 
   // row.id가 바뀌거나(종목 교체, 직전 회차 불러오기 등) 외부에서 row 값이 새로 주입되면 입력 텍스트도 재동기화
   useEffect(() => {
-    setQuickSpecText(formatWorkoutSpec(row));
+    setQuickSpecText(row.setSequenceSummary || formatWorkoutSpec(row));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [row.id]);
 
   /* 무작위/순차 세트 기록도 그대로 — "40kg 12회 50kg 8회", "50kg 12개, 60kg 10개",
-     "80kg 8회 4세트" 등을 세트 배열로 파싱한 뒤 최고중량·평균횟수·세트수로 요약해 반영 */
+     "80kg 8회 4세트" 등을 세트 배열로 파싱한 뒤 최고중량·평균횟수·세트수로 요약해 반영하고,
+     세트별 흐름 요약("40kg×12회 · 50kg×8회")도 함께 저장해 카드에서 다시 보여줄 수 있게 한다 */
   const handleQuickSpecChange = (value: string) => {
     setQuickSpecText(value);
     const parsedSets = parseRandomSetSequence(value);
     const summary = summarizeParsedSets(parsedSets);
+    const sequenceSummary = formatSetSequenceSummary(parsedSets);
     onChange({
       ...row,
       weightKg: summary.weightKg !== "" ? summary.weightKg : row.weightKg,
       reps: summary.reps !== "" ? summary.reps : row.reps,
       sets: summary.sets !== "" ? summary.sets : row.sets,
+      setSequenceSummary: sequenceSummary || row.setSequenceSummary,
     });
   };
 
@@ -118,7 +124,7 @@ function ProgramRow({
   };
 
   return (
-    <div className="rounded-xl p-2.5 flex flex-col gap-1.5" style={{ background: "var(--pt-2)" }}>
+    <div className="rounded-xl p-2.5 flex flex-col gap-1.5" style={{ background: "var(--pt-3)" }}>
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <span className="font-cond text-xs tabular-nums text-ink-3 shrink-0">{index + 1}</span>
@@ -187,7 +193,7 @@ function ProgramRow({
                   width: 30,
                   ...(active
                     ? { background: "rgba(211,255,82,0.15)", color: "var(--volt)" }
-                    : { background: "var(--pt-1)", color: "var(--ink-3)" }),
+                    : { background: "transparent", color: "var(--ink-4)" }),
                 }}
               >
                 {preset}

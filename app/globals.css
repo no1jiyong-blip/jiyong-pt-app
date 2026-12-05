@@ -399,14 +399,14 @@
 .pt-input::placeholder { color: var(--ink-3); }
 
 /* 슬림 입력 — 운동일지의 세트 텍스트/점수처럼 작은 값을 받는 보조 입력용.
-   .pt-input과 달리 min-height·보더·포커스 글로우가 없어, 이미 톤 있는
-   카드(--pt-2) 위에 올려도 "박스 안의 박스"처럼 겹쳐 보이지 않는다.
-   배경 한 단계(--pt-3)만 더 밝혀 depth로 구분하고, 포커스 시에도
-   은은한 명도 변화만 준다 */
+   .pt-input과 달리 min-height·보더·포커스 글로우가 없어, 카드(--pt-3) 위에
+   올려도 "박스 안의 박스"처럼 겹쳐 보이지 않는다. 카드보다 한 단계 밝은
+   --pt-4 배경으로 또렷한 명도 대비를 주고, 포커스 시에도 은은한 명도
+   변화(--pt-5)만 준다 */
 .pt-input-flat {
   display: block;
   width: 100%;
-  background-color: var(--pt-3);
+  background-color: var(--pt-4);
   border: none;
   border-radius: 10px;
   color: var(--ink-0);
@@ -414,7 +414,7 @@
   outline: none;
   transition: background-color 0.15s;
 }
-.pt-input-flat:focus { background-color: var(--pt-4); }
+.pt-input-flat:focus { background-color: var(--pt-5); }
 .pt-input-flat::placeholder { color: var(--ink-4); }
 
 /* 브라우저 자동완성(아이디/비번)이 강제로 씌우는 연한 하늘색 배경 차단.
