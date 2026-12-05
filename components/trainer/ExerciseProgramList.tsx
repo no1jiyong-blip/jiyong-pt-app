@@ -167,9 +167,9 @@ function ProgramRow({
             max={100}
             value={row.score}
             onChange={(e) => onChange({ ...row, score: clampScore(e.target.value) })}
-            placeholder="40~100"
+            placeholder="점수"
             className="pt-input text-center tabular-nums font-cond font-bold text-volt"
-            style={{ width: 56, height: 32, padding: "0 4px", fontSize: 13 }}
+            style={{ width: 64, height: 32, padding: "0 4px", fontSize: 13 }}
           />
           <span className="text-[11px] font-cond text-ink-4">점</span>
         </div>

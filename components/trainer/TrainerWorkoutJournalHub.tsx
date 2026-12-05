@@ -91,6 +91,25 @@ export function TrainerWorkoutJournalHub({
     }
   }, [sortedAll]);
 
+  // 회차 번호가 null/비어 있는 레거시 기록은 날짜순으로 빈 번호를 채워 "?회차"로 보이지 않게 함
+  const displayNumberById = useMemo(() => {
+    const ascending = [...sessions].sort((a, b) =>
+      a.date === b.date ? (a.session_number ?? 0) - (b.session_number ?? 0) : a.date.localeCompare(b.date)
+    );
+    const map = new Map<string, number>();
+    let next = 1;
+    ascending.forEach((s) => {
+      if (s.session_number != null) {
+        map.set(s.id, s.session_number);
+        next = s.session_number + 1;
+      } else {
+        map.set(s.id, next);
+        next += 1;
+      }
+    });
+    return map;
+  }, [sessions]);
+
   const thisMonthKey = getRelativeMonthKey(0);
   const lastMonthKey = getRelativeMonthKey(-1);
   const activeMonthKey = customMonth ?? (monthMode === "last_month" ? lastMonthKey : thisMonthKey);
@@ -166,7 +185,7 @@ export function TrainerWorkoutJournalHub({
               className="tap-haptic flex items-center gap-1 px-3 py-1.5 rounded-full font-cond font-bold text-[11px] leading-none text-ink-2"
               style={{ background: "var(--pt-2)", border: "1px solid var(--pt-5)" }}
             >
-              <History size={12} /> 직전({latest.session_number ?? "?"}회차) 불러오기
+              <History size={12} /> 직전({displayNumberById.get(latest.id) ?? "?"}회차) 불러오기
             </button>
           )}
         </div>
@@ -301,7 +320,7 @@ export function TrainerWorkoutJournalHub({
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
-                        <span className="font-cond text-xs font-bold tabular-nums text-volt">{s.session_number ?? "?"}회차</span>
+                        <span className="font-cond text-xs font-bold tabular-nums text-volt">{displayNumberById.get(s.id) ?? "?"}회차</span>
                         <span className="font-cond text-xs tabular-nums text-ink-3">{formatShortKoreanDate(s.date)}</span>
                       </div>
                       <p className="mt-1 truncate text-sm font-cond font-semibold text-ink-0">{s.title || "운동 프로그램"}</p>
