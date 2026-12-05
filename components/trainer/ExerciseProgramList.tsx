@@ -57,7 +57,7 @@ export function ExerciseProgramList({
         </button>
       </div>
 
-      <div className="flex flex-col gap-1.5">
+      <div className="flex flex-col gap-2">
         {exercises.map((row, idx) => (
           <ProgramRow
             key={row.id}
@@ -124,24 +124,24 @@ function ProgramRow({
   };
 
   return (
-    <div className="rounded-xl p-3 flex flex-col gap-1.5" style={{ background: "var(--pt-4)" }}>
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          <span className="font-cond text-xs tabular-nums text-ink-3 shrink-0">{index + 1}</span>
-          <input
-            type="text"
-            list={listId}
-            value={row.name}
-            onChange={(e) => onChange({ ...row, name: e.target.value })}
-            placeholder="종목명 입력"
-            className="min-w-0 flex-1 bg-transparent text-sm font-cond font-bold text-ink-0 placeholder:text-ink-4 outline-none"
-          />
-          <datalist id={listId}>
-            {exerciseOptions.map((e) => (
-              <option key={e} value={e} />
-            ))}
-          </datalist>
-        </div>
+    <div className="rounded-xl p-3 flex flex-col gap-2" style={{ background: "var(--pt-4)" }}>
+      <div className="flex items-center gap-2">
+        <span className="font-cond text-xs tabular-nums text-ink-3 shrink-0">{index + 1}</span>
+        {/* 종목명 입력 — 비어 보이지 않도록 다른 입력란과 동일한 .pt-input-flat 박스로 */}
+        <input
+          type="text"
+          list={listId}
+          value={row.name}
+          onChange={(e) => onChange({ ...row, name: e.target.value })}
+          placeholder="예: 랫풀다운, 데드리프트"
+          className="pt-input-flat min-w-0 flex-1 text-sm font-cond font-bold text-ink-0"
+          style={{ height: 36, minHeight: 0, padding: "0 10px", lineHeight: "36px" }}
+        />
+        <datalist id={listId}>
+          {exerciseOptions.map((e) => (
+            <option key={e} value={e} />
+          ))}
+        </datalist>
         <button
           type="button"
           onClick={onRemove}
@@ -163,7 +163,7 @@ function ProgramRow({
       />
 
       {/* 수행 점수(40~100) + 빠른 점수 칩 — 높이·중앙선을 맞춰 한 줄로 정렬 */}
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex items-center justify-between gap-2.5">
         <div className="flex items-center gap-1.5 text-xs font-cond text-ink-3 shrink-0">
           <span>점수</span>
           <input

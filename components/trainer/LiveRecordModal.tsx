@@ -166,16 +166,22 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
     let sessionId: string;
 
     if (mode.type === "edit") {
-      await supabase.from("sessions").update({
+      const { error: sessionUpdateError } = await supabase.from("sessions").update({
         title: title.trim() || null,
         feedback: feedback.trim() || null,
         private_note: privateNote.trim() || null,
         care_note: careNote.trim() || null,
       }).eq("id", mode.session.id);
+      if (sessionUpdateError) {
+        console.error("[LiveRecordModal] sessions update failed:", sessionUpdateError);
+        alert(`세션 정보 저장에 실패했습니다.\n${sessionUpdateError.message}`);
+        setSaving(false);
+        return;
+      }
       sessionId = mode.session.id;
     } else {
       // "저장"을 누른 이 시점에만 완료 회차를 실제로 생성 + 세션 차감 — 취소 시에는 아무 것도 생기지 않음
-      const { data: newSession } = await supabase.from("sessions").insert({
+      const { data: newSession, error: sessionInsertError } = await supabase.from("sessions").insert({
         member_id: memberId,
         date: getTodayISO(),
         status: "completed",
@@ -185,21 +191,32 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
         private_note: privateNote.trim() || null,
         care_note: careNote.trim() || null,
       }).select().single();
-      if (!newSession) {
+      if (sessionInsertError || !newSession) {
+        console.error("[LiveRecordModal] sessions insert failed:", sessionInsertError);
+        alert(`운동일지 생성에 실패했습니다.\n${sessionInsertError?.message ?? "알 수 없는 오류"}`);
         setSaving(false);
         return;
       }
       sessionId = (newSession as Session).id;
       if (memberUsedSessions < memberTotalSessions) {
-        await supabase.from("members").update({ used_sessions: memberUsedSessions + 1 }).eq("id", memberId);
+        const { error: usedSessionsError } = await supabase
+          .from("members").update({ used_sessions: memberUsedSessions + 1 }).eq("id", memberId);
+        if (usedSessionsError) {
+          console.error("[LiveRecordModal] members.used_sessions update failed:", usedSessionsError);
+        }
       }
     }
 
-    // 운동 기록
-    await supabase.from("exercise_records").delete().eq("session_id", sessionId);
+    // 운동 기록 — 기존 종목을 지우고 다시 쓰므로, 삭제/삽입 둘 다 에러를 확인해야
+    // "저장은 됐는데 종목만 비어 있는" 상태가 조용히 발생하지 않는다
+    const { error: deleteRecordsError } = await supabase.from("exercise_records").delete().eq("session_id", sessionId);
+    if (deleteRecordsError) {
+      console.error("[LiveRecordModal] exercise_records delete failed:", deleteRecordsError);
+    }
+
     const validRows = rows.filter((r) => r.name.trim());
     if (validRows.length > 0) {
-      await supabase.from("exercise_records").insert(
+      const { error: insertRecordsError } = await supabase.from("exercise_records").insert(
         validRows.map((r) => ({
           session_id: sessionId,
           exercise_name: r.name.trim(),
@@ -211,15 +228,28 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
           description: r.setSequenceSummary || null,
         }))
       );
+      if (insertRecordsError) {
+        console.error("[LiveRecordModal] exercise_records insert failed:", insertRecordsError);
+        alert(`종목 저장에 실패했습니다. 세션 메모는 저장됐지만 종목이 비어 있을 수 있습니다.\n${insertRecordsError.message}\n다시 시도해 주세요.`);
+        setSaving(false);
+        return; // 모달을 닫지 않고 그대로 두어 트레이너가 즉시 재시도할 수 있게 함
+      }
     }
 
     // 다음 수업 예정 프로그램 — 다음 예정 회차의 제목·예정 종목으로 반영(회원 앱 "다음 수업"에 연결)
     if (nextSessionId) {
-      await supabase.from("sessions").update({ title: nextFocus.trim() || null }).eq("id", nextSessionId);
-      await supabase.from("exercise_records").delete().eq("session_id", nextSessionId);
+      const { error: nextTitleError } = await supabase
+        .from("sessions").update({ title: nextFocus.trim() || null }).eq("id", nextSessionId);
+      if (nextTitleError) {
+        console.error("[LiveRecordModal] next session title update failed:", nextTitleError);
+      }
+      const { error: nextDeleteError } = await supabase.from("exercise_records").delete().eq("session_id", nextSessionId);
+      if (nextDeleteError) {
+        console.error("[LiveRecordModal] next session exercise_records delete failed:", nextDeleteError);
+      }
       const nextNames = nextExercisesText.split(",").map((n) => n.trim()).filter(Boolean);
       if (nextNames.length > 0) {
-        await supabase.from("exercise_records").insert(
+        const { error: nextInsertError } = await supabase.from("exercise_records").insert(
           nextNames.map((name) => ({
             session_id: nextSessionId,
             exercise_name: name,
@@ -228,6 +258,9 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
             sets: null,
           }))
         );
+        if (nextInsertError) {
+          console.error("[LiveRecordModal] next session exercise_records insert failed:", nextInsertError);
+        }
       }
     }
 
@@ -364,8 +397,9 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
                   minHeight: 50,
                   fontSize: 15,
                   borderRadius: 12,
-                  background: "var(--volt)",
-                  color: "#000",
+                  background: "var(--pt-5)",
+                  color: "var(--volt)",
+                  border: "1px solid rgba(211,255,82,0.22)",
                   boxShadow: "none",
                 }}
               >
