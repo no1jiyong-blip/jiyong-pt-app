@@ -5,7 +5,7 @@ import { ChevronLeft, ChevronRight, X, Dumbbell, Clock, Activity } from "lucide-
 import { cn, formatKoreanDate, getTodayISO } from "@/lib/utils";
 import type { Session, ExerciseRecord, PersonalLog } from "@/lib/types";
 import { formatCompactSpec } from "@/lib/parseSetSequence";
-import { isUpcomingOrPlannedSession } from "@/lib/sessionStatus";
+import { isScheduledSessionForMember } from "@/lib/memberSession";
 
 interface Props {
   /** 수업이 있던 날짜 리스트 (sessions로부터 자동 추출) */
@@ -42,9 +42,9 @@ export function SmartCalendar({ sessions, recordsBySession, personalLogs, onRequ
     () => sessions.filter((s) => s.status === "completed"),
     [sessions]
   );
-  // 날짜순 "다음 수업" 판정과 동일한 기준(lib/sessionStatus)을 써서 예정 표시 점을 그린다
+  // 날짜순 "다음 수업" 판정과 동일한 기준(lib/memberSession)을 써서 예정 표시 점을 그린다
   const scheduledDates = useMemo(
-    () => new Set(sessions.filter((s) => isUpcomingOrPlannedSession(s, today)).map((s) => s.date)),
+    () => new Set(sessions.filter((s) => isScheduledSessionForMember(s, today)).map((s) => s.date)),
     [sessions, today]
   );
 
@@ -233,8 +233,8 @@ function DayModal({
   const hasAnything = !!session || personalLogs.length > 0;
   const isPastDate = date < getTodayISO();
   // 아직 완료되지 않은(예정/결석) 수업은 "운동 기록"처럼 보이면 안 되므로 전체 라벨을 분기
-  // lib/sessionStatus와 동일한 기준으로 "완료되지 않은 예정" 여부를 판정(결석/과거 미기록과는 구분)
-  const isScheduledOrOpen = !!session && isUpcomingOrPlannedSession(session, getTodayISO());
+  // lib/memberSession과 동일한 기준으로 "완료되지 않은 예정" 여부를 판정(결석/과거 미기록과는 구분)
+  const isScheduledOrOpen = !!session && isScheduledSessionForMember(session, getTodayISO());
 
   return (
     <div

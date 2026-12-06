@@ -5,7 +5,8 @@ import { Loader2 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import type { Member, Session, ExerciseRecord } from "@/lib/types";
 import { getTodayISO } from "@/lib/utils";
-import { isUpcomingOrPlannedSession, buildSessionNumberMap } from "@/lib/sessionStatus";
+import { buildSessionNumberMap } from "@/lib/sessionStatus";
+import { isScheduledSessionForMember } from "@/lib/memberSession";
 import { JournalMemberSelector, type JournalMemberOption } from "@/components/trainer/JournalMemberSelector";
 import { TrainerWorkoutJournalHub } from "@/components/trainer/TrainerWorkoutJournalHub";
 import { NextWeekProgramPlanner } from "@/components/trainer/NextWeekProgramPlanner";
@@ -34,9 +35,9 @@ export function TrainerJournalSection({
   const memberSessions = selectedMemberId ? sessions.filter((s) => s.member_id === selectedMemberId) : [];
   const completedSessions = memberSessions.filter((s) => s.status === "completed");
   // 다음 주 프로그램 플래너용 — 예정된(아직 안 지난) 회차를 날짜순으로 최대 5개까지.
-  // isUpcomingOrPlannedSession + 날짜>=오늘 조합은 findNextUpcomingSessionId의 1차 필터와 동일한 기준
+  // lib/memberSession의 isScheduledSessionForMember를 써서 회원 HOME/캘린더와 동일한 기준 공유
   const upcomingSessions = [...memberSessions]
-    .filter((s) => isUpcomingOrPlannedSession(s, today) && s.date >= today)
+    .filter((s) => isScheduledSessionForMember(s, today) && s.date >= today)
     .sort((a, b) => a.date.localeCompare(b.date))
     .slice(0, 5);
   // 완료/예정 전체에 걸쳐 회차 번호를 한 번만 계산해 Hub·Planner가 같은 기준을 공유(?회차 보완 포함)
