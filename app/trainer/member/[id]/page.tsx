@@ -23,6 +23,7 @@ import type { InBodyValues } from "@/lib/inbody";
 import { parseMemo } from "@/lib/workoutMemo";
 import { useTactilePress } from "@/lib/tactileFeedback";
 import { topExerciseNames, findExerciseOccurrences } from "@/lib/recordSearch";
+import { buildSessionNumberMap } from "@/lib/sessionStatus";
 import { Avatar } from "@/components/ui/avatar";
 import { Input } from "@/components/ui/input";
 import { LiveRecordModal } from "@/components/trainer/LiveRecordModal";
@@ -606,6 +607,7 @@ function WorkoutTab({
   /* 예정된 수업(출석 처리 대기) / 완료된 운동일지 — 역할이 다르므로 섹션을 분리해서 다룸 */
   const upcomingSessions = sessions.filter((s) => s.status !== "completed");
   const completedSessions = sessions.filter((s) => s.status === "completed");
+  const sessionNumberMap = buildSessionNumberMap(sessions);
 
   /* 직전 회차 불러오기 — 새 수업을 만들고 가장 최근 완료 회차의 종목·중량·세트를 그대로 복사 */
   const importFromLatest = async () => {
@@ -941,6 +943,7 @@ function WorkoutTab({
         <TrainerWorkoutJournalHub
           sessions={completedSessions}
           recordsBySession={recordsBySession}
+          sessionNumberMap={sessionNumberMap}
           onCreateNew={() => setShowNewSession(true)}
           onImportFromLatest={importFromLatest}
           onEditSession={onEditSession}

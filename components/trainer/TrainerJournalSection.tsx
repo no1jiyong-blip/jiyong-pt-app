@@ -5,6 +5,7 @@ import { Loader2 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import type { Member, Session, ExerciseRecord } from "@/lib/types";
 import { getTodayISO } from "@/lib/utils";
+import { isUpcomingOrPlannedSession, buildSessionNumberMap } from "@/lib/sessionStatus";
 import { JournalMemberSelector, type JournalMemberOption } from "@/components/trainer/JournalMemberSelector";
 import { TrainerWorkoutJournalHub } from "@/components/trainer/TrainerWorkoutJournalHub";
 import { NextWeekProgramPlanner } from "@/components/trainer/NextWeekProgramPlanner";
@@ -28,15 +29,19 @@ export function TrainerJournalSection({
   // null = 모달 닫힘. "저장"을 누르기 전까지는 draft 모드에서 DB에 아무 것도 생성되지 않는다
   const [modalMode, setModalMode] = useState<LiveRecordModalMode | null>(null);
 
+  const today = getTodayISO();
   const selectedMember = members.find((m) => m.id === selectedMemberId) ?? null;
   const memberSessions = selectedMemberId ? sessions.filter((s) => s.member_id === selectedMemberId) : [];
   const completedSessions = memberSessions.filter((s) => s.status === "completed");
-  // 다음 주 프로그램 플래너용 — 예정된(아직 안 지난) 회차를 날짜순으로 최대 5개까지
+  // 다음 주 프로그램 플래너용 — 예정된(아직 안 지난) 회차를 날짜순으로 최대 5개까지.
+  // isUpcomingOrPlannedSession + 날짜>=오늘 조합은 findNextUpcomingSessionId의 1차 필터와 동일한 기준
   const upcomingSessions = [...memberSessions]
-    .filter((s) => s.status === "scheduled" && s.date >= getTodayISO())
+    .filter((s) => isUpcomingOrPlannedSession(s, today) && s.date >= today)
     .sort((a, b) => a.date.localeCompare(b.date))
     .slice(0, 5);
-  const maxSessionNumber = memberSessions.reduce((max, s) => Math.max(max, s.session_number ?? 0), 0);
+  // 완료/예정 전체에 걸쳐 회차 번호를 한 번만 계산해 Hub·Planner가 같은 기준을 공유(?회차 보완 포함)
+  const sessionNumberMap = buildSessionNumberMap(memberSessions);
+  const maxSessionNumber = Math.max(0, ...Object.values(sessionNumberMap));
 
   const memberOptions: JournalMemberOption[] = members.map((m) => ({
     id: m.id, name: m.name, isActive: m.total_sessions - m.used_sessions > 0,
@@ -69,8 +74,7 @@ export function TrainerJournalSection({
   // copyFromSessionId가 있으면 "직전 회차 불러오기"(종목·중량·횟수·세트·점수까지 복사)
   const openDraft = (copyFromSessionId?: string) => {
     if (!selectedMember) return;
-    const nextNum = memberSessions.reduce((max, s) => Math.max(max, s.session_number ?? 0), 0) + 1;
-    setModalMode({ type: "draft", copyFromSessionId: copyFromSessionId ?? null, nextSessionNumber: nextNum });
+    setModalMode({ type: "draft", copyFromSessionId: copyFromSessionId ?? null, nextSessionNumber: maxSessionNumber + 1 });
   };
 
   const importFromLatest = () => {
@@ -96,6 +100,7 @@ export function TrainerJournalSection({
             memberId={selectedMember.id}
             upcomingSessions={upcomingSessions}
             recordsBySession={recordsBySession}
+            sessionNumberMap={sessionNumberMap}
             maxSessionNumber={maxSessionNumber}
             onUpdate={onUpdate}
           />
@@ -105,6 +110,7 @@ export function TrainerJournalSection({
               key={selectedMember.id}
               sessions={completedSessions}
               recordsBySession={recordsBySession}
+              sessionNumberMap={sessionNumberMap}
               onCreateNew={() => openDraft()}
               onImportFromLatest={importFromLatest}
               onEditSession={(s) => setModalMode({ type: "edit", session: s })}

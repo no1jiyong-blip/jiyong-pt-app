@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { ChevronDown, ChevronUp, Plus } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { ALL_EXERCISES, type Session, type ExerciseRecord } from "@/lib/types";
@@ -31,12 +31,16 @@ export function NextWeekProgramPlanner({
   memberId,
   upcomingSessions,
   recordsBySession,
+  sessionNumberMap,
   maxSessionNumber,
   onUpdate,
 }: {
   memberId: string;
-  upcomingSessions: Session[]; // status === "scheduled" && date >= 오늘, 날짜 오름차순, 최대 5개로 이미 잘라서 전달됨
+  upcomingSessions: Session[]; // 예정/미완료 회차, 날짜 오름차순, 최대 5개로 이미 잘라서 전달됨
   recordsBySession: Record<string, ExerciseRecord[]>;
+  // TrainerJournalSection이 buildSessionNumberMap으로 완료+예정 전체에 걸쳐 한 번만 계산해 공유 —
+  // Hub와 동일한 기준으로 "?회차"를 채워서 번호가 겹치거나 어긋나지 않게 함
+  sessionNumberMap: Record<string, number>;
   maxSessionNumber: number;
   onUpdate: () => void;
 }) {
@@ -45,22 +49,6 @@ export function NextWeekProgramPlanner({
   const [newSlotDate, setNewSlotDate] = useState(() =>
     addDaysISO(upcomingSessions[upcomingSessions.length - 1]?.date ?? getTodayISO(), 7)
   );
-
-  // 회차 번호가 null/비어 있는 레거시 예정 회차도 날짜순으로 빈 번호를 채워 "?회차"로 보이지 않게 함
-  const displayNumberById = useMemo(() => {
-    const map = new Map<string, number>();
-    let next = maxSessionNumber + 1;
-    upcomingSessions.forEach((s) => {
-      if (s.session_number != null) {
-        map.set(s.id, s.session_number);
-        next = s.session_number + 1;
-      } else {
-        map.set(s.id, next);
-        next += 1;
-      }
-    });
-    return map;
-  }, [upcomingSessions, maxSessionNumber]);
 
   const addSlot = async () => {
     if (upcomingSessions.length >= MAX_SLOTS || addingSlot) return;
@@ -111,7 +99,7 @@ export function NextWeekProgramPlanner({
                 key={s.id}
                 session={s}
                 isNext={i === 0}
-                displayNumber={displayNumberById.get(s.id) ?? null}
+                displayNumber={sessionNumberMap[s.id] ?? null}
                 records={recordsBySession[s.id] ?? []}
                 onSaved={onUpdate}
               />

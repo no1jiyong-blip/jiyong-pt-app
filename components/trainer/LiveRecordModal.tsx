@@ -144,11 +144,16 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
     let sessionId: string;
 
     if (mode.type === "edit") {
+      // 아직 예정(scheduled) 상태인 회차를 실제 운동일지로 열어 저장하면, 그 자체가 "수업을
+      // 수행했다"는 확정이므로 이 시점에 completed로 전환 + 세션 차감까지 함께 처리한다.
+      // 이미 completed인 회차를 다시 저장할 때는 상태/차감을 건드리지 않아 중복 차감되지 않음
+      const wasScheduled = mode.session.status !== "completed";
       const { error: sessionUpdateError } = await supabase.from("sessions").update({
         title: title.trim() || null,
         feedback: feedback.trim() || null,
         private_note: privateNote.trim() || null,
         care_note: careNote.trim() || null,
+        ...(wasScheduled ? { status: "completed" } : {}),
       }).eq("id", mode.session.id);
       if (sessionUpdateError) {
         console.error("[LiveRecordModal] sessions update failed:", sessionUpdateError);
@@ -157,6 +162,13 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
         return;
       }
       sessionId = mode.session.id;
+      if (wasScheduled && memberUsedSessions < memberTotalSessions) {
+        const { error: usedSessionsError } = await supabase
+          .from("members").update({ used_sessions: memberUsedSessions + 1 }).eq("id", memberId);
+        if (usedSessionsError) {
+          console.error("[LiveRecordModal] members.used_sessions update failed:", usedSessionsError);
+        }
+      }
     } else {
       if (!draftDate) {
         alert("날짜를 선택해 주세요");
@@ -247,7 +259,7 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
         </div>
 
         {/* 본문 — flex-1 overflow-y-auto로 스크롤, 헤더/하단 CTA는 고정. 하단 CTA와 겹치지 않게 여유 패딩 */}
-        <div className="flex-1 overflow-y-auto px-5 pb-8 flex flex-col gap-4">
+        <div className="flex-1 overflow-y-auto px-5 pb-28 flex flex-col gap-4">
           {loading ? (
             <div className="py-12 text-center">
               <Loader2 className="animate-spin text-volt mx-auto" size={28} />

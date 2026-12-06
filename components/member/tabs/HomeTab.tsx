@@ -5,6 +5,7 @@ import { AlertTriangle } from "lucide-react";
 import type { Member, Session, ExerciseRecord, PersonalLog } from "@/lib/types";
 import { calcOneRM } from "@/lib/types";
 import { getTodayISO, DAY_NAME_KO } from "@/lib/utils";
+import { findNextUpcomingSessionId } from "@/lib/sessionStatus";
 import { SmartCalendar } from "@/components/member/SmartCalendar";
 import { TabHeader } from "@/components/member/TabHeader";
 import { PersonalWorkoutModal } from "@/components/shared/PersonalWorkoutModal";
@@ -40,12 +41,11 @@ export function HomeTab({ member, sessions, recordsBySession, personalLogs, onUp
   const isLow = remaining <= 5;
   const isCritical = remaining <= 3;
 
-  /* 오늘 또는 가장 가까운 다음 세션 */
+  /* 오늘 또는 가장 가까운 다음 세션 — status/날짜 판정 기준을 lib/sessionStatus의
+     findNextUpcomingSessionId로 통일(트레이너 쪽 운동일지 탭과 동일한 기준 공유) */
   const nextSession = useMemo(() => {
-    const upcoming = [...sessions]
-      .filter((s) => s.date >= today && s.status === "scheduled")
-      .sort((a, b) => a.date.localeCompare(b.date));
-    return upcoming[0] ?? null;
+    const id = findNextUpcomingSessionId(sessions, today);
+    return id ? sessions.find((s) => s.id === id) ?? null : null;
   }, [sessions, today]);
 
   /* 다음 수업까지 남은 일수 (D-Day) */
