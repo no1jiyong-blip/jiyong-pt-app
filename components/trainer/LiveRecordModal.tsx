@@ -71,8 +71,9 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
 
   const headerSessionNumber = mode.type === "edit" ? mode.session.session_number ?? "?" : mode.nextSessionNumber;
   const headerDate = mode.type === "edit" ? mode.session.date : draftDate;
-  // 날짜가 오늘보다 미래면 저장 시 completed가 아니라 scheduled(예정)로 생성됨을 미리 알려줌
-  const isFutureDraft = mode.type === "draft" && draftDate > getTodayISO();
+  // 날짜가 오늘보다 미래면 저장해도 completed로 넘기지 않고 scheduled(예정)를 유지함을 미리 알려줌
+  // (edit 모드에서 미리 만들어둔 미래 예정 회차를 열어 종목만 채워 넣는 경우도 포함)
+  const isFutureSession = mode.type === "edit" ? mode.session.date > getTodayISO() : draftDate > getTodayISO();
   // effect 재실행 범위를 모드의 실질적인 식별값으로만 한정 — mode 객체 자체는 매 렌더마다 새로 생성돼도 무방
   const modeKey = mode.type === "edit" ? `edit:${mode.session.id}` : `draft:${mode.copyFromSessionId ?? "new"}`;
 
@@ -146,14 +147,17 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
     if (mode.type === "edit") {
       // 아직 예정(scheduled) 상태인 회차를 실제 운동일지로 열어 저장하면, 그 자체가 "수업을
       // 수행했다"는 확정이므로 이 시점에 completed로 전환 + 세션 차감까지 함께 처리한다.
-      // 이미 completed인 회차를 다시 저장할 때는 상태/차감을 건드리지 않아 중복 차감되지 않음
-      const wasScheduled = mode.session.status !== "completed";
+      // 단, 날짜가 아직 오늘보다 미래라면(트레이너가 미리 종목만 채워 넣는 "예정" 편집) 아직
+      // 수행 전이므로 completed로 넘기지 않고 scheduled를 그대로 유지한다 — 미래 날짜인데
+      // 종목만 수정해도 완료로 잘못 잡히던 문제의 근본 원인이었음. 이미 completed인 회차를
+      // 다시 저장할 때는 상태/차감을 건드리지 않아 중복 차감되지 않음
+      const shouldAutoComplete = mode.session.status !== "completed" && !isFutureSession;
       const { error: sessionUpdateError } = await supabase.from("sessions").update({
         title: title.trim() || null,
         feedback: feedback.trim() || null,
         private_note: privateNote.trim() || null,
         care_note: careNote.trim() || null,
-        ...(wasScheduled ? { status: "completed" } : {}),
+        ...(shouldAutoComplete ? { status: "completed" } : {}),
       }).eq("id", mode.session.id);
       if (sessionUpdateError) {
         console.error("[LiveRecordModal] sessions update failed:", sessionUpdateError);
@@ -162,7 +166,7 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
         return;
       }
       sessionId = mode.session.id;
-      if (wasScheduled && memberUsedSessions < memberTotalSessions) {
+      if (shouldAutoComplete && memberUsedSessions < memberTotalSessions) {
         const { error: usedSessionsError } = await supabase
           .from("members").update({ used_sessions: memberUsedSessions + 1 }).eq("id", memberId);
         if (usedSessionsError) {
@@ -239,15 +243,15 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
         {/* 헤더 — shrink-0, 라벨/타이틀/회차·날짜를 위계별로 분리, 항상 보임 */}
         <div className="shrink-0 flex items-start justify-between gap-3 p-5 pb-3">
           <div className="flex flex-col gap-1 min-w-0">
-            <p className="text-[11px] font-cond font-bold tracking-wider leading-none uppercase" style={{ color: isFutureDraft ? "var(--info)" : "var(--ink-3)" }}>
-              {isFutureDraft ? "예정 운동일지 작성" : "새 운동일지"}
+            <p className="text-[11px] font-cond font-bold tracking-wider leading-none uppercase" style={{ color: isFutureSession ? "var(--info)" : "var(--ink-3)" }}>
+              {isFutureSession ? "예정 회차 작성" : mode.type === "edit" ? "운동일지 수정" : "새 운동일지"}
             </p>
             <h3 className="font-display text-2xl text-ink-0 tracking-wide leading-none truncate mt-0.5">
               {memberName}
             </h3>
             <p className="font-cond text-xs tabular-nums text-ink-3 leading-none">
               {headerSessionNumber}회차 · {headerDate.replace(/-/g, ".")}
-              {isFutureDraft && <span className="text-info"> · 예정</span>}
+              {isFutureSession && <span className="text-info"> · 예정</span>}
             </p>
           </div>
           <button
@@ -340,17 +344,16 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
             <button
               onClick={save}
               disabled={saving}
-              className="btn-volt font-display tracking-wider w-full"
+              className="tap-haptic font-display tracking-wider w-full"
               style={{
                 minHeight: 50,
                 fontSize: 15,
                 borderRadius: 12,
                 background: "var(--pt-5)",
                 color: "var(--volt)",
-                boxShadow: "none",
               }}
             >
-              {saving ? "저장 중..." : isFutureDraft ? "예정으로 저장" : "저장"}
+              {saving ? "저장 중..." : isFutureSession ? "예정으로 저장" : "저장"}
             </button>
           </div>
         )}

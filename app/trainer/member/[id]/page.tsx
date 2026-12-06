@@ -604,10 +604,19 @@ function WorkoutTab({
     onUpdate();
   };
 
-  /* 예정된 수업(출석 처리 대기) / 완료된 운동일지 — 역할이 다르므로 섹션을 분리해서 다룸 */
-  const upcomingSessions = sessions.filter((s) => s.status !== "completed");
+  /* 예정된 수업(출석 처리 대기) / 완료된 운동일지 — 역할이 다르므로 섹션을 분리해서 다룸.
+     예정 목록은 날짜 오름차순으로 보여주고, 그중 오늘 이후(포함) 가장 빠른 scheduled 1건만
+     "다음 수업" 뱃지(회원 HOME 카드·운동일지 탭과 동일한 기준)로 구분한다 */
+  const upcomingSessions = [...sessions]
+    .filter((s) => s.status !== "completed")
+    .sort((a, b) => a.date.localeCompare(b.date));
   const completedSessions = sessions.filter((s) => s.status === "completed");
   const sessionNumberMap = buildSessionNumberMap(sessions);
+  const todayISO = getTodayISO();
+  const nextSessionId =
+    sessions
+      .filter((s) => s.status === "scheduled" && s.date >= todayISO)
+      .sort((a, b) => a.date.localeCompare(b.date))[0]?.id ?? null;
 
   /* 직전 회차 불러오기 — 새 수업을 만들고 가장 최근 완료 회차의 종목·중량·세트를 그대로 복사 */
   const importFromLatest = async () => {
@@ -901,7 +910,9 @@ function WorkoutTab({
                   </span>
                   <p className="flex-1 min-w-0 text-sm font-cond font-semibold text-ink-0 truncate">
                     {s.title || "제목 없음"}
-                    <span className="text-ink-3 font-normal"> · {s.status === "cancelled" ? "결석" : "예정"}</span>
+                    <span className={s.id === nextSessionId ? "text-volt font-normal" : "text-ink-3 font-normal"}>
+                      {" "}· {s.status === "cancelled" ? "결석" : s.id === nextSessionId ? "다음 수업" : "예정"}
+                    </span>
                   </p>
 
                   {/* 예정 → 출석 완료 아이콘 버튼 / 결석 → 작은 표시 */}

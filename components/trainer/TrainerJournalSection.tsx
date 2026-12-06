@@ -104,18 +104,15 @@ export function TrainerJournalSection({
             maxSessionNumber={maxSessionNumber}
             onUpdate={onUpdate}
           />
-          <div className="flex flex-col gap-3">
-            <span className="font-cond text-sm font-bold text-ink-0 px-1">완료된 운동일지</span>
-            <TrainerWorkoutJournalHub
-              key={selectedMember.id}
-              sessions={completedSessions}
-              recordsBySession={recordsBySession}
-              sessionNumberMap={sessionNumberMap}
-              onCreateNew={() => openDraft()}
-              onImportFromLatest={importFromLatest}
-              onEditSession={(s) => setModalMode({ type: "edit", session: s })}
-            />
-          </div>
+          <TrainerWorkoutJournalHub
+            key={selectedMember.id}
+            sessions={memberSessions}
+            recordsBySession={recordsBySession}
+            sessionNumberMap={sessionNumberMap}
+            onCreateNew={() => openDraft()}
+            onImportFromLatest={importFromLatest}
+            onEditSession={(s) => setModalMode({ type: "edit", session: s })}
+          />
         </>
       )}
 

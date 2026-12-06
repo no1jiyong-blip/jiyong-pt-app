@@ -1,13 +1,15 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, History, Plus, Search } from "lucide-react";
+import { CalendarDays, ChevronDown, ChevronUp, History, Plus, Search } from "lucide-react";
 import type { Session, ExerciseRecord } from "@/lib/types";
-import { formatShortKoreanDate } from "@/lib/utils";
+import { formatShortKoreanDate, getTodayISO } from "@/lib/utils";
 import { formatCompactSpec } from "@/lib/parseSetSequence";
 
 interface Props {
-  sessions: Session[]; // 완료된 회차만 (status === "completed")
+  // 완료(completed) + 예정(scheduled) 전체 — 카드별로 상태 뱃지(다음 수업/예정/완료)를 직접 분기해서
+  // 보여주므로 호출 쪽에서 미리 필터링하지 않아도 된다(결석/cancelled는 이 화면에서 다루지 않음)
+  sessions: Session[];
   recordsBySession: Record<string, ExerciseRecord[]>;
   // 완료+예정 전체에 걸쳐 TrainerJournalSection이 buildSessionNumberMap으로 한 번만 계산해 공유하는
   // 회차 번호 맵 — session_number가 비어 있어도 "?회차" 대신 날짜순으로 채워진 번호를 보여줌
@@ -30,19 +32,49 @@ function getRelativeMonthKey(offsetMonths: number, baseDate = new Date()): strin
   return `${y}-${m}`;
 }
 
-function matchesKeyword(session: Session, records: ExerciseRecord[], rawQuery: string): boolean {
-  const q = rawQuery.trim().toLowerCase();
-  if (!q) return true;
-  const titleMatch = (session.title || "").toLowerCase().includes(q);
-  const itemMatch = records.some((r) => r.exercise_name.toLowerCase().includes(q));
-  return titleMatch || itemMatch;
+/* "YYYY-MM-DD"/"MM-DD"/"M월 D일" 형태로 날짜를 직접 입력해도 매칭되게 — 검색창에서
+   키워드 대신 날짜를 쳐도 바로 찾아지도록 연결 */
+function matchesDateToken(dateStr: string, rawQuery: string): boolean {
+  const q = rawQuery.trim();
+  if (!q) return false;
+  if (dateStr === q || dateStr.slice(5) === q) return true;
+  const monthDay = q.match(/^(\d{1,2})\s*월\s*(\d{1,2})\s*일?$/);
+  if (monthDay) {
+    return Number(dateStr.slice(5, 7)) === Number(monthDay[1]) && Number(dateStr.slice(8, 10)) === Number(monthDay[2]);
+  }
+  return dateStr.includes(q);
 }
 
-/* 관리자 운동일지 허브 — 최신 회차가 위, 월별 필터·날짜 스트립·제목/종목 키워드 검색으로
+function matchesKeyword(session: Session, records: ExerciseRecord[], rawQuery: string): boolean {
+  const q = rawQuery.trim();
+  if (!q) return true;
+  const lower = q.toLowerCase();
+  const titleMatch = (session.title || "").toLowerCase().includes(lower);
+  const itemMatch = records.some((r) => r.exercise_name.toLowerCase().includes(lower));
+  const dateMatch = matchesDateToken(session.date, q);
+  return titleMatch || itemMatch || dateMatch;
+}
+
+/* 예정(scheduled) 회차 중 오늘 이후(포함)로 가장 빠른 1건만 "다음 수업" — 회원 HOME 카드와
+   동일한 엄격한 기준(완료 회차는 섞지 않음)이라 트레이너·회원 화면이 항상 같은 회차를 가리킨다 */
+function pickNextSessionId(sessions: Session[], todayStr: string): string | null {
+  const upcoming = sessions
+    .filter((s) => s.status === "scheduled" && s.date >= todayStr)
+    .sort((a, b) => a.date.localeCompare(b.date));
+  return upcoming[0]?.id ?? null;
+}
+
+const sortCompletedDesc = (list: Session[]) =>
+  [...list].sort((a, b) =>
+    a.date === b.date ? (b.session_number ?? 0) - (a.session_number ?? 0) : b.date.localeCompare(a.date)
+  );
+
+/* 관리자 운동일지 허브 — 완료+예정 전체를 한 화면에서, 카드 상단의 짧은 뱃지(다음 수업/예정/완료)
+   로만 상태를 구분해 보여준다. 예정 회차는 날짜 오름차순으로 먼저, 완료 회차는 최신순으로 그
+   아래에 자연스럽게 이어진다. 월별 필터·날짜 스트립·날짜 피커·제목/종목/날짜 키워드 검색으로
    원하는 회차를 빠르게 찾고, 종목별 상세(점수)와 세션 공통 피드백(공개)·특이사항(비공개,
    테스트 메모 포함)·근육 케어(비공개)를 펼쳐 확인. 새 운동일지 작성·직전 회차 불러오기·수정을
-   한 화면에서 처리. 다음 수업 프로그램 계획은 상단 NextWeekProgramPlanner가 전담하므로
-   여기서는 다루지 않는다. 숙제 관리/개인 운동 모니터링 피드도 없는 순수 운동일지 전용 화면 */
+   한 화면에서 처리(결석/cancelled 회차는 다루지 않음) */
 export function TrainerWorkoutJournalHub({
   sessions,
   recordsBySession,
@@ -51,41 +83,40 @@ export function TrainerWorkoutJournalHub({
   onImportFromLatest,
   onEditSession,
 }: Props) {
+  const today = getTodayISO();
   const [monthMode, setMonthMode] = useState<MonthFilterMode>("all");
   const [customMonth, setCustomMonth] = useState<string | null>(null);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
-  // 최신 회차는 기본으로 펼쳐두고, 나머지 과거 회차는 접은 상태로 시작
+
+  const buildOrdered = (list: Session[]) => {
+    const scheduledAsc = list
+      .filter((s) => s.status === "scheduled")
+      .sort((a, b) => a.date.localeCompare(b.date));
+    const completedDesc = sortCompletedDesc(list.filter((s) => s.status === "completed"));
+    return [...scheduledAsc, ...completedDesc];
+  };
+
+  // 최상단(가장 가까운 예정 회차, 없으면 가장 최근 완료 회차)은 기본으로 펼쳐두고 나머지는 접힌 채 시작
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>(() => {
-    const sorted = [...sessions].sort((a, b) =>
-      a.date === b.date ? (b.session_number ?? 0) - (a.session_number ?? 0) : b.date.localeCompare(a.date)
-    );
-    return sorted[0] ? { [sorted[0].id]: true } : {};
+    const top = buildOrdered(sessions)[0];
+    return top ? { [top.id]: true } : {};
   });
-  // 최신 회차 id를 추적 — "새 운동일지"/"직전 불러오기"로 새 회차가 추가되면 그 회차만 추가로 펼쳐준다
-  const latestIdRef = useRef<string | null>(
-    [...sessions].sort((a, b) =>
-      a.date === b.date ? (b.session_number ?? 0) - (a.session_number ?? 0) : b.date.localeCompare(a.date)
-    )[0]?.id ?? null
-  );
+  // 최상단 회차 id를 추적 — "새 운동일지"/"직전 불러오기"로 새 회차가 추가되면 그 회차만 추가로 펼쳐준다
+  const topIdRef = useRef<string | null>(buildOrdered(sessions)[0]?.id ?? null);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
+  const nextSessionId = useMemo(() => pickNextSessionId(sessions, today), [sessions, today]);
 
-  // 최신 회차(날짜 및 회차 기준 내림차순)가 항상 위에 오도록 정렬
-  const sortedAll = useMemo(
-    () =>
-      [...sessions].sort((a, b) =>
-        a.date === b.date ? (b.session_number ?? 0) - (a.session_number ?? 0) : b.date.localeCompare(a.date)
-      ),
-    [sessions]
-  );
+  // 예정은 날짜 오름차순(가장 가까운 것부터), 완료는 최신순 — 두 블록이 하나의 리스트로 이어짐
+  const sortedAll = useMemo(() => buildOrdered(sessions), [sessions]);
 
-  // 최신 회차가 바뀌면(새 운동일지 저장 등) 기존에 펼쳐둔 회차는 그대로 두고 새 최신 회차만 추가로 펼침
+  // 최상단 회차가 바뀌면(새 운동일지 저장, 예정 회차 추가 등) 기존에 펼쳐둔 회차는 그대로 두고 새 최상단 회차만 추가로 펼침
   useEffect(() => {
-    const newLatestId = sortedAll[0]?.id ?? null;
-    if (newLatestId && newLatestId !== latestIdRef.current) {
-      setExpandedIds((prev) => ({ ...prev, [newLatestId]: true }));
-      latestIdRef.current = newLatestId;
+    const newTopId = sortedAll[0]?.id ?? null;
+    if (newTopId && newTopId !== topIdRef.current) {
+      setExpandedIds((prev) => ({ ...prev, [newTopId]: true }));
+      topIdRef.current = newTopId;
     }
   }, [sortedAll]);
 
@@ -123,18 +154,19 @@ export function TrainerWorkoutJournalHub({
     return sortedAll.filter((s) => matchesKeyword(s, recordsBySession[s.id] ?? [], normalizedQuery)).length;
   }, [sortedAll, normalizedQuery, recordsBySession]);
 
-  // 키워드 검색 시 매칭된 회차는 자동으로 펼쳐서 종목/제목 결과를 바로 보여줌
+  // 키워드 검색 또는 날짜 선택(피커/칩) 시 매칭된 회차는 자동으로 펼쳐서 바로 확인할 수 있게 함
   useEffect(() => {
-    if (!normalizedQuery) return;
+    if (!normalizedQuery && !selectedDate) return;
     setExpandedIds((prev) => {
       const next = { ...prev };
       visibleSessions.forEach((s) => { next[s.id] = true; });
       return next;
     });
-  }, [normalizedQuery, visibleSessions]);
+  }, [normalizedQuery, selectedDate, visibleSessions]);
 
-  const latest = sortedAll[0] ?? null;
-  const latestHasItems = latest ? (recordsBySession[latest.id] ?? []).length > 0 : false;
+  // "직전 회차 불러오기"는 실제로 수행한 가장 최근 완료 회차 기준 — 예정 회차가 최상단에 와도 영향 없음
+  const latestCompleted = useMemo(() => sortCompletedDesc(sessions.filter((s) => s.status === "completed"))[0] ?? null, [sessions]);
+  const latestHasItems = latestCompleted ? (recordsBySession[latestCompleted.id] ?? []).length > 0 : false;
 
   const toggleExpand = (id: string) => setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
 
@@ -142,6 +174,14 @@ export function TrainerWorkoutJournalHub({
     setMonthMode(mode);
     setCustomMonth(null);
     setSelectedDate(null);
+  };
+
+  // 날짜 피커로 날짜를 직접 고르면 현재 월 필터와 무관하게 그 날짜를 바로 찾아 보여줌
+  const handlePickDate = (value: string) => {
+    if (!value) return;
+    setMonthMode("all");
+    setCustomMonth(null);
+    setSelectedDate(value);
   };
 
   return (
@@ -157,14 +197,14 @@ export function TrainerWorkoutJournalHub({
           >
             <Plus size={12} strokeWidth={3} /> 새 운동일지
           </button>
-          {latest && latestHasItems && (
+          {latestCompleted && latestHasItems && (
             <button
               type="button"
               onClick={onImportFromLatest}
               className="tap-haptic flex items-center gap-1 px-3 py-1.5 rounded-full font-cond font-bold text-[11px] leading-none text-ink-2"
               style={{ background: "var(--pt-2)", border: "1px solid var(--pt-5)" }}
             >
-              <History size={12} /> 직전({sessionNumberMap[latest.id] ?? "?"}회차) 불러오기
+              <History size={12} /> 직전({sessionNumberMap[latestCompleted.id] ?? "?"}회차) 불러오기
             </button>
           )}
         </div>
@@ -178,7 +218,7 @@ export function TrainerWorkoutJournalHub({
           type="text"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="프로그램 제목 또는 종목명 검색 (예: 하체, 스쿼트)"
+          placeholder="제목·종목명·날짜 검색 (예: 하체, 스쿼트, 12월 8일)"
           className="min-w-0 flex-1 bg-transparent text-xs font-cond text-ink-0 placeholder:text-ink-4 outline-none"
         />
         {searchQuery && (
@@ -236,9 +276,23 @@ export function TrainerWorkoutJournalHub({
         )}
       </div>
 
-      {/* 기록 날짜 빠른 선택 스트립 */}
+      {/* 기록 날짜 빠른 선택 스트립 — 맨 앞에 날짜를 직접 골라 바로 찾는 피커를 둔다 */}
       {datesInMonth.length > 0 && (
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1" style={{ scrollbarWidth: "none" }}>
+          <label
+            className="tap-haptic relative shrink-0 flex items-center justify-center rounded-xl text-ink-3"
+            style={{ width: 34, height: 30, background: "var(--pt-2)" }}
+          >
+            <CalendarDays size={14} />
+            <input
+              type="date"
+              value={selectedDate ?? ""}
+              onChange={(e) => handlePickDate(e.target.value)}
+              aria-label="날짜로 검색"
+              className="absolute inset-0 opacity-0 cursor-pointer"
+              style={{ colorScheme: "dark" }}
+            />
+          </label>
           <button
             type="button"
             onClick={() => setSelectedDate(null)}
@@ -286,6 +340,13 @@ export function TrainerWorkoutJournalHub({
           {visibleSessions.map((s) => {
             const isExpanded = !!expandedIds[s.id];
             const records = recordsBySession[s.id] ?? [];
+            // 짧은 뱃지로만 상태 구분 — 다음 수업(가장 가까운 예정 1건)/예정(나머지 예정)/완료
+            const badge =
+              s.id === nextSessionId
+                ? { label: "다음 수업", bg: "rgba(211,255,82,0.15)", color: "var(--volt)" }
+                : s.status === "completed"
+                ? { label: "완료", bg: "var(--pt-4)", color: "var(--ink-3)" }
+                : { label: "예정", bg: "rgba(68,136,255,0.12)", color: "var(--info)" };
 
             return (
               <article key={s.id} className="rounded-2xl p-3.5" style={{ background: "#141414", border: "1px solid rgba(255,255,255,0.06)" }}>
@@ -300,9 +361,9 @@ export function TrainerWorkoutJournalHub({
                       <div className="flex items-center gap-2">
                         <span
                           className="rounded-full px-1.5 py-[1px] text-[9px] font-cond font-bold leading-tight whitespace-nowrap"
-                          style={{ background: "var(--pt-4)", color: "var(--ink-3)" }}
+                          style={{ background: badge.bg, color: badge.color }}
                         >
-                          완료
+                          {badge.label}
                         </span>
                         <span className="font-cond text-xs font-bold tabular-nums text-volt">{sessionNumberMap[s.id] ?? "?"}회차</span>
                         <span className="font-cond text-xs tabular-nums text-ink-3">{formatShortKoreanDate(s.date)}</span>

@@ -18,7 +18,7 @@ export function CompactNoteField({
 }) {
   return (
     <div className="flex items-center gap-2.5">
-      <span className="text-[11px] font-cond font-bold leading-none w-[52px] shrink-0 text-ink-2">
+      <span className="text-[11px] font-cond font-bold leading-none w-14 shrink-0 text-ink-2">
         {label}
       </span>
       <input
