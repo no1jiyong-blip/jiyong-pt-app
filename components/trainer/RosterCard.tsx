@@ -16,10 +16,12 @@ import {
 import { supabase } from "@/lib/supabase";
 import type { Member, Session, Homework } from "@/lib/types";
 import { getWeekStartISO } from "@/lib/utils";
+import { formatKoreanDateWithWeekday } from "@/lib/memberSession";
 import { useTactilePress } from "@/lib/tactileFeedback";
 import { Avatar } from "@/components/ui/avatar";
 import { Input } from "@/components/ui/input";
 import { AssignHomeworkSheet } from "@/components/trainer/AssignHomeworkSheet";
+import { ScheduleDetailModal, type ScheduleSessionItem } from "@/components/trainer/ScheduleDetailModal";
 
 interface Props {
   member: Member;
@@ -52,19 +54,36 @@ export function RosterCard({
   );
   const weekHwDone = weekHomework.filter((h) => h.is_completed).length;
 
-  /* 운동 프로그램 버튼에 "n종목 기록됨"을 가볍게 보여주기 위한 카운트 */
+  /* 운동 프로그램 버튼에 "n종목 기록됨"을 가볍게 보여주기 위한 카운트 + 상세 모달용 종목명 목록 */
   const [recordCount, setRecordCount] = useState(0);
+  const [exerciseNames, setExerciseNames] = useState<string[]>([]);
+  const [showScheduleDetail, setShowScheduleDetail] = useState(false);
   useEffect(() => {
     (async () => {
-      const { count } = await supabase
+      const { data } = await supabase
         .from("exercise_records")
-        .select("id", { count: "exact", head: true })
+        .select("exercise_name")
         .eq("session_id", session.id);
-      setRecordCount(count ?? 0);
+      const names = (data ?? []).map((r) => r.exercise_name as string);
+      setExerciseNames(names);
+      setRecordCount(names.length);
     })();
   }, [session.id]);
 
-  const liveRecordPress = useTactilePress({ tier: "cta", pressScale: 0.975, onPress: onOpenLiveRecord });
+  // 캘린더/로스터에서 "운동 프로그램"을 탭하면 바로 운동일지로 넘어가지 않고
+  // 먼저 ScheduleDetailModal로 날짜·상태·종목을 확인한 뒤, 모달의 CTA에서 운동일지로 이어준다
+  const liveRecordPress = useTactilePress({ tier: "cta", pressScale: 0.975, onPress: () => setShowScheduleDetail(true) });
+
+  const scheduleDetailItem: ScheduleSessionItem = {
+    id: session.id,
+    dateLabel: formatKoreanDateWithWeekday(session.date),
+    isoDate: session.date,
+    focusPart: session.title || "PT 수업",
+    sessionNumber: session.session_number ?? 0,
+    status: session.status === "completed" ? "completed" : "planned",
+    hasJournal: recordCount > 0,
+    exercises: exerciseNames,
+  };
 
   /* 완료 상태로의 전환/이탈에 맞춰 잔여 세션을 자동으로 차감·복구 */
   const updateStatus = async (newStatus: "completed" | "cancelled" | "scheduled") => {
@@ -330,6 +349,17 @@ export function RosterCard({
           programTrack={member.program_track}
           onClose={() => setShowAssignHomework(false)}
           onAssigned={onUpdate}
+        />
+      )}
+
+      {showScheduleDetail && (
+        <ScheduleDetailModal
+          session={scheduleDetailItem}
+          onClose={() => setShowScheduleDetail(false)}
+          onOpenJournal={() => {
+            setShowScheduleDetail(false);
+            onOpenLiveRecord();
+          }}
         />
       )}
     </div>
