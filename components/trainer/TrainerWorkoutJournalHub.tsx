@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CalendarDays, ChevronDown, ChevronUp, Plus, RotateCcw, Search } from "lucide-react";
+import { CalendarDays, ChevronDown, ChevronUp, Plus, RotateCcw, Search, Trash2 } from "lucide-react";
 import type { Session, ExerciseRecord } from "@/lib/types";
 import { formatShortKoreanDate, getTodayISO } from "@/lib/utils";
 import { formatCompactSpec } from "@/lib/parseSetSequence";
+import { isActuallyCompletedSession } from "@/lib/memberSession";
 
 interface Props {
-  // 완료(completed) + 예정(scheduled) 전체 — 카드별로 상태 뱃지(다음 수업/예정/완료)를 직접 분기해서
+  // 완료(completed) + 예정(scheduled) 전체 — 카드별로 상태 뱃지(직전 수업/예정/완료)를 직접 분기해서
   // 보여주므로 호출 쪽에서 미리 필터링하지 않아도 된다(결석/cancelled는 이 화면에서 다루지 않음)
   sessions: Session[];
   recordsBySession: Record<string, ExerciseRecord[]>;
@@ -17,6 +18,7 @@ interface Props {
   onCreateNew: () => void;
   onImportFromLatest: () => void;
   onEditSession: (s: Session) => void;
+  onDeleteSession: (s: Session) => Promise<void> | void;
 }
 
 type MonthFilterMode = "this_month" | "last_month" | "all";
@@ -55,26 +57,20 @@ function matchesKeyword(session: Session, records: ExerciseRecord[], rawQuery: s
   return titleMatch || itemMatch || dateMatch;
 }
 
-/* 예정(scheduled) 회차 중 오늘 이후(포함)로 가장 빠른 1건만 "다음 수업" — 회원 HOME 카드와
-   동일한 엄격한 기준(완료 회차는 섞지 않음)이라 트레이너·회원 화면이 항상 같은 회차를 가리킨다 */
-function pickNextSessionId(sessions: Session[], todayStr: string): string | null {
-  const upcoming = sessions
-    .filter((s) => s.status === "scheduled" && s.date >= todayStr)
-    .sort((a, b) => a.date.localeCompare(b.date));
-  return upcoming[0]?.id ?? null;
-}
-
 const sortCompletedDesc = (list: Session[]) =>
   [...list].sort((a, b) =>
     a.date === b.date ? (b.session_number ?? 0) - (a.session_number ?? 0) : b.date.localeCompare(a.date)
   );
 
-/* 관리자 운동일지 허브 — 완료+예정 전체를 한 화면에서, 카드 상단의 짧은 뱃지(다음 수업/예정/완료)
-   로만 상태를 구분해 보여준다. 예정 회차는 날짜 오름차순으로 먼저, 완료 회차는 최신순으로 그
-   아래에 자연스럽게 이어진다. 월별 필터·날짜 스트립·날짜 피커·제목/종목/날짜 키워드 검색으로
-   원하는 회차를 빠르게 찾고, 종목별 상세(점수)와 세션 공통 피드백(공개)·특이사항(비공개,
-   테스트 메모 포함)·근육 케어(비공개)를 펼쳐 확인. 새 운동일지 작성·직전 회차 불러오기·수정을
-   한 화면에서 처리(결석/cancelled 회차는 다루지 않음) */
+/* 관리자 운동일지 허브 — 완료+예정 전체를 한 화면에서, 카드 상단의 짧은 뱃지(직전 수업/예정/완료)
+   로만 상태를 구분해 보여준다. 완료/예정 판정은 raw status 컬럼을 그대로 믿지 않고
+   lib/memberSession의 isActuallyCompletedSession(날짜 + 실제 종목 기록 존재 여부)으로 다시
+   계산해, 미래인데 completed로 남아있거나 과거인데 scheduled로 남아있어 뱃지가 뒤집히는
+   문제를 방어한다. 예정 회차는 날짜 오름차순으로 먼저, 완료 회차는 최신순으로 그 아래에
+   자연스럽게 이어진다. 월별 필터·날짜 스트립·날짜 피커·제목/종목/날짜 키워드 검색으로 원하는
+   회차를 빠르게 찾고, 종목별 상세(점수)와 세션 공통 피드백(공개)·특이사항(비공개, 테스트 메모
+   포함)·근육 케어(비공개)를 펼쳐 확인. 새 운동일지 작성·직전 회차 불러오기·수정·삭제를 한
+   화면에서 처리(결석/cancelled 회차는 다루지 않음) */
 export function TrainerWorkoutJournalHub({
   sessions,
   recordsBySession,
@@ -82,18 +78,25 @@ export function TrainerWorkoutJournalHub({
   onCreateNew,
   onImportFromLatest,
   onEditSession,
+  onDeleteSession,
 }: Props) {
   const today = getTodayISO();
   const [monthMode, setMonthMode] = useState<MonthFilterMode>("all");
   const [customMonth, setCustomMonth] = useState<string | null>(null);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  const hasRecords = (id: string) => (recordsBySession[id] ?? []).length > 0;
+  const isCompleted = (s: Session) => isActuallyCompletedSession(s, hasRecords(s.id), today);
 
   const buildOrdered = (list: Session[]) => {
-    const scheduledAsc = list
-      .filter((s) => s.status === "scheduled")
+    const relevant = list.filter((s) => s.status !== "cancelled");
+    const scheduledAsc = relevant
+      .filter((s) => !isCompleted(s))
       .sort((a, b) => a.date.localeCompare(b.date));
-    const completedDesc = sortCompletedDesc(list.filter((s) => s.status === "completed"));
+    const completedDesc = sortCompletedDesc(relevant.filter((s) => isCompleted(s)));
     return [...scheduledAsc, ...completedDesc];
   };
 
@@ -106,7 +109,15 @@ export function TrainerWorkoutJournalHub({
   const topIdRef = useRef<string | null>(buildOrdered(sessions)[0]?.id ?? null);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
-  const nextSessionId = useMemo(() => pickNextSessionId(sessions, today), [sessions, today]);
+  // "직전 수업" — 오늘 이후(포함) 미완료 예정 회차 중 가장 빠른 날짜 1건. 완료된 회차는 절대
+  // 해당되지 않음(날짜만 보고 고르므로 raw status가 어긋나 있어도 완료 회차는 섞이지 않음)
+  const immediateNextId = useMemo(() => {
+    const upcoming = sessions
+      .filter((s) => s.status !== "cancelled" && s.date >= today && !isCompleted(s))
+      .sort((a, b) => a.date.localeCompare(b.date));
+    return upcoming[0]?.id ?? null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessions, recordsBySession, today]);
 
   // 예정은 날짜 오름차순(가장 가까운 것부터), 완료는 최신순 — 두 블록이 하나의 리스트로 이어짐
   const sortedAll = useMemo(() => buildOrdered(sessions), [sessions]);
@@ -164,13 +175,27 @@ export function TrainerWorkoutJournalHub({
     });
   }, [normalizedQuery, selectedDate, visibleSessions]);
 
-  // "직전 회차 불러오기"는 실제로 수행한 가장 최근 완료 회차 기준 — 예정 회차가 최상단에 와도 영향 없음.
-  // 리스트에서도 이 회차를 "직전 수업" 뱃지로 함께 표시해 버튼과 동일한 기준임을 바로 알 수 있게 함
-  const latestCompleted = useMemo(() => sortCompletedDesc(sessions.filter((s) => s.status === "completed"))[0] ?? null, [sessions]);
-  const latestHasItems = latestCompleted ? (recordsBySession[latestCompleted.id] ?? []).length > 0 : false;
-  const canImportFromLatest = !!latestCompleted && latestHasItems;
+  // "직전 회차 불러오기" 버튼의 대상 — 실제로 수행된(기록이 있는) 가장 최근 완료 회차.
+  // 날짜가 미래인데 completed로 잘못 남은 건은 isCompleted가 false를 반환하므로 섞이지 않음
+  const latestCompleted = useMemo(
+    () => sortCompletedDesc(sessions.filter((s) => s.status !== "cancelled" && isCompleted(s)))[0] ?? null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [sessions, recordsBySession, today]
+  );
+  const canImportFromLatest = !!latestCompleted && hasRecords(latestCompleted.id);
 
   const toggleExpand = (id: string) => setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+
+  const handleDelete = async (s: Session) => {
+    if (deletingId) return;
+    setDeletingId(s.id);
+    try {
+      await onDeleteSession(s);
+    } finally {
+      setDeletingId(null);
+      setConfirmDeleteId(null);
+    }
+  };
 
   const handleSelectMonthMode = (mode: MonthFilterMode) => {
     setMonthMode(mode);
@@ -342,33 +367,27 @@ export function TrainerWorkoutJournalHub({
           {visibleSessions.map((s) => {
             const isExpanded = !!expandedIds[s.id];
             const records = recordsBySession[s.id] ?? [];
-            const isPrevious = !!latestCompleted && s.id === latestCompleted.id;
-            // 짧은 뱃지로만 상태 구분 — 다음 수업(가장 가까운 예정 1건)/예정(나머지 예정)/완료
-            const badge =
-              s.id === nextSessionId
-                ? { label: "다음 수업", bg: "rgba(211,255,82,0.15)", color: "var(--volt)" }
-                : s.status === "completed"
-                ? { label: "완료", bg: "var(--pt-4)", color: "var(--ink-3)" }
-                : { label: "예정", bg: "rgba(68,136,255,0.12)", color: "var(--info)" };
+            const isImmediateNext = s.id === immediateNextId;
+            const isConfirmingDelete = confirmDeleteId === s.id;
+            const isDeleting = deletingId === s.id;
+            // 짧은 뱃지로만 상태 구분 — 직전 수업(가장 가까운 미완료 예정 1건)/예정(나머지 예정)/완료.
+            // raw status가 아니라 isCompleted(날짜+실제 기록 기준)로 분기해 뱃지가 뒤집히지 않게 함
+            const badge = isImmediateNext
+              ? { label: "직전 수업", bg: "rgba(211,255,82,0.15)", color: "var(--volt)" }
+              : isCompleted(s)
+              ? { label: "완료", bg: "var(--pt-4)", color: "var(--ink-3)" }
+              : { label: "예정", bg: "rgba(68,136,255,0.12)", color: "var(--info)" };
 
             return (
               <article
                 key={s.id}
                 className="rounded-2xl p-3.5"
-                style={{ background: "#141414", border: isPrevious ? "1px solid rgba(211,255,82,0.4)" : "1px solid rgba(255,255,255,0.06)" }}
+                style={{ background: "#141414", border: isImmediateNext ? "1px solid rgba(211,255,82,0.4)" : "1px solid rgba(255,255,255,0.06)" }}
               >
-                {/* 접힌 상태 헤더 — 뱃지/제목은 읽기 전용, 펼치기·수정은 별도 버튼으로 분리 */}
+                {/* 접힌 상태 헤더 — 뱃지/제목은 읽기 전용, 펼치기·수정·삭제는 별도 버튼으로 분리 */}
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      {isPrevious && (
-                        <span
-                          className="rounded-full px-2 py-[1px] text-[9px] font-cond font-bold leading-tight whitespace-nowrap"
-                          style={{ background: "var(--volt)", color: "#000" }}
-                        >
-                          직전 수업
-                        </span>
-                      )}
                       <span
                         className="rounded-full px-1.5 py-[1px] text-[9px] font-cond font-bold leading-tight whitespace-nowrap"
                         style={{ background: badge.bg, color: badge.color }}
@@ -385,22 +404,55 @@ export function TrainerWorkoutJournalHub({
                   </div>
 
                   <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => toggleExpand(s.id)}
-                      aria-label={isExpanded ? "종목 접기" : "종목 펼치기"}
-                      className="tap-haptic flex h-7 w-7 items-center justify-center rounded-lg text-ink-3 hover:bg-white/10 hover:text-ink-0"
-                    >
-                      {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onEditSession(s)}
-                      className="tap-haptic shrink-0 rounded-lg px-2.5 py-1 text-xs font-cond font-bold text-ink-1 hover:text-volt transition-colors"
-                      style={{ background: "var(--pt-2)" }}
-                    >
-                      수정
-                    </button>
+                    {!isConfirmingDelete ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => toggleExpand(s.id)}
+                          aria-label={isExpanded ? "종목 접기" : "종목 펼치기"}
+                          className="tap-haptic flex h-7 w-7 items-center justify-center rounded-lg text-ink-3 hover:bg-white/10 hover:text-ink-0"
+                        >
+                          {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onEditSession(s)}
+                          className="tap-haptic shrink-0 rounded-lg px-2.5 py-1 text-xs font-cond font-bold text-ink-1 hover:text-volt transition-colors"
+                          style={{ background: "var(--pt-2)" }}
+                        >
+                          수정
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(s.id)}
+                          aria-label="삭제"
+                          className="tap-haptic flex h-7 w-7 items-center justify-center rounded-lg text-ink-4 hover:bg-white/10 hover:text-danger"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <span className="text-[11px] font-cond text-ink-3 whitespace-nowrap">삭제할까요?</span>
+                        <button
+                          type="button"
+                          disabled={isDeleting}
+                          onClick={() => handleDelete(s)}
+                          className="tap-haptic shrink-0 rounded-lg px-2.5 py-1 text-xs font-cond font-bold text-danger disabled:opacity-50"
+                          style={{ background: "rgba(255,59,59,0.12)" }}
+                        >
+                          {isDeleting ? "삭제 중..." : "확인"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isDeleting}
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="tap-haptic shrink-0 rounded-lg px-2 py-1 text-xs font-cond font-bold text-ink-3 hover:text-ink-0"
+                        >
+                          취소
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
 

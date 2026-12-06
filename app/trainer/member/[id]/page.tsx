@@ -618,6 +618,37 @@ function WorkoutTab({
       .filter((s) => s.status === "scheduled" && s.date >= todayISO)
       .sort((a, b) => a.date.localeCompare(b.date))[0]?.id ?? null;
 
+  /* 운동일지 카드 삭제 — 연결된 exercise_records까지 함께 지우고, 완료 회차였다면
+     차감된 세션 1회를 복구한 뒤 전역 데이터를 갱신해 목록/캘린더/잔여 횟수에 바로 반영 */
+  const deleteJournalSession = async (session: Session) => {
+    const { error: deleteRecordsError } = await supabase
+      .from("exercise_records")
+      .delete()
+      .eq("session_id", session.id);
+    if (deleteRecordsError) {
+      console.error("[MemberDetail] exercise_records delete failed:", deleteRecordsError);
+    }
+
+    const { error: deleteSessionError } = await supabase.from("sessions").delete().eq("id", session.id);
+    if (deleteSessionError) {
+      console.error("[MemberDetail] session delete failed:", deleteSessionError);
+      alert(`삭제에 실패했습니다.\n${deleteSessionError.message}`);
+      return;
+    }
+
+    if (session.status === "completed" && member.used_sessions > 0) {
+      const { error: usedSessionsError } = await supabase
+        .from("members")
+        .update({ used_sessions: member.used_sessions - 1 })
+        .eq("id", member.id);
+      if (usedSessionsError) {
+        console.error("[MemberDetail] members.used_sessions revert failed:", usedSessionsError);
+      }
+    }
+
+    onUpdate();
+  };
+
   /* 직전 회차 불러오기 — 새 수업을 만들고 가장 최근 완료 회차의 종목·중량·세트를 그대로 복사 */
   const importFromLatest = async () => {
     const latest = [...completedSessions].sort((a, b) =>
@@ -958,6 +989,7 @@ function WorkoutTab({
           onCreateNew={() => setShowNewSession(true)}
           onImportFromLatest={importFromLatest}
           onEditSession={onEditSession}
+          onDeleteSession={deleteJournalSession}
         />
       </section>
 

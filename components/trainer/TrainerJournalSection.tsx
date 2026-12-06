@@ -6,7 +6,7 @@ import { supabase } from "@/lib/supabase";
 import type { Member, Session, ExerciseRecord } from "@/lib/types";
 import { getTodayISO } from "@/lib/utils";
 import { buildSessionNumberMap } from "@/lib/sessionStatus";
-import { isScheduledSessionForMember } from "@/lib/memberSession";
+import { isScheduledSessionForMember, isActuallyCompletedSession } from "@/lib/memberSession";
 import { JournalMemberSelector, type JournalMemberOption } from "@/components/trainer/JournalMemberSelector";
 import { TrainerWorkoutJournalHub } from "@/components/trainer/TrainerWorkoutJournalHub";
 import { NextWeekProgramPlanner } from "@/components/trainer/NextWeekProgramPlanner";
@@ -79,11 +79,46 @@ export function TrainerJournalSection({
   };
 
   const importFromLatest = () => {
-    const latest = [...completedSessions].sort((a, b) =>
+    // raw status가 아니라 날짜+실제 기록 기준으로 "진짜" 완료된 회차 중 최신을 찾음
+    const reallyCompleted = memberSessions.filter((s) =>
+      isActuallyCompletedSession(s, (recordsBySession[s.id] ?? []).length > 0, today)
+    );
+    const latest = [...reallyCompleted].sort((a, b) =>
       a.date === b.date ? (b.session_number ?? 0) - (a.session_number ?? 0) : b.date.localeCompare(a.date)
     )[0];
     if (!latest) return;
     openDraft(latest.id);
+  };
+
+  // 운동일지 카드 삭제 — 연결된 exercise_records까지 함께 지우고, 완료 회차였다면
+  // 차감된 세션 1회를 복구한 뒤 전역 데이터를 갱신해 목록/캘린더/잔여 횟수에 바로 반영
+  const deleteSession = async (session: Session) => {
+    const { error: deleteRecordsError } = await supabase
+      .from("exercise_records")
+      .delete()
+      .eq("session_id", session.id);
+    if (deleteRecordsError) {
+      console.error("[TrainerJournalSection] exercise_records delete failed:", deleteRecordsError);
+    }
+
+    const { error: deleteSessionError } = await supabase.from("sessions").delete().eq("id", session.id);
+    if (deleteSessionError) {
+      console.error("[TrainerJournalSection] session delete failed:", deleteSessionError);
+      alert(`삭제에 실패했습니다.\n${deleteSessionError.message}`);
+      return;
+    }
+
+    if (session.status === "completed" && selectedMember && selectedMember.used_sessions > 0) {
+      const { error: usedSessionsError } = await supabase
+        .from("members")
+        .update({ used_sessions: selectedMember.used_sessions - 1 })
+        .eq("id", selectedMember.id);
+      if (usedSessionsError) {
+        console.error("[TrainerJournalSection] members.used_sessions revert failed:", usedSessionsError);
+      }
+    }
+
+    onUpdate();
   };
 
   return (
@@ -113,6 +148,7 @@ export function TrainerJournalSection({
             onCreateNew={() => openDraft()}
             onImportFromLatest={importFromLatest}
             onEditSession={(s) => setModalMode({ type: "edit", session: s })}
+            onDeleteSession={deleteSession}
           />
         </>
       )}

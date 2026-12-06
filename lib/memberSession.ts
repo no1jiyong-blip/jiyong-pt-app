@@ -41,6 +41,23 @@ export function isScheduledSessionForMember(
 }
 
 /**
+ * 날짜 + 실제 기록(exercise_records) 존재 여부를 함께 봐서 "진짜" 완료 여부를 판정한다.
+ * - 미래 날짜는 DB status와 무관하게 절대 완료가 아니다(completed로 잘못 찍힌 미래 건 방어)
+ * - 오늘 이전/당일 날짜는 실제 종목 기록이 있거나 status가 completed면 완료로 간주
+ *   (출석 처리를 깜빡해 status가 scheduled로 남아있어도 실제 기록이 있으면 완료로 보정 —
+ *   트레이너 운동일지 목록에서 완료/예정이 뒤집혀 보이는 문제의 근본 수정)
+ */
+export function isActuallyCompletedSession(
+  session: MemberSessionRecord,
+  hasRecords: boolean,
+  todayYmd: string = getLocalTodayYmd()
+): boolean {
+  if (!session?.date) return false;
+  if (session.date > todayYmd) return false;
+  return hasRecords || session.status === "completed";
+}
+
+/**
  * 오늘(todayYmd) 이후 또는 오늘 날짜의 예정 수업 중 가장 직후 1건 반환
  */
 export function getNextUpcomingMemberSession(
