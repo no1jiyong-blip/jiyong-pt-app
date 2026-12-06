@@ -106,10 +106,11 @@ export function NextWeekProgramPlanner({
               예정된 회차가 없습니다. 아래에서 날짜를 지정해 미리 설계해 보세요.
             </p>
           ) : (
-            upcomingSessions.map((s) => (
+            upcomingSessions.map((s, i) => (
               <PlanSlotCard
                 key={s.id}
                 session={s}
+                isNext={i === 0}
                 displayNumber={displayNumberById.get(s.id) ?? null}
                 records={recordsBySession[s.id] ?? []}
                 onSaved={onUpdate}
@@ -144,11 +145,13 @@ export function NextWeekProgramPlanner({
 
 function PlanSlotCard({
   session,
+  isNext,
   displayNumber,
   records,
   onSaved,
 }: {
   session: Session;
+  isNext: boolean;
   displayNumber: number | null;
   records: ExerciseRecord[];
   onSaved: () => void;
@@ -202,9 +205,17 @@ function PlanSlotCard({
 
   return (
     <div className="rounded-xl p-3 flex flex-col gap-2.5" style={{ background: "var(--pt-3)" }}>
-      <span className="font-cond text-xs font-bold tabular-nums text-ink-3">
-        {displayNumber ?? session.session_number ?? "?"}회차 · {formatShortKoreanDate(session.date)}
-      </span>
+      <div className="flex items-center gap-2">
+        <span
+          className="rounded-full px-1.5 py-[1px] text-[9px] font-cond font-bold leading-tight whitespace-nowrap"
+          style={isNext ? { background: "rgba(211,255,82,0.15)", color: "var(--volt)" } : { background: "var(--pt-4)", color: "var(--ink-3)" }}
+        >
+          {isNext ? "다음 수업" : "예정"}
+        </span>
+        <span className="font-cond text-xs font-bold tabular-nums text-ink-3">
+          {displayNumber ?? session.session_number ?? "?"}회차 · {formatShortKoreanDate(session.date)}
+        </span>
+      </div>
 
       <Input
         placeholder="예: 가슴 운동의 날"

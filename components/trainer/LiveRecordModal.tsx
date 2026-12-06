@@ -71,6 +71,8 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
 
   const headerSessionNumber = mode.type === "edit" ? mode.session.session_number ?? "?" : mode.nextSessionNumber;
   const headerDate = mode.type === "edit" ? mode.session.date : draftDate;
+  // 날짜가 오늘보다 미래면 저장 시 completed가 아니라 scheduled(예정)로 생성됨을 미리 알려줌
+  const isFutureDraft = mode.type === "draft" && draftDate > getTodayISO();
   // effect 재실행 범위를 모드의 실질적인 식별값으로만 한정 — mode 객체 자체는 매 렌더마다 새로 생성돼도 무방
   const modeKey = mode.type === "edit" ? `edit:${mode.session.id}` : `draft:${mode.copyFromSessionId ?? "new"}`;
 
@@ -161,11 +163,15 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
         setSaving(false);
         return;
       }
-      // "저장"을 누른 이 시점에만 완료 회차를 실제로 생성 + 세션 차감 — 취소 시에는 아무 것도 생기지 않음
+      // 날짜가 오늘(또는 과거)이면 지금 수행한 수업으로 보고 completed + 세션 차감,
+      // 미래 날짜를 고르면 아직 진행되지 않은 "예정" 회차로 생성해 회원 앱 "다음 수업"
+      // 카드/운동일지 탭 예정 목록에 정확히 반영되게 함(완료 처리는 그날 출석 처리 때 별도로)
+      const isFutureDraft = draftDate > getTodayISO();
+      // "저장"을 누른 이 시점에만 회차를 실제로 생성 — 취소 시에는 아무 것도 생기지 않음
       const { data: newSession, error: sessionInsertError } = await supabase.from("sessions").insert({
         member_id: memberId,
         date: draftDate,
-        status: "completed",
+        status: isFutureDraft ? "scheduled" : "completed",
         session_number: mode.nextSessionNumber,
         title: title.trim() || null,
         feedback: feedback.trim() || null,
@@ -179,7 +185,8 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
         return;
       }
       sessionId = (newSession as Session).id;
-      if (memberUsedSessions < memberTotalSessions) {
+      // 미래 예정 회차는 아직 진행 전이므로 세션을 차감하지 않음
+      if (!isFutureDraft && memberUsedSessions < memberTotalSessions) {
         const { error: usedSessionsError } = await supabase
           .from("members").update({ used_sessions: memberUsedSessions + 1 }).eq("id", memberId);
         if (usedSessionsError) {
@@ -220,12 +227,15 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
         {/* 헤더 — shrink-0, 라벨/타이틀/회차·날짜를 위계별로 분리, 항상 보임 */}
         <div className="shrink-0 flex items-start justify-between gap-3 p-5 pb-3">
           <div className="flex flex-col gap-1 min-w-0">
-            <p className="text-[11px] text-ink-3 font-cond font-bold tracking-wider leading-none uppercase">새 운동일지</p>
+            <p className="text-[11px] font-cond font-bold tracking-wider leading-none uppercase" style={{ color: isFutureDraft ? "var(--info)" : "var(--ink-3)" }}>
+              {isFutureDraft ? "예정 운동일지 작성" : "새 운동일지"}
+            </p>
             <h3 className="font-display text-2xl text-ink-0 tracking-wide leading-none truncate mt-0.5">
               {memberName}
             </h3>
             <p className="font-cond text-xs tabular-nums text-ink-3 leading-none">
               {headerSessionNumber}회차 · {headerDate.replace(/-/g, ".")}
+              {isFutureDraft && <span className="text-info"> · 예정</span>}
             </p>
           </div>
           <button
@@ -328,7 +338,7 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
                 boxShadow: "none",
               }}
             >
-              {saving ? "저장 중..." : "저장"}
+              {saving ? "저장 중..." : isFutureDraft ? "예정으로 저장" : "저장"}
             </button>
           </div>
         )}

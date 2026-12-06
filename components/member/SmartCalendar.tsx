@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, X, Dumbbell, Clock, Activity } from "lucide-react";
 import { cn, formatKoreanDate, getTodayISO } from "@/lib/utils";
 import type { Session, ExerciseRecord, PersonalLog } from "@/lib/types";
+import { formatCompactSpec } from "@/lib/parseSetSequence";
 
 interface Props {
   /** 수업이 있던 날짜 리스트 (sessions로부터 자동 추출) */
@@ -229,6 +230,8 @@ function DayModal({
 }) {
   const hasAnything = !!session || personalLogs.length > 0;
   const isPastDate = date < getTodayISO();
+  // 아직 완료되지 않은(예정/결석) 수업은 "운동 기록"처럼 보이면 안 되므로 전체 라벨을 분기
+  const isScheduledOrOpen = !!session && session.status !== "completed";
 
   return (
     <div
@@ -240,10 +243,14 @@ function DayModal({
       }}
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
+      {/* .safe-pb는 padding-bottom을 env(safe-area-inset-bottom) 값으로 통째로 "교체"해서
+          홈 인디케이터가 없는/작은 기기에서는 하단 여백이 0이 되어 답답해 보였음 —
+          최소 여백을 보장하도록 calc()로 더해서 계산 */}
       <div
-        className="glass-modal w-full md:max-w-md max-h-[85vh] overflow-y-auto p-7 anim-fade-slide flex flex-col gap-5 safe-pb"
+        className="glass-modal w-full md:max-w-md max-h-[85vh] overflow-y-auto p-6 anim-fade-slide flex flex-col gap-4"
         style={{
           borderRadius: "24px 24px 0 0",
+          paddingBottom: "calc(20px + env(safe-area-inset-bottom))",
         }}
       >
         {/* Drag handle */}
@@ -254,8 +261,11 @@ function DayModal({
 
         <div className="flex items-start justify-between gap-3">
           <div className="flex flex-col gap-2 min-w-0">
-            <p className="text-[10px] font-cond font-bold text-volt tracking-wide-2 leading-none uppercase">
-              운동 기록
+            <p
+              className="text-[10px] font-cond font-bold tracking-wide-2 leading-none uppercase"
+              style={{ color: isScheduledOrOpen ? "var(--info)" : "var(--volt)" }}
+            >
+              {isScheduledOrOpen ? "예정 운동" : "운동 기록"}
             </p>
             <h3 className="font-display text-2xl text-ink-0 tracking-wider leading-none">
               {formatKoreanDate(date)}
@@ -279,10 +289,10 @@ function DayModal({
           <>
             {session && (
               <>
-                {/* Session info */}
-                <div className="pt-card-inner flex flex-col gap-3">
+                {/* Session info — 박스 없이 플랫하게, 상태 배지로 완료/예정/결석만 또렷하게 구분 */}
+                <div className="flex flex-col gap-2">
                   {session.title && (
-                    <h4 className="font-display text-lg text-volt tracking-wider leading-none">
+                    <h4 className="font-display text-lg text-ink-0 tracking-wider leading-none">
                       {session.title}
                     </h4>
                   )}
@@ -301,12 +311,13 @@ function DayModal({
                     )}
                     <span className="text-ink-4">·</span>
                     <span
-                      className={
+                      className="rounded-full px-2 py-0.5 text-[10px] font-bold"
+                      style={
                         session.status === "completed"
-                          ? "text-volt font-bold"
+                          ? { background: "rgba(211,255,82,0.12)", color: "var(--volt)" }
                           : session.status === "cancelled"
-                          ? "text-ink-3"
-                          : "text-info"
+                          ? { background: "var(--pt-2)", color: "var(--ink-3)" }
+                          : { background: "rgba(68,136,255,0.12)", color: "var(--info)" }
                       }
                     >
                       {session.status === "completed"
@@ -336,27 +347,30 @@ function DayModal({
                   </div>
                 )}
 
-                {/* Exercise records */}
+                {/* Exercise records — 완료면 실제 운동 기록, 예정/결석이면 종목명만(목표 수치가 없으면 "0세트×0회" 같은 허수 표기 없이 숨김) */}
                 {records.length > 0 && (
                   <div className="flex flex-col gap-2">
                     <p className="text-[10px] font-cond font-bold text-ink-2 tracking-wider leading-none uppercase flex items-center gap-1.5">
                       <Dumbbell size={12} />
-                      운동 기록
+                      {isScheduledOrOpen ? "예정 종목" : "운동 기록"}
                     </p>
-                    {records.map((r) => (
-                      <div
-                        key={r.id}
-                        className="bg-pt-2 rounded-xl p-4 flex items-center justify-between gap-3"
-                      >
-                        <span className="font-cond font-bold text-ink-0 text-sm">
-                          {r.exercise_name}
-                        </span>
-                        <span className="text-xs text-ink-2 font-cond shrink-0 tabular-nums">
-                          {r.sets ?? 0}세트 × {r.reps ?? 0}회
-                          {r.weight ? ` @ ${r.weight}kg` : ""}
-                        </span>
-                      </div>
-                    ))}
+                    <div className="rounded-xl overflow-hidden divide-y divide-white/[0.06] bg-pt-2">
+                      {records.map((r) => {
+                        const spec = r.description || formatCompactSpec({ weightKg: r.weight, reps: r.reps, sets: r.sets });
+                        return (
+                          <div key={r.id} className="flex items-center justify-between gap-3 px-4 py-3">
+                            <span className="font-cond font-bold text-ink-0 text-sm truncate">
+                              {r.exercise_name}
+                            </span>
+                            {spec && (
+                              <span className="text-xs text-ink-2 font-cond shrink-0 tabular-nums">
+                                {spec}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
 

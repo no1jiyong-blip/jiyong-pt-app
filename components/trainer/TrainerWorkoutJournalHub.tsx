@@ -313,6 +313,12 @@ export function TrainerWorkoutJournalHub({
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
+                        <span
+                          className="rounded-full px-1.5 py-[1px] text-[9px] font-cond font-bold leading-tight whitespace-nowrap"
+                          style={{ background: "var(--pt-4)", color: "var(--ink-3)" }}
+                        >
+                          완료
+                        </span>
                         <span className="font-cond text-xs font-bold tabular-nums text-volt">{displayNumberById.get(s.id) ?? "?"}회차</span>
                         <span className="font-cond text-xs tabular-nums text-ink-3">{formatShortKoreanDate(s.date)}</span>
                       </div>
