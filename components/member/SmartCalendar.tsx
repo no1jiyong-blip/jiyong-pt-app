@@ -238,7 +238,7 @@ function DayModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end md:items-center justify-center px-0 md:px-6"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4"
       style={{
         background: "rgba(0,0,0,0.7)",
         backdropFilter: "blur(8px)",
@@ -246,22 +246,10 @@ function DayModal({
       }}
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
-      {/* .safe-pb는 padding-bottom을 env(safe-area-inset-bottom) 값으로 통째로 "교체"해서
-          홈 인디케이터가 없는/작은 기기에서는 하단 여백이 0이 되어 답답해 보였음 —
-          최소 여백을 보장하도록 calc()로 더해서 계산 */}
       <div
-        className="glass-modal w-full md:max-w-md max-h-[85vh] overflow-y-auto p-6 anim-fade-slide flex flex-col gap-4"
-        style={{
-          borderRadius: "24px 24px 0 0",
-          paddingBottom: "calc(20px + env(safe-area-inset-bottom))",
-        }}
+        className="glass-modal max-w-md w-full max-h-[85vh] overflow-y-auto p-6 anim-fade-slide flex flex-col gap-4 rounded-2xl"
+        style={{ paddingBottom: "calc(20px + env(safe-area-inset-bottom))" }}
       >
-        {/* Drag handle */}
-        <div
-          className="md:hidden mx-auto rounded-full"
-          style={{ width: 40, height: 4, backgroundColor: "var(--pt-5)" }}
-        />
-
         <div className="flex items-start justify-between gap-3">
           <div className="flex flex-col gap-2 min-w-0">
             <p

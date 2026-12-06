@@ -4,8 +4,7 @@ import { useMemo, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import type { Member, Session, ExerciseRecord, PersonalLog } from "@/lib/types";
 import { calcOneRM } from "@/lib/types";
-import { getTodayISO, DAY_NAME_KO } from "@/lib/utils";
-import { findNextUpcomingSessionId } from "@/lib/sessionStatus";
+import { getTodayISO, daysUntilISO, DAY_NAME_KO } from "@/lib/utils";
 import { SmartCalendar } from "@/components/member/SmartCalendar";
 import { TabHeader } from "@/components/member/TabHeader";
 import { PersonalWorkoutModal } from "@/components/shared/PersonalWorkoutModal";
@@ -41,19 +40,21 @@ export function HomeTab({ member, sessions, recordsBySession, personalLogs, onUp
   const isLow = remaining <= 5;
   const isCritical = remaining <= 3;
 
-  /* 오늘 또는 가장 가까운 다음 세션 — status/날짜 판정 기준을 lib/sessionStatus의
-     findNextUpcomingSessionId로 통일(트레이너 쪽 운동일지 탭과 동일한 기준 공유) */
+  /* 오늘 또는 가장 가까운 다음 세션 — 완료(completed) 수업과 섞이지 않도록
+     status가 명확히 scheduled이고 날짜가 오늘 이후(포함)인 것 중 가장 빠른 1건만 선택.
+     (과거 날짜로 남아있는 scheduled 수업은 절대 "다음 수업"으로 끌어오지 않음) */
   const nextSession = useMemo(() => {
-    const id = findNextUpcomingSessionId(sessions, today);
-    return id ? sessions.find((s) => s.id === id) ?? null : null;
+    const upcoming = sessions
+      .filter((s) => s.status === "scheduled" && s.date >= today)
+      .sort((a, b) => a.date.localeCompare(b.date));
+    return upcoming[0] ?? null;
   }, [sessions, today]);
 
-  /* 다음 수업까지 남은 일수 (D-Day) */
+  /* 다음 수업까지 남은 일수 (D-Day) — 로컬 날짜 기준 안전 계산(lib/utils의 daysUntilISO 재사용) */
   const dDay = useMemo(() => {
     if (!nextSession) return null;
-    const diffMs = new Date(nextSession.date).getTime() - new Date(today).getTime();
-    return Math.round(diffMs / (1000 * 60 * 60 * 24));
-  }, [nextSession, today]);
+    return daysUntilISO(nextSession.date);
+  }, [nextSession]);
 
   /* 다음 수업에 트레이너가 미리 입력해둔 예정 종목명 (세트·무게·횟수는 생략 — 현장에서 바뀌는 경우가 많아 종목명만 안내) */
   const plannedExerciseNames = useMemo(() => {
@@ -212,8 +213,8 @@ export function HomeTab({ member, sessions, recordsBySession, personalLogs, onUp
               {/* 상단 메타 한 줄 + D-Day */}
               <div className="flex items-center justify-between gap-3">
                 <span className="text-[11px] font-cond font-semibold text-ink-3 tabular-nums leading-none">
-                  {new Date(nextSession.date).getMonth() + 1}월 {new Date(nextSession.date).getDate()}일
-                  {" "}({DAY_NAME_KO[new Date(nextSession.date).getDay()].charAt(0)})
+                  {Number(nextSession.date.slice(5, 7))}월 {Number(nextSession.date.slice(8, 10))}일
+                  {" "}({DAY_NAME_KO[new Date(`${nextSession.date}T00:00:00`).getDay()].charAt(0)})
                   {nextSession.time ? ` · ${nextSession.time}` : ""}
                   {nextSession.session_number ? ` · ${nextSession.session_number}회차` : ""}
                 </span>
