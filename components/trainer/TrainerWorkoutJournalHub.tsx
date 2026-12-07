@@ -5,11 +5,10 @@ import { CalendarDays, ChevronDown, ChevronUp, Plus, RotateCcw, Search, Trash2 }
 import type { Session, ExerciseRecord } from "@/lib/types";
 import { formatShortKoreanDate, getTodayISO } from "@/lib/utils";
 import { formatCompactSpec } from "@/lib/parseSetSequence";
-import { isActuallyCompletedSession } from "@/lib/memberSession";
 
 interface Props {
-  // 완료(completed) + 예정(scheduled) 전체 — 카드별로 상태 뱃지(직전 수업/예정/완료)를 직접 분기해서
-  // 보여주므로 호출 쪽에서 미리 필터링하지 않아도 된다(결석/cancelled는 이 화면에서 다루지 않음)
+  // 완료(completed) + 예정(scheduled) 전체 — 카드별로 상태 뱃지(다음 수업/예정/완료/미기록)를 직접
+  // 분기해서 보여주므로 호출 쪽에서 미리 필터링하지 않아도 된다(결석/cancelled는 다루지 않음)
   sessions: Session[];
   recordsBySession: Record<string, ExerciseRecord[]>;
   // 완료+예정 전체에 걸쳐 TrainerJournalSection이 buildSessionNumberMap으로 한 번만 계산해 공유하는
@@ -57,20 +56,20 @@ function matchesKeyword(session: Session, records: ExerciseRecord[], rawQuery: s
   return titleMatch || itemMatch || dateMatch;
 }
 
-const sortCompletedDesc = (list: Session[]) =>
-  [...list].sort((a, b) =>
-    a.date === b.date ? (b.session_number ?? 0) - (a.session_number ?? 0) : b.date.localeCompare(a.date)
-  );
+/* 오늘 이후(포함)이면서 아직 완료 처리되지 않은 것만 "다가오는 수업" — raw status만 보고
+   가볍게 가른다(미기록/완료 구분은 과거 묶음에서 실제 기록 존재 여부로 다시 판정) */
+function isUpcoming(s: Session, todayStr: string): boolean {
+  return s.date >= todayStr && s.status !== "completed";
+}
 
-/* 관리자 운동일지 허브 — 완료+예정 전체를 한 화면에서, 카드 상단의 짧은 뱃지(직전 수업/예정/완료)
-   로만 상태를 구분해 보여준다. 완료/예정 판정은 raw status 컬럼을 그대로 믿지 않고
-   lib/memberSession의 isActuallyCompletedSession(날짜 + 실제 종목 기록 존재 여부)으로 다시
-   계산해, 미래인데 completed로 남아있거나 과거인데 scheduled로 남아있어 뱃지가 뒤집히는
-   문제를 방어한다. 예정 회차는 날짜 오름차순으로 먼저, 완료 회차는 최신순으로 그 아래에
-   자연스럽게 이어진다. 월별 필터·날짜 스트립·날짜 피커·제목/종목/날짜 키워드 검색으로 원하는
-   회차를 빠르게 찾고, 종목별 상세(점수)와 세션 공통 피드백(공개)·특이사항(비공개, 테스트 메모
-   포함)·근육 케어(비공개)를 펼쳐 확인. 새 운동일지 작성·직전 회차 불러오기·수정·삭제를 한
-   화면에서 처리(결석/cancelled 회차는 다루지 않음) */
+/* 관리자 운동일지 허브 — 다가오는 수업 중 가장 가까운 1건만 "다음 수업"으로 최상단에 올리고,
+   나머지 다가오는 수업은 그 아래 날짜 오름차순으로 "예정" 뱃지로 이어진다. 그 외(오늘 이전
+   날짜거나 이미 완료 처리된 것)는 전부 "과거" 묶음으로 최신 날짜순(동일 날짜면 회차 내림차순)
+   정렬하고, 실제 기록된 종목이 있으면 "완료", 없으면 "미기록"으로 구분한다. 월별 필터·날짜
+   스트립·날짜 피커·제목/종목/날짜 키워드 검색으로 원하는 회차를 빠르게 찾고, 종목별 상세(점수)
+   와 세션 공통 피드백(공개)·특이사항(비공개, 테스트 메모 포함)·근육 케어(비공개)를 펼쳐 확인.
+   삭제는 기록된 종목이 있으면 바텀시트로 한 번 더 확인하고, 빈 일정(0종목)은 즉시 숨기고
+   3.5초간 되돌리기 토스트를 띄운 뒤 실제로 지운다(결석/cancelled 회차는 다루지 않음) */
 export function TrainerWorkoutJournalHub({
   sessions,
   recordsBySession,
@@ -85,42 +84,48 @@ export function TrainerWorkoutJournalHub({
   const [customMonth, setCustomMonth] = useState<string | null>(null);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  const hasRecords = (id: string) => (recordsBySession[id] ?? []).length > 0;
-  const isCompleted = (s: Session) => isActuallyCompletedSession(s, hasRecords(s.id), today);
+  // 삭제 — 종목이 1개 이상 있으면 바텀시트로 확인, 0개면 즉시 숨기고 되돌리기 토스트
+  const [deleteTarget, setDeleteTarget] = useState<Session | null>(null);
+  const [deletingTarget, setDeletingTarget] = useState(false);
+  const [hiddenIds, setHiddenIds] = useState<string[]>([]);
+  const [undoToast, setUndoToast] = useState<{ session: Session; timerId: ReturnType<typeof setTimeout> } | null>(null);
 
-  const buildOrdered = (list: Session[]) => {
-    const relevant = list.filter((s) => s.status !== "cancelled");
-    const scheduledAsc = relevant
-      .filter((s) => !isCompleted(s))
+  const relevantSessions = useMemo(() => sessions.filter((s) => s.status !== "cancelled"), [sessions]);
+
+  // 1차 분류 — 다가오는 수업(날짜 오름차순, 첫 번째가 "다음 수업") / 과거·완료 묶음(최신순)
+  const { immediateNextId, pastDesc, sortedAll } = useMemo(() => {
+    const upcomingAsc = relevantSessions
+      .filter((s) => isUpcoming(s, today))
       .sort((a, b) => a.date.localeCompare(b.date));
-    const completedDesc = sortCompletedDesc(relevant.filter((s) => isCompleted(s)));
-    return [...scheduledAsc, ...completedDesc];
-  };
+    const past = relevantSessions.filter((s) => !isUpcoming(s, today));
+    const pastSorted = [...past].sort((a, b) => {
+      if (a.date !== b.date) return b.date.localeCompare(a.date);
+      return (sessionNumberMap[b.id] ?? 0) - (sessionNumberMap[a.id] ?? 0);
+    });
+    return {
+      immediateNextId: upcomingAsc[0]?.id ?? null,
+      pastDesc: pastSorted,
+      sortedAll: [...upcomingAsc, ...pastSorted],
+    };
+  }, [relevantSessions, today, sessionNumberMap]);
 
-  // 최상단(가장 가까운 예정 회차, 없으면 가장 최근 완료 회차)은 기본으로 펼쳐두고 나머지는 접힌 채 시작
+  // "직전 불러오기" 버튼 대상 — 과거 묶음 중 실제 기록이 있는(완료) 가장 최근 회차
+  const latestCompleted = useMemo(
+    () => pastDesc.find((s) => (recordsBySession[s.id] ?? []).length > 0) ?? null,
+    [pastDesc, recordsBySession]
+  );
+  const canImportFromLatest = !!latestCompleted;
+
+  // 최상단(다음 수업, 없으면 가장 최근 완료 회차)은 기본으로 펼쳐두고 나머지는 접힌 채 시작
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>(() => {
-    const top = buildOrdered(sessions)[0];
+    const top = sortedAll[0];
     return top ? { [top.id]: true } : {};
   });
   // 최상단 회차 id를 추적 — "새 운동일지"/"직전 불러오기"로 새 회차가 추가되면 그 회차만 추가로 펼쳐준다
-  const topIdRef = useRef<string | null>(buildOrdered(sessions)[0]?.id ?? null);
+  const topIdRef = useRef<string | null>(sortedAll[0]?.id ?? null);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
-  // "직전 수업" — 오늘 이후(포함) 미완료 예정 회차 중 가장 빠른 날짜 1건. 완료된 회차는 절대
-  // 해당되지 않음(날짜만 보고 고르므로 raw status가 어긋나 있어도 완료 회차는 섞이지 않음)
-  const immediateNextId = useMemo(() => {
-    const upcoming = sessions
-      .filter((s) => s.status !== "cancelled" && s.date >= today && !isCompleted(s))
-      .sort((a, b) => a.date.localeCompare(b.date));
-    return upcoming[0]?.id ?? null;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessions, recordsBySession, today]);
-
-  // 예정은 날짜 오름차순(가장 가까운 것부터), 완료는 최신순 — 두 블록이 하나의 리스트로 이어짐
-  const sortedAll = useMemo(() => buildOrdered(sessions), [sessions]);
 
   // 최상단 회차가 바뀌면(새 운동일지 저장, 예정 회차 추가 등) 기존에 펼쳐둔 회차는 그대로 두고 새 최상단 회차만 추가로 펼침
   useEffect(() => {
@@ -141,7 +146,7 @@ export function TrainerWorkoutJournalHub({
     return Array.from(set).sort((a, b) => b.localeCompare(a));
   }, [sortedAll, thisMonthKey, lastMonthKey]);
 
-  // 1차: 월별 필터
+  // 2차: 월별 필터
   const monthFilteredSessions = useMemo(() => {
     if (monthMode === "all") return sortedAll;
     return sortedAll.filter((s) => getMonthKey(s.date) === activeMonthKey);
@@ -152,12 +157,13 @@ export function TrainerWorkoutJournalHub({
     return Array.from(new Set<string>(monthFilteredSessions.map((s) => s.date))).sort((a, b) => b.localeCompare(a));
   }, [monthFilteredSessions]);
 
-  // 2차: 날짜 선택 + 제목/종목 키워드 검색
+  // 3차: 날짜 선택 + 제목/종목/날짜 키워드 검색 + 삭제로 즉시 숨긴 항목 제외
   const visibleSessions = useMemo(() => {
     const base = selectedDate ? monthFilteredSessions.filter((s) => s.date === selectedDate) : monthFilteredSessions;
-    if (!normalizedQuery) return base;
-    return base.filter((s) => matchesKeyword(s, recordsBySession[s.id] ?? [], normalizedQuery));
-  }, [monthFilteredSessions, selectedDate, normalizedQuery, recordsBySession]);
+    const notHidden = base.filter((s) => !hiddenIds.includes(s.id));
+    if (!normalizedQuery) return notHidden;
+    return notHidden.filter((s) => matchesKeyword(s, recordsBySession[s.id] ?? [], normalizedQuery));
+  }, [monthFilteredSessions, selectedDate, normalizedQuery, recordsBySession, hiddenIds]);
 
   // 현재 필터 범위에 검색 결과가 없을 때 전체 기간 매칭 건수 안내용
   const allTimeMatchCount = useMemo(() => {
@@ -175,27 +181,7 @@ export function TrainerWorkoutJournalHub({
     });
   }, [normalizedQuery, selectedDate, visibleSessions]);
 
-  // "직전 회차 불러오기" 버튼의 대상 — 실제로 수행된(기록이 있는) 가장 최근 완료 회차.
-  // 날짜가 미래인데 completed로 잘못 남은 건은 isCompleted가 false를 반환하므로 섞이지 않음
-  const latestCompleted = useMemo(
-    () => sortCompletedDesc(sessions.filter((s) => s.status !== "cancelled" && isCompleted(s)))[0] ?? null,
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [sessions, recordsBySession, today]
-  );
-  const canImportFromLatest = !!latestCompleted && hasRecords(latestCompleted.id);
-
   const toggleExpand = (id: string) => setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
-
-  const handleDelete = async (s: Session) => {
-    if (deletingId) return;
-    setDeletingId(s.id);
-    try {
-      await onDeleteSession(s);
-    } finally {
-      setDeletingId(null);
-      setConfirmDeleteId(null);
-    }
-  };
 
   const handleSelectMonthMode = (mode: MonthFilterMode) => {
     setMonthMode(mode);
@@ -209,6 +195,45 @@ export function TrainerWorkoutJournalHub({
     setMonthMode("all");
     setCustomMonth(null);
     setSelectedDate(value);
+  };
+
+  // 휴지통 탭 — 종목이 있으면 바텀시트 확인, 없으면 즉시 숨김 + 되돌리기 토스트(3.5초 뒤 실제 삭제)
+  const handleDeleteClick = (s: Session) => {
+    const exerciseCount = (recordsBySession[s.id] ?? []).length;
+    if (exerciseCount > 0) {
+      setDeleteTarget(s);
+      return;
+    }
+
+    if (undoToast) {
+      clearTimeout(undoToast.timerId);
+      void onDeleteSession(undoToast.session);
+    }
+
+    setHiddenIds((prev) => [...prev, s.id]);
+    const timerId = setTimeout(() => {
+      void onDeleteSession(s);
+      setUndoToast(null);
+    }, 3500);
+    setUndoToast({ session: s, timerId });
+  };
+
+  const handleUndoDelete = () => {
+    if (!undoToast) return;
+    clearTimeout(undoToast.timerId);
+    setHiddenIds((prev) => prev.filter((id) => id !== undoToast.session.id));
+    setUndoToast(null);
+  };
+
+  const handleConfirmBottomSheetDelete = async () => {
+    if (!deleteTarget || deletingTarget) return;
+    setDeletingTarget(true);
+    try {
+      await onDeleteSession(deleteTarget);
+    } finally {
+      setDeletingTarget(false);
+      setDeleteTarget(null);
+    }
   };
 
   return (
@@ -238,7 +263,7 @@ export function TrainerWorkoutJournalHub({
         <span className="font-cond text-xs tabular-nums text-ink-3">{visibleSessions.length}건</span>
       </div>
 
-      {/* 프로그램 제목 · 종목명 키워드 검색 */}
+      {/* 프로그램 제목 · 종목명 · 날짜 키워드 검색 */}
       <div className="relative flex items-center gap-2 rounded-2xl px-3.5 py-2.5" style={{ background: "var(--pt-2)" }}>
         <Search size={14} className="text-ink-3 shrink-0" />
         <input
@@ -368,15 +393,15 @@ export function TrainerWorkoutJournalHub({
             const isExpanded = !!expandedIds[s.id];
             const records = recordsBySession[s.id] ?? [];
             const isImmediateNext = s.id === immediateNextId;
-            const isConfirmingDelete = confirmDeleteId === s.id;
-            const isDeleting = deletingId === s.id;
-            // 짧은 뱃지로만 상태 구분 — 직전 수업(가장 가까운 미완료 예정 1건)/예정(나머지 예정)/완료.
-            // raw status가 아니라 isCompleted(날짜+실제 기록 기준)로 분기해 뱃지가 뒤집히지 않게 함
+            // 짧은 뱃지로만 상태 구분 — 다음 수업(가장 가까운 미완료 예정 1건)/예정(나머지 예정)/
+            // 완료(과거·실제 기록 있음)/미기록(과거·기록 없음)
             const badge = isImmediateNext
-              ? { label: "직전 수업", bg: "rgba(211,255,82,0.15)", color: "var(--volt)" }
-              : isCompleted(s)
+              ? { label: "다음 수업", bg: "rgba(211,255,82,0.15)", color: "var(--volt)" }
+              : isUpcoming(s, today)
+              ? { label: "예정", bg: "rgba(68,136,255,0.12)", color: "var(--info)" }
+              : records.length > 0
               ? { label: "완료", bg: "var(--pt-4)", color: "var(--ink-3)" }
-              : { label: "예정", bg: "rgba(68,136,255,0.12)", color: "var(--info)" };
+              : { label: "미기록", bg: "rgba(142,142,147,0.15)", color: "#8E8E93" };
 
             return (
               <article
@@ -404,55 +429,30 @@ export function TrainerWorkoutJournalHub({
                   </div>
 
                   <div className="flex items-center gap-1.5 shrink-0">
-                    {!isConfirmingDelete ? (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => toggleExpand(s.id)}
-                          aria-label={isExpanded ? "종목 접기" : "종목 펼치기"}
-                          className="tap-haptic flex h-7 w-7 items-center justify-center rounded-lg text-ink-3 hover:bg-white/10 hover:text-ink-0"
-                        >
-                          {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onEditSession(s)}
-                          className="tap-haptic shrink-0 rounded-lg px-2.5 py-1 text-xs font-cond font-bold text-ink-1 hover:text-volt transition-colors"
-                          style={{ background: "var(--pt-2)" }}
-                        >
-                          수정
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteId(s.id)}
-                          aria-label="삭제"
-                          className="tap-haptic flex h-7 w-7 items-center justify-center rounded-lg text-ink-4 hover:bg-white/10 hover:text-danger"
-                        >
-                          <Trash2 size={13} />
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        <span className="text-[11px] font-cond text-ink-3 whitespace-nowrap">삭제할까요?</span>
-                        <button
-                          type="button"
-                          disabled={isDeleting}
-                          onClick={() => handleDelete(s)}
-                          className="tap-haptic shrink-0 rounded-lg px-2.5 py-1 text-xs font-cond font-bold text-danger disabled:opacity-50"
-                          style={{ background: "rgba(255,59,59,0.12)" }}
-                        >
-                          {isDeleting ? "삭제 중..." : "확인"}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={isDeleting}
-                          onClick={() => setConfirmDeleteId(null)}
-                          className="tap-haptic shrink-0 rounded-lg px-2 py-1 text-xs font-cond font-bold text-ink-3 hover:text-ink-0"
-                        >
-                          취소
-                        </button>
-                      </>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => toggleExpand(s.id)}
+                      aria-label={isExpanded ? "종목 접기" : "종목 펼치기"}
+                      className="tap-haptic flex h-7 w-7 items-center justify-center rounded-lg text-ink-3 hover:bg-white/10 hover:text-ink-0"
+                    >
+                      {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onEditSession(s)}
+                      className="tap-haptic shrink-0 rounded-lg px-2.5 py-1 text-xs font-cond font-bold text-ink-1 hover:text-volt transition-colors"
+                      style={{ background: "var(--pt-2)" }}
+                    >
+                      수정
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteClick(s)}
+                      aria-label="삭제"
+                      className="tap-haptic flex h-7 w-7 items-center justify-center rounded-lg text-ink-4 hover:bg-white/10 hover:text-danger"
+                    >
+                      <Trash2 size={13} />
+                    </button>
                   </div>
                 </div>
 
@@ -512,6 +512,101 @@ export function TrainerWorkoutJournalHub({
           })}
         </div>
       )}
+
+      {/* 삭제 바텀시트 — 종목이 1개 이상 기록된 회차를 지울 때만 한 번 더 확인 */}
+      {deleteTarget && (
+        <DeleteConfirmSheet
+          session={deleteTarget}
+          sessionNumber={sessionNumberMap[deleteTarget.id] ?? "?"}
+          exerciseCount={(recordsBySession[deleteTarget.id] ?? []).length}
+          deleting={deletingTarget}
+          onCancel={() => setDeleteTarget(null)}
+          onConfirm={handleConfirmBottomSheetDelete}
+        />
+      )}
+
+      {/* 빈 일정(0종목) 즉시 삭제 되돌리기 토스트 — 3.5초 뒤 실제 DB 삭제 */}
+      {undoToast && (
+        <UndoToast sessionNumber={sessionNumberMap[undoToast.session.id] ?? "?"} onUndo={handleUndoDelete} />
+      )}
+    </div>
+  );
+}
+
+/* 토스 스타일 다크 바텀시트 — 기록된 종목이 있는 회차를 지울 때만 한 번 더 확인시킨다 */
+function DeleteConfirmSheet({
+  session,
+  sessionNumber,
+  exerciseCount,
+  deleting,
+  onCancel,
+  onConfirm,
+}: {
+  session: Session;
+  sessionNumber: number | string;
+  exerciseCount: number;
+  deleting: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center"
+      style={{ background: "rgba(0,0,0,0.6)" }}
+      onClick={onCancel}
+    >
+      <div
+        className="w-full max-w-md rounded-t-3xl p-5 anim-fade-slide"
+        style={{ background: "#19191F", paddingBottom: "calc(20px + env(safe-area-inset-bottom))" }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="mx-auto mb-4 rounded-full" style={{ width: 40, height: 4, background: "var(--pt-5)" }} />
+        <h3 className="font-cond font-bold text-ink-0 leading-snug" style={{ fontSize: 17 }}>
+          {sessionNumber}회차 ({formatShortKoreanDate(session.date)}) 일지를 삭제할까요?
+        </h3>
+        <p className="mt-2 text-sm font-cond text-ink-3 leading-relaxed">
+          기록된 {exerciseCount}개 종목의 세트와 무게 데이터가 모두 삭제되며, 삭제 후에는 복구할 수 없어요.
+        </p>
+        <div className="mt-6 flex items-center gap-3">
+          <button
+            type="button"
+            onClick={onCancel}
+            className="tap-haptic flex-1 rounded-xl py-3.5 text-sm font-cond font-bold text-ink-0"
+            style={{ background: "#2C2C35" }}
+          >
+            닫기
+          </button>
+          <button
+            type="button"
+            disabled={deleting}
+            onClick={onConfirm}
+            className="tap-haptic flex-1 rounded-xl py-3.5 text-sm font-cond font-bold text-white disabled:opacity-60"
+            style={{ background: "#F04452" }}
+          >
+            {deleting ? "삭제 중..." : "삭제하기"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* 빈 일정(0종목) 삭제용 되돌리기 토스트 — 하단 탭바 위에 떠서 3.5초간 유지된다 */
+function UndoToast({ sessionNumber, onUndo }: { sessionNumber: number | string; onUndo: () => void }) {
+  return (
+    <div
+      className="fixed left-1/2 z-50 flex w-[calc(100%-32px)] max-w-md -translate-x-1/2 items-center justify-between gap-3 rounded-2xl px-4 py-3.5 anim-fade-slide"
+      style={{
+        bottom: "calc(124px + env(safe-area-inset-bottom))",
+        background: "#19191F",
+        border: "1px solid rgba(255,255,255,0.08)",
+        boxShadow: "0 12px 32px rgba(0,0,0,0.4)",
+      }}
+    >
+      <span className="font-cond text-sm text-ink-0">{sessionNumber}회차 빈 일정을 삭제했어요</span>
+      <button type="button" onClick={onUndo} className="tap-haptic shrink-0 font-cond font-bold text-sm" style={{ color: "var(--volt)" }}>
+        되돌리기
+      </button>
     </div>
   );
 }
