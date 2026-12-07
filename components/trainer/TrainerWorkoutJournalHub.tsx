@@ -5,6 +5,7 @@ import { CalendarDays, ChevronDown, ChevronUp, Plus, RotateCcw, Search, Trash2 }
 import type { Session, ExerciseRecord } from "@/lib/types";
 import { formatShortKoreanDate, getTodayISO } from "@/lib/utils";
 import { formatCompactSpec } from "@/lib/parseSetSequence";
+import { findNextSessionIdWithTime } from "@/lib/memberSession";
 
 interface Props {
   // 완료(completed) + 예정(scheduled) 전체 — 카드별로 상태 뱃지(다음 수업/예정/완료/미기록)를 직접
@@ -93,8 +94,10 @@ export function TrainerWorkoutJournalHub({
 
   const relevantSessions = useMemo(() => sessions.filter((s) => s.status !== "cancelled"), [sessions]);
 
-  // 1차 분류 — 다가오는 수업(날짜 오름차순, 첫 번째가 "다음 수업") / 과거·완료 묶음(최신순)
-  const { immediateNextId, pastDesc, sortedAll } = useMemo(() => {
+  // 1차 분류 — 다가오는 수업(날짜 오름차순) / 과거·완료 묶음(최신순). 날짜 단위 분류는 그대로 두고,
+  // "다음 수업"으로 최상단에 올릴 단 1건만 lib/memberSession의 findNextSessionIdWithTime으로
+  // 당일 수업의 시작 시간(time)까지 반영해 다시 고른다(14시 수업이면 14시 전까지는 내일 수업보다 우선)
+  const { pastDesc, sortedAll } = useMemo(() => {
     const upcomingAsc = relevantSessions
       .filter((s) => isUpcoming(s, today))
       .sort((a, b) => a.date.localeCompare(b.date));
@@ -104,11 +107,13 @@ export function TrainerWorkoutJournalHub({
       return (sessionNumberMap[b.id] ?? 0) - (sessionNumberMap[a.id] ?? 0);
     });
     return {
-      immediateNextId: upcomingAsc[0]?.id ?? null,
       pastDesc: pastSorted,
       sortedAll: [...upcomingAsc, ...pastSorted],
     };
   }, [relevantSessions, today, sessionNumberMap]);
+
+  // 렌더마다 새로 계산해 "당일 수업 시작 시각이 지났는지"가 항상 최신 시각 기준으로 반영되게 함
+  const immediateNextId = findNextSessionIdWithTime(relevantSessions, new Date());
 
   // "직전 불러오기" 버튼 대상 — 과거 묶음 중 실제 기록이 있는(완료) 가장 최근 회차
   const latestCompleted = useMemo(

@@ -20,6 +20,8 @@ interface Props {
 
 export function HomeTab({ member, sessions, recordsBySession, personalLogs, onUpdate }: Props) {
   const today = getTodayISO();
+  // 렌더마다 새로 읽어서 "당일 수업 시작 시각이 지났는지"가 항상 최신 시각 기준으로 반영되게 함
+  const now = new Date();
   const [pastLogDate, setPastLogDate] = useState<string | null>(null);
 
   /* PB 맵 — 과거 날짜 개인 운동 기록 모달의 PB 판정용 */
@@ -42,9 +44,11 @@ export function HomeTab({ member, sessions, recordsBySession, personalLogs, onUp
   const isCritical = remaining <= 3;
 
   /* 오늘 또는 가장 가까운 다음 세션 — 완료(completed) 수업과 섞이지 않도록 lib/memberSession의
-     getNextUpcomingMemberSession으로 판정. 미래 날짜인데 DB status가 completed로 잘못 찍힌
+     getNextUpcomingMemberSession으로 판정. 날짜뿐 아니라 당일 수업의 시작 시간(time)까지 반영해
+     당일 수업이 아직 시작 전이면 내일 수업보다 우선 선택되고, 시작 시각이 지나면(완료 처리를
+     깜빡했어도) 다음 예정 수업으로 넘어간다. 미래 날짜인데 DB status가 completed로 잘못 찍힌
      건도 예정으로 방어 처리되고, 과거 날짜로 남아있는 scheduled 수업은 절대 끌어오지 않음 */
-  const nextSession = useMemo(() => getNextUpcomingMemberSession(sessions, today), [sessions, today]);
+  const nextSession = getNextUpcomingMemberSession(sessions, now);
 
   /* 다음 수업까지 남은 일수 (D-Day) — 로컬 날짜 기준 안전 계산 */
   const dDay = useMemo(() => (nextSession ? formatDDayLabel(nextSession.date, today) : null), [nextSession, today]);

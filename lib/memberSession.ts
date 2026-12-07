@@ -57,22 +57,68 @@ export function isActuallyCompletedSession(
   return hasRecords || session.status === "completed";
 }
 
+/** 세션의 date+time을 하나의 로컬 Date로 합친다. time이 없으면 시작 시각을 알 수 없음(null) */
+function parseSessionStartDate(session: MemberSessionRecord): Date | null {
+  if (!session?.date) return null;
+  const [y, m, d] = session.date.split("-").map(Number);
+  if (!y || !m || !d) return null;
+  if (!session.time) return null;
+  const parts = session.time.split(":").map(Number);
+  const hh = parts[0] ?? 0;
+  const mm = parts[1] ?? 0;
+  const ss = parts[2] ?? 0;
+  return new Date(y, m - 1, d, hh, mm, ss, 0);
+}
+
 /**
- * 오늘(todayYmd) 이후 또는 오늘 날짜의 예정 수업 중 가장 직후 1건 반환
+ * 지금(now) 기준으로 "다음 수업" 후보가 될 수 있는 수업인지 날짜+시작 시간까지 반영해 판별한다.
+ * - 미래 날짜는 시간 무관 항상 해당
+ * - 과거 날짜는 항상 제외
+ * - 당일(date === 오늘)은: completed면 제외, 시작 시간(time)이 없으면 미완료 당일 수업으로 인정,
+ *   시작 시간이 있으면 "아직 시작 전(now < 시작 시각)"일 때만 해당 — 시작 시각이 지났는데
+ *   출석 처리를 깜빡해 status가 여전히 scheduled라도 다음 수업에서는 제외하고 다음 예정
+ *   수업으로 넘어간다(캘린더 점 표시 등 날짜 단위 판정에는 영향 없음 — isScheduledSessionForMember는 그대로 유지)
  */
-export function getNextUpcomingMemberSession(
+export function isUpcomingAtNow(session: MemberSessionRecord, now: Date = new Date()): boolean {
+  if (!session?.date) return false;
+  const todayYmd = getLocalTodayYmd(now);
+  if (session.date > todayYmd) return true;
+  if (session.date < todayYmd) return false;
+
+  if (session.status === "completed") return false;
+  const startAt = parseSessionStartDate(session);
+  if (!startAt) return true;
+  return startAt.getTime() > now.getTime();
+}
+
+/** 지금(now) 기준 가장 가까운 "다음 수업" id — 당일 수업이 아직 시작 전이면 다음 날보다 우선됨 */
+export function findNextSessionIdWithTime(
   sessions: MemberSessionRecord[],
-  todayYmd: string = getLocalTodayYmd()
-): MemberSessionRecord | null {
-  const candidates = sessions
-    .filter((s) => isScheduledSessionForMember(s, todayYmd) && s.date >= todayYmd)
+  now: Date = new Date()
+): string | null {
+  const upcoming = sessions
+    .filter((s) => isUpcomingAtNow(s, now))
     .sort((a, b) => {
       const dateCmp = a.date.localeCompare(b.date);
       if (dateCmp !== 0) return dateCmp;
-      return (a.time ?? "99:99").localeCompare(b.time ?? "99:99");
+      const aTime = parseSessionStartDate(a)?.getTime() ?? Number.MAX_SAFE_INTEGER;
+      const bTime = parseSessionStartDate(b)?.getTime() ?? Number.MAX_SAFE_INTEGER;
+      return aTime - bTime;
     });
 
-  return candidates[0] ?? null;
+  return upcoming[0]?.id ?? null;
+}
+
+/**
+ * 지금(now) 기준 가장 가까운 "다음 수업" 1건을 반환 — 날짜뿐 아니라 당일 수업의 시작 시간까지
+ * 반영한다(예: 오늘 14시 수업이면 14시 전까지는 내일 수업보다 오늘 수업이 우선 선택됨)
+ */
+export function getNextUpcomingMemberSession(
+  sessions: MemberSessionRecord[],
+  now: Date = new Date()
+): MemberSessionRecord | null {
+  const id = findNextSessionIdWithTime(sessions, now);
+  return id ? sessions.find((s) => s.id === id) ?? null : null;
 }
 
 export function formatKoreanDateWithWeekday(ymd: string): string {
