@@ -49,6 +49,9 @@ export function NextWeekProgramPlanner({
   const [newSlotDate, setNewSlotDate] = useState(() =>
     addDaysISO(upcomingSessions[upcomingSessions.length - 1]?.date ?? getTodayISO(), 7)
   );
+  // 시작 시간 — 당일 "다음 수업" 판정(lib/memberSession의 findNextSessionIdWithTime)이 날짜뿐
+  // 아니라 시간까지 반영하므로, 여기서 시간을 비워두면 그 판정이 항상 날짜 단위로만 동작한다
+  const [newSlotTime, setNewSlotTime] = useState("09:00");
 
   const addSlot = async () => {
     if (upcomingSessions.length >= MAX_SLOTS || addingSlot) return;
@@ -60,6 +63,7 @@ export function NextWeekProgramPlanner({
     const { error } = await supabase.from("sessions").insert({
       member_id: memberId,
       date: newSlotDate,
+      time: newSlotTime || null,
       status: "scheduled",
       session_number: maxSessionNumber + 1,
     });
@@ -114,6 +118,13 @@ export function NextWeekProgramPlanner({
                 className="pt-input-slim min-w-0 flex-1 text-xs tabular-nums"
                 style={{ height: 36, minHeight: 0, borderRadius: 10, border: "none", background: "var(--pt-3)", padding: "0 10px", lineHeight: "36px", colorScheme: "dark" }}
               />
+              <input
+                type="time"
+                value={newSlotTime}
+                onChange={(e) => setNewSlotTime(e.target.value)}
+                className="pt-input-slim shrink-0 text-xs tabular-nums"
+                style={{ width: 92, height: 36, minHeight: 0, borderRadius: 10, border: "none", background: "var(--pt-3)", padding: "0 10px", lineHeight: "36px", colorScheme: "dark" }}
+              />
               <button
                 type="button"
                 onClick={addSlot}
@@ -145,6 +156,7 @@ function PlanSlotCard({
   onSaved: () => void;
 }) {
   const [title, setTitle] = useState(session.title ?? "");
+  const [time, setTime] = useState(session.time ?? "");
   const [rows, setRows] = useState<ExerciseSetRow[]>(() =>
     records.length > 0
       ? records.map((r) => ({
@@ -166,7 +178,7 @@ function PlanSlotCard({
     setSaved(false);
 
     const { error: titleError } = await supabase
-      .from("sessions").update({ title: title.trim() || null }).eq("id", session.id);
+      .from("sessions").update({ title: title.trim() || null, time: time || null }).eq("id", session.id);
     if (titleError) {
       console.error("[NextWeekProgramPlanner] title update failed:", titleError);
     }
@@ -202,16 +214,27 @@ function PlanSlotCard({
         </span>
         <span className="font-cond text-xs font-bold tabular-nums text-ink-3">
           {displayNumber ?? session.session_number ?? "?"}회차 · {formatShortKoreanDate(session.date)}
+          {time ? ` · ${time}` : ""}
         </span>
       </div>
 
-      <Input
-        placeholder="예: 가슴 운동의 날"
-        value={title}
-        onChange={(e) => { setTitle(e.target.value); setSaved(false); }}
-        className="pt-input-slim"
-        style={{ minHeight: 0, height: 36, borderRadius: 10, border: "none", background: "var(--pt-4)", padding: "0 12px", lineHeight: "36px", fontSize: 13 }}
-      />
+      <div className="flex items-center gap-2">
+        <Input
+          placeholder="예: 가슴 운동의 날"
+          value={title}
+          onChange={(e) => { setTitle(e.target.value); setSaved(false); }}
+          className="pt-input-slim min-w-0 flex-1"
+          style={{ minHeight: 0, height: 36, borderRadius: 10, border: "none", background: "var(--pt-4)", padding: "0 12px", lineHeight: "36px", fontSize: 13 }}
+        />
+        <input
+          type="time"
+          value={time}
+          onChange={(e) => { setTime(e.target.value); setSaved(false); }}
+          aria-label="시작 시간"
+          className="pt-input-slim shrink-0 tabular-nums"
+          style={{ width: 92, minHeight: 0, height: 36, borderRadius: 10, border: "none", background: "var(--pt-4)", padding: "0 10px", lineHeight: "36px", fontSize: 13, colorScheme: "dark" }}
+        />
+      </div>
 
       <ExerciseProgramList
         exercises={rows}

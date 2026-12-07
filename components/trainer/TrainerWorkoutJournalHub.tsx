@@ -425,7 +425,10 @@ export function TrainerWorkoutJournalHub({
                         {badge.label}
                       </span>
                       <span className="font-cond text-xs font-bold tabular-nums text-volt">{sessionNumberMap[s.id] ?? "?"}회차</span>
-                      <span className="font-cond text-xs tabular-nums text-ink-3">{formatShortKoreanDate(s.date)}</span>
+                      <span className="font-cond text-xs tabular-nums text-ink-3">
+                        {formatShortKoreanDate(s.date)}
+                        {s.time ? ` · ${s.time}` : ""}
+                      </span>
                     </div>
                     <div className="mt-1 flex items-center justify-between gap-2">
                       <p className="truncate text-sm font-cond font-semibold text-ink-0">{s.title || "운동 프로그램"}</p>

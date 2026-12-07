@@ -64,6 +64,9 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
   /* 근육 케어(이완/케어) 내역 — 트레이너 전용, 운동일지에서 한눈에 파악 */
   const [careNote, setCareNote] = useState(mode.type === "edit" ? mode.session.care_note ?? "" : "");
   const [title, setTitle] = useState(mode.type === "edit" ? mode.session.title ?? "" : "");
+  // 시작 시간 — lib/memberSession의 findNextSessionIdWithTime이 당일 "다음 수업" 판정에
+  // 이 값을 쓰므로, edit/draft 모두에서 설정·수정할 수 있게 함
+  const [time, setTime] = useState(mode.type === "edit" ? mode.session.time ?? "" : "");
   // 새 운동일지(draft)는 날짜를 직접 지정할 수 있음 — 기본값은 오늘. 기존 회차 수정(edit)은 날짜가 이미 고정돼 있어 그대로 표시만 함
   const [draftDate, setDraftDate] = useState(getTodayISO());
   const [saving, setSaving] = useState(false);
@@ -154,6 +157,7 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
       const shouldAutoComplete = mode.session.status !== "completed" && !isFutureSession;
       const { error: sessionUpdateError } = await supabase.from("sessions").update({
         title: title.trim() || null,
+        time: time || null,
         feedback: feedback.trim() || null,
         private_note: privateNote.trim() || null,
         care_note: careNote.trim() || null,
@@ -187,6 +191,7 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
       const { data: newSession, error: sessionInsertError } = await supabase.from("sessions").insert({
         member_id: memberId,
         date: draftDate,
+        time: time || null,
         status: isFutureDraft ? "scheduled" : "completed",
         session_number: mode.nextSessionNumber,
         title: title.trim() || null,
@@ -251,6 +256,7 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
             </h3>
             <p className="font-cond text-xs tabular-nums text-ink-3 leading-none">
               {headerSessionNumber}회차 · {headerDate.replace(/-/g, ".")}
+              {time ? ` · ${time}` : ""}
               {isFutureSession && <span className="text-info"> · 예정</span>}
             </p>
           </div>
@@ -270,18 +276,35 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
             </div>
           ) : (
             <>
-              {/* 날짜 지정 — 새 운동일지(draft)만: 오늘이 아닌 날로 미리 생성할 수 있게 */}
-              {mode.type === "draft" && (
-                <Field label="날짜">
-                  <input
-                    type="date"
-                    value={draftDate}
-                    onChange={(e) => setDraftDate(e.target.value)}
-                    className="pt-input-slim"
-                    style={{ ...SLIM_INPUT_STYLE, colorScheme: "dark" }}
-                  />
-                </Field>
-              )}
+              {/* 날짜·시작 시간 — 날짜는 새 운동일지(draft)만 직접 지정 가능(오늘이 아닌 날로 미리
+                  생성). 시작 시간은 edit/draft 모두에서 설정·수정 가능 — "다음 수업" 판정이
+                  당일 수업의 시작 시간을 반영하므로 비워두면 그 판정이 날짜 단위로만 동작함 */}
+              <div className="flex items-center gap-2">
+                {mode.type === "draft" && (
+                  <div className="flex-1 min-w-0">
+                    <Field label="날짜">
+                      <input
+                        type="date"
+                        value={draftDate}
+                        onChange={(e) => setDraftDate(e.target.value)}
+                        className="pt-input-slim w-full"
+                        style={{ ...SLIM_INPUT_STYLE, colorScheme: "dark" }}
+                      />
+                    </Field>
+                  </div>
+                )}
+                <div className="flex-1 min-w-0">
+                  <Field label="시작 시간">
+                    <input
+                      type="time"
+                      value={time}
+                      onChange={(e) => setTime(e.target.value)}
+                      className="pt-input-slim w-full"
+                      style={{ ...SLIM_INPUT_STYLE, colorScheme: "dark" }}
+                    />
+                  </Field>
+                </div>
+              </div>
 
               {/* 운동 프로그램 제목 */}
               <Field label="운동 프로그램 제목">
