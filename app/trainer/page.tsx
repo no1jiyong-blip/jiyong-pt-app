@@ -228,7 +228,6 @@ export default function TrainerDashboard() {
                           key={s.id}
                           member={m}
                           session={s}
-                          homework={homework}
                           onUpdate={loadData}
                           onOpenLiveRecord={() => {
                             setJournalMemberId(m.id);
@@ -445,6 +444,20 @@ export default function TrainerDashboard() {
 }
 
 /* ─── Add Session Modal ──────────────────── */
+// 트레이너가 자주 쓰는 시간대 — 탭 한 번으로 바로 반영(직접 입력도 그대로 가능)
+const QUICK_TIME_PRESETS = ["09:00", "10:00", "11:00", "14:00", "16:00", "18:00", "19:00", "20:00"];
+
+const SLIM_FIELD_STYLE: React.CSSProperties = {
+  minHeight: 0,
+  height: 44,
+  borderRadius: 12,
+  border: "none",
+  background: "var(--pt-4)",
+  padding: "0 14px",
+  lineHeight: "44px",
+  colorScheme: "dark",
+};
+
 function AddSessionModal({
   members,
   defaultDate,
@@ -492,16 +505,11 @@ function AddSessionModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/85 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      style={{ background: "rgba(0,0,0,0.7)", backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)" }}
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
-      <div
-        className="w-full md:max-w-md bg-pt-3 anim-fade-slide flex flex-col gap-5 p-7 safe-pb"
-        style={{
-          border: "1px solid var(--volt-glow-2)",
-          borderRadius: "24px 24px 0 0",
-        }}
-      >
+      <div className="glass-modal w-full max-w-md p-6 flex flex-col gap-5 anim-fade-slide">
         <h3 className="font-display text-2xl text-ink-0 tracking-wider leading-none">
           새 수업 일정
         </h3>
@@ -513,7 +521,8 @@ function AddSessionModal({
           <select
             value={memberId}
             onChange={(e) => setMemberId(e.target.value)}
-            className="pt-input"
+            className="pt-input-slim w-full"
+            style={SLIM_FIELD_STYLE}
           >
             {members.map((m) => (
               <option key={m.id} value={m.id}>
@@ -532,6 +541,8 @@ function AddSessionModal({
               type="date"
               value={date}
               onChange={(e) => setDate(e.target.value)}
+              className="pt-input-slim w-full"
+              style={SLIM_FIELD_STYLE}
             />
           </div>
           <div className="flex flex-col gap-2.5">
@@ -542,23 +553,43 @@ function AddSessionModal({
               type="time"
               value={time}
               onChange={(e) => setTime(e.target.value)}
+              className="pt-input-slim w-full"
+              style={SLIM_FIELD_STYLE}
             />
           </div>
+        </div>
+
+        {/* 시간 빠른 선택 — 자주 쓰는 수업 시간대를 탭 한 번으로 반영 */}
+        <div className="flex flex-wrap gap-1.5">
+          {QUICK_TIME_PRESETS.map((preset) => {
+            const active = time === preset;
+            return (
+              <button
+                key={preset}
+                type="button"
+                onClick={() => setTime(preset)}
+                className="tap-haptic rounded-lg px-2.5 py-1.5 text-xs font-cond font-bold tabular-nums transition-colors"
+                style={active ? { background: "rgba(211,255,82,0.15)", color: "var(--volt)" } : { background: "var(--pt-2)", color: "var(--ink-3)" }}
+              >
+                {preset}
+              </button>
+            );
+          })}
         </div>
 
         <div className="grid grid-cols-2 gap-3 pt-2">
           <button
             onClick={save}
             disabled={saving}
-            className="btn-volt"
-            style={{ minHeight: 56 }}
+            className="tap-haptic font-cond font-bold"
+            style={{ minHeight: 52, borderRadius: 14, background: "var(--pt-5)", color: "var(--volt)" }}
           >
             {saving ? "추가 중..." : "추가"}
           </button>
           <button
             onClick={onClose}
             className="btn-ghost"
-            style={{ minHeight: 56 }}
+            style={{ minHeight: 52 }}
           >
             취소
           </button>

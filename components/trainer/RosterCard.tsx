@@ -11,22 +11,18 @@ import {
   Loader2,
   MoreHorizontal,
   Undo2,
-  ListChecks,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
-import type { Member, Session, Homework } from "@/lib/types";
-import { getWeekStartISO } from "@/lib/utils";
-import { formatKoreanDateWithWeekday } from "@/lib/memberSession";
+import type { Member, Session } from "@/lib/types";
+import { formatKoreanDateWithWeekday, isSessionDateTimeInFuture } from "@/lib/memberSession";
 import { useTactilePress } from "@/lib/tactileFeedback";
 import { Avatar } from "@/components/ui/avatar";
 import { Input } from "@/components/ui/input";
-import { AssignHomeworkSheet } from "@/components/trainer/AssignHomeworkSheet";
 import { ScheduleDetailModal, type ScheduleSessionItem } from "@/components/trainer/ScheduleDetailModal";
 
 interface Props {
   member: Member;
   session: Session;
-  homework: Homework[];
   onUpdate: () => void;
   onOpenLiveRecord: () => void;
 }
@@ -34,25 +30,17 @@ interface Props {
 export function RosterCard({
   member,
   session,
-  homework,
   onUpdate,
   onOpenLiveRecord,
 }: Props) {
   const router = useRouter();
   const [showReschedule, setShowReschedule] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
-  const [showAssignHomework, setShowAssignHomework] = useState(false);
   const [newDate, setNewDate] = useState(session.date);
   const [newTime, setNewTime] = useState(session.time ?? "10:00");
   const [busy, setBusy] = useState<string | null>(null);
 
   const remaining = member.total_sessions - member.used_sessions;
-
-  /* 이번 주 숙제 배정 현황 — 숙제 배정 버튼에 가볍게 함께 표시 */
-  const weekHomework = homework.filter(
-    (h) => h.member_id === member.id && h.week_start === getWeekStartISO()
-  );
-  const weekHwDone = weekHomework.filter((h) => h.is_completed).length;
 
   /* 운동 프로그램 버튼에 "n종목 기록됨"을 가볍게 보여주기 위한 카운트 + 상세 모달용 종목명 목록 */
   const [recordCount, setRecordCount] = useState(0);
@@ -133,10 +121,24 @@ export function RosterCard({
 
   const reschedule = async () => {
     setBusy("reschedule");
+    // 이미 완료 처리된 수업을 미래 시점으로 옮기면, 아직 수행 전인 상태로 되돌리고
+    // 차감됐던 세션도 함께 복구한다 — 안 그러면 운동일지/회원 탭에서는 "예정"으로
+    // 올바르게 재계산되는데 잔여 횟수만 계속 차감된 채로 어긋나 있게 됨
+    const movesToFuture = session.status === "completed" && isSessionDateTimeInFuture(newDate, newTime);
     await supabase
       .from("sessions")
-      .update({ date: newDate, time: newTime })
+      .update({
+        date: newDate,
+        time: newTime,
+        ...(movesToFuture ? { status: "scheduled" } : {}),
+      })
       .eq("id", session.id);
+    if (movesToFuture && member.used_sessions > 0) {
+      await supabase
+        .from("members")
+        .update({ used_sessions: member.used_sessions - 1 })
+        .eq("id", member.id);
+    }
     setBusy(null);
     setShowReschedule(false);
     onUpdate();
@@ -152,18 +154,19 @@ export function RosterCard({
 
   return (
     <div className="rounded-2xl border border-white/[0.06] flex flex-col" style={{ background: "#141414" }}>
-      {/* 잔여 횟수 — 박스 없이, 카드 최상단에서 가장 먼저 읽히는 흰색 타이포 */}
-      <div className="px-5 pt-5 pb-4 flex flex-col gap-1.5">
+      {/* 잔여 횟수 — 아바타 이니셜과 겹쳐 보이지 않도록 과하지 않은 크기로, 라벨을 먼저 둬서 숫자 단독으로 떠 보이지 않게 함 */}
+      <div className="px-5 pt-4 pb-3 flex flex-col gap-1">
         <div className="flex items-baseline gap-1.5">
-          <span className="font-display tabular-nums text-white leading-none" style={{ fontSize: 34 }}>
+          <span className="text-[10px] font-cond text-ink-4 tracking-wider uppercase leading-none">잔여</span>
+          <span className="font-cond font-extrabold tabular-nums text-ink-0 leading-none" style={{ fontSize: 22 }}>
             {remaining}
           </span>
-          <span className="font-cond font-semibold text-ink-3 text-sm leading-none">
+          <span className="font-cond text-ink-3 text-xs leading-none">
             회 / 전체 {member.total_sessions}회
           </span>
         </div>
         {remaining <= 2 && (
-          <p className="text-[11px] font-cond text-ink-3 leading-snug">
+          <p className="text-[11px] font-cond text-ink-4 leading-snug">
             잔여 세션이 얼마 남지 않았어요 — 재등록을 안내해보세요
           </p>
         )}
@@ -181,9 +184,13 @@ export function RosterCard({
               {member.name}
             </p>
             <p className="text-ink-2 text-xs font-cond flex items-center gap-1.5 leading-none whitespace-nowrap">
-              <Clock size={12} className="shrink-0" />
-              <span className="tabular-nums">{session.time ?? "—"}</span>
-              <span className="text-ink-3">·</span>
+              {session.time && (
+                <>
+                  <Clock size={12} className="shrink-0" />
+                  <span className="tabular-nums">{session.time}</span>
+                  <span className="text-ink-3">·</span>
+                </>
+              )}
               <span>{session.session_number ?? "?"}회차</span>
             </p>
           </div>
@@ -252,22 +259,22 @@ export function RosterCard({
         </div>
       </div>
 
-      {/* 1순위 실시간 운동 기록 → 2순위 출석 완료(토글) → 3순위 숙제 배정(선택) */}
+      {/* 1순위 실시간 운동 기록 → 2순위 출석 완료(토글) */}
       <div className="px-5 pt-4 pb-5 flex flex-col gap-3" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
-        {/* 운동 프로그램 — 예정된 수업 카드의 메인 진입점. 기록된 종목 수를 함께 보여줌 */}
+        {/* 운동 프로그램 — 예정된 수업 카드의 메인 진입점. 차분한 다크 서페이스 + 얇은 경계,
+            볼트는 종목 수(포인트)에만 써서 카드 전체가 꽉 찬 형광 띠로 보이지 않게 함 */}
         <button
           {...liveRecordPress.handlers}
-          className="rounded-2xl flex items-center justify-between px-4 font-cond font-bold text-sm"
+          className="rounded-2xl flex items-center justify-between px-4 font-cond font-bold text-sm text-ink-0"
           style={{
             ...liveRecordPress.tactileStyle,
-            background: "linear-gradient(135deg, rgba(211,255,82,0.20) 0%, rgba(211,255,82,0.07) 100%)",
-            border: "1px solid rgba(211,255,82,0.35)",
-            color: "var(--volt)",
+            background: "var(--pt-2)",
+            border: "1px solid rgba(255,255,255,0.08)",
             minHeight: 52,
           }}
         >
           <span>운동 프로그램</span>
-          <span className="font-cond text-xs tabular-nums opacity-90">
+          <span className="font-cond text-xs tabular-nums" style={{ color: recordCount > 0 ? "var(--volt)" : "var(--ink-3)" }}>
             {recordCount > 0 ? `${recordCount}종목 · 기록 보기` : "기록 보기"}
           </span>
         </button>
@@ -293,20 +300,6 @@ export function RosterCard({
             출석 완료
           </button>
         )}
-
-        {/* 주간 숙제 배정 — 출석과 분리된 선택적 액션. 이미 배정된 게 있으면 현황을 함께 표시 */}
-        <button
-          onClick={() => setShowAssignHomework(true)}
-          className="tap-haptic flex items-center justify-center gap-1.5 py-1.5 text-xs font-cond font-semibold text-ink-3 hover:text-ink-1 transition-colors"
-        >
-          <ListChecks size={13} />
-          이번 주 숙제 배정
-          {weekHomework.length > 0 && (
-            <span className="tabular-nums text-ink-4">
-              · {weekHwDone}/{weekHomework.length} 완료
-            </span>
-          )}
-        </button>
       </div>
 
       {showReschedule && (
@@ -316,19 +309,23 @@ export function RosterCard({
               type="date"
               value={newDate}
               onChange={(e) => setNewDate(e.target.value)}
+              className="pt-input-slim"
+              style={{ minHeight: 0, height: 44, borderRadius: 12, border: "none", background: "var(--pt-4)", padding: "0 14px", lineHeight: "44px", colorScheme: "dark" }}
             />
             <Input
               type="time"
               value={newTime}
               onChange={(e) => setNewTime(e.target.value)}
+              className="pt-input-slim"
+              style={{ minHeight: 0, height: 44, borderRadius: 12, border: "none", background: "var(--pt-4)", padding: "0 14px", lineHeight: "44px", colorScheme: "dark" }}
             />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <button
               onClick={reschedule}
               disabled={busy !== null}
-              className="btn-volt"
-              style={{ minHeight: 48 }}
+              className="tap-haptic font-cond font-bold text-sm"
+              style={{ minHeight: 48, borderRadius: 12, background: "var(--pt-5)", color: "var(--volt)" }}
             >
               저장
             </button>
@@ -341,15 +338,6 @@ export function RosterCard({
             </button>
           </div>
         </div>
-      )}
-
-      {showAssignHomework && (
-        <AssignHomeworkSheet
-          memberId={member.id}
-          programTrack={member.program_track}
-          onClose={() => setShowAssignHomework(false)}
-          onAssigned={onUpdate}
-        />
       )}
 
       {showScheduleDetail && (
