@@ -15,6 +15,7 @@ import {
 import { supabase } from "@/lib/supabase";
 import type { Member, Session } from "@/lib/types";
 import { formatKoreanDateWithWeekday, isSessionDateTimeInFuture } from "@/lib/memberSession";
+import { isSessionConsumingQuota } from "@/lib/sessionQuota";
 import { useTactilePress } from "@/lib/tactileFeedback";
 import { Avatar } from "@/components/ui/avatar";
 import { Input } from "@/components/ui/input";
@@ -73,17 +74,19 @@ export function RosterCard({
     exercises: exerciseNames,
   };
 
-  /* 완료 상태로의 전환/이탈에 맞춰 잔여 세션을 자동으로 차감·복구 */
+  /* 소진(출석 완료 + 결석) 상태로의 전환/이탈에 맞춰 잔여 세션을 자동으로 차감·복구.
+     결석도 완료와 동일하게 회차를 소진한 것으로 보되, completed↔cancelled처럼 둘 다
+     소진 상태인 전환에서는 중복으로 차감/복구되지 않는다(lib/sessionQuota 공용 기준) */
   const updateStatus = async (newStatus: "completed" | "cancelled" | "scheduled") => {
     if (busy) return;
     if (newStatus === "cancelled") {
-      const msg =
-        session.status === "completed"
-          ? "결석 처리하시겠습니까? 이미 차감된 세션 1회가 복구됩니다."
-          : "이 수업을 결석 처리하시겠습니까?";
+      const msg = isSessionConsumingQuota(session)
+        ? "결석 처리하시겠습니까?"
+        : "결석 처리하시겠습니까? 세션 1회가 차감됩니다.";
       if (!confirm(msg)) return;
     }
-    const wasCompleted = session.status === "completed";
+    const wasConsuming = isSessionConsumingQuota(session);
+    const willConsume = isSessionConsumingQuota({ ...session, status: newStatus });
     setBusy(newStatus);
 
     await supabase
@@ -91,7 +94,7 @@ export function RosterCard({
       .update({ status: newStatus })
       .eq("id", session.id);
 
-    if (!wasCompleted && newStatus === "completed") {
+    if (!wasConsuming && willConsume) {
       await supabase
         .from("members")
         .update({
@@ -101,7 +104,7 @@ export function RosterCard({
           ),
         })
         .eq("id", member.id);
-    } else if (wasCompleted && newStatus !== "completed") {
+    } else if (wasConsuming && !willConsume) {
       await supabase
         .from("members")
         .update({
@@ -121,10 +124,10 @@ export function RosterCard({
 
   const reschedule = async () => {
     setBusy("reschedule");
-    // 이미 완료 처리된 수업을 미래 시점으로 옮기면, 아직 수행 전인 상태로 되돌리고
-    // 차감됐던 세션도 함께 복구한다 — 안 그러면 운동일지/회원 탭에서는 "예정"으로
-    // 올바르게 재계산되는데 잔여 횟수만 계속 차감된 채로 어긋나 있게 됨
-    const movesToFuture = session.status === "completed" && isSessionDateTimeInFuture(newDate, newTime);
+    // 이미 소진(완료 또는 결석) 처리된 수업을 미래 시점으로 옮기면, 아직 수행 전인
+    // 상태로 되돌리고 차감됐던 세션도 함께 복구한다 — 안 그러면 운동일지/회원 탭에서는
+    // "예정"으로 올바르게 재계산되는데 잔여 횟수만 계속 차감된 채로 어긋나 있게 됨
+    const movesToFuture = isSessionConsumingQuota(session) && isSessionDateTimeInFuture(newDate, newTime);
     await supabase
       .from("sessions")
       .update({
@@ -154,21 +157,14 @@ export function RosterCard({
 
   return (
     <div className="rounded-2xl border border-white/[0.06] flex flex-col" style={{ background: "#141414" }}>
-      {/* 잔여 횟수 — 아바타 이니셜과 겹쳐 보이지 않도록 과하지 않은 크기로, 라벨을 먼저 둬서 숫자 단독으로 떠 보이지 않게 함 */}
-      <div className="px-5 pt-4 pb-3 flex flex-col gap-1">
-        <div className="flex items-baseline gap-1.5">
-          <span className="text-[10px] font-cond text-ink-4 tracking-wider uppercase leading-none">잔여</span>
-          <span className="font-cond font-extrabold tabular-nums text-ink-0 leading-none" style={{ fontSize: 22 }}>
-            {remaining}
-          </span>
-          <span className="font-cond text-ink-3 text-xs leading-none">
-            회 / 전체 {member.total_sessions}회
-          </span>
-        </div>
+      {/* 잔여 횟수 — 한 줄의 조용한 메타 정보로, 숫자도 본문 텍스트와 비슷한 비중만 줘서
+          아바타 이니셜과 시각적으로 경쟁하지 않게 함(토스 스타일 낮은 위계) */}
+      <div className="px-5 pt-3.5 pb-2.5 flex items-center justify-between gap-2">
+        <p className="font-cond text-xs text-ink-3 leading-none">
+          잔여 <span className="font-bold tabular-nums text-ink-0">{remaining}</span>회 / 전체 {member.total_sessions}회
+        </p>
         {remaining <= 2 && (
-          <p className="text-[11px] font-cond text-ink-4 leading-snug">
-            잔여 세션이 얼마 남지 않았어요 — 재등록을 안내해보세요
-          </p>
+          <span className="text-[10px] font-cond text-ink-4 leading-none shrink-0">재등록 안내 필요</span>
         )}
       </div>
 

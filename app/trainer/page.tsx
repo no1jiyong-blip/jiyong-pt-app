@@ -2,13 +2,14 @@
 
 import { useEffect, useState, useCallback, useMemo } from "react";
 import { useRouter } from "next/navigation";
-import { LogOut, Settings, Search, Plus } from "lucide-react";
+import { LogOut, Settings, Search, Plus, Check } from "lucide-react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { getCurrentUser, logout } from "@/lib/auth";
 import type { Member, Session, Homework, PersonalLog, RegistrationEvent } from "@/lib/types";
 import { getTodayISO, getWeekStartISO, daysUntilISO, addMonthsISO } from "@/lib/utils";
 import { parseMemo } from "@/lib/workoutMemo";
+import { matchesMemberNameOrChosung } from "@/lib/koreanSearch";
 import { Calendar } from "@/components/trainer/Calendar";
 import { RosterCard } from "@/components/trainer/RosterCard";
 import { TrainerJournalSection } from "@/components/trainer/TrainerJournalSection";
@@ -470,9 +471,17 @@ function AddSessionModal({
   onSaved: () => void;
 }) {
   const [memberId, setMemberId] = useState(members[0]?.id ?? "");
+  const [memberQuery, setMemberQuery] = useState("");
   const [date, setDate] = useState(defaultDate);
   const [time, setTime] = useState("10:00");
   const [saving, setSaving] = useState(false);
+
+  // 이름 일부 또는 초성만 입력해도(예: "김민수" -> "ㄱㅁㅅ") 바로 걸러지도록 연결
+  const filteredMembers = useMemo(
+    () => members.filter((m) => matchesMemberNameOrChosung(m.name, memberQuery)),
+    [members, memberQuery]
+  );
+  const selectedMember = members.find((m) => m.id === memberId) ?? null;
 
   const save = async () => {
     if (!memberId) return;
@@ -518,22 +527,39 @@ function AddSessionModal({
           <label className="text-xs font-cond text-ink-2 leading-none tracking-wide-2 uppercase">
             회원
           </label>
-          <select
-            value={memberId}
-            onChange={(e) => setMemberId(e.target.value)}
+          <input
+            type="text"
+            value={memberQuery}
+            onChange={(e) => setMemberQuery(e.target.value)}
+            placeholder={selectedMember ? selectedMember.name : "이름 또는 초성 검색 (예: 김민수, ㄱㅁㅅ)"}
             className="pt-input-slim w-full"
             style={SLIM_FIELD_STYLE}
-          >
-            {members.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-              </option>
-            ))}
-          </select>
+          />
+          <div className="flex flex-col gap-1 max-h-[168px] overflow-y-auto rounded-xl" style={{ background: "var(--pt-2)" }}>
+            {filteredMembers.length === 0 ? (
+              <p className="py-3 text-center text-xs font-cond text-ink-4">일치하는 회원이 없습니다</p>
+            ) : (
+              filteredMembers.map((m) => {
+                const active = m.id === memberId;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => { setMemberId(m.id); setMemberQuery(""); }}
+                    className="tap-haptic flex items-center justify-between gap-2 px-3.5 py-2.5 text-sm font-cond font-semibold text-left transition-colors"
+                    style={active ? { background: "rgba(211,255,82,0.12)", color: "var(--volt)" } : { color: "var(--ink-1)" }}
+                  >
+                    {m.name}
+                    {active && <Check size={14} className="shrink-0" />}
+                  </button>
+                );
+              })
+            )}
+          </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
-          <div className="flex flex-col gap-2.5">
+        <div className="grid grid-cols-2 gap-2.5">
+          <div className="flex flex-col gap-2.5 min-w-0">
             <label className="text-xs font-cond text-ink-2 leading-none tracking-wide-2 uppercase">
               날짜
             </label>
@@ -545,7 +571,7 @@ function AddSessionModal({
               style={SLIM_FIELD_STYLE}
             />
           </div>
-          <div className="flex flex-col gap-2.5">
+          <div className="flex flex-col gap-2.5 min-w-0">
             <label className="text-xs font-cond text-ink-2 leading-none tracking-wide-2 uppercase">
               시간
             </label>
@@ -569,7 +595,7 @@ function AddSessionModal({
                 type="button"
                 onClick={() => setTime(preset)}
                 className="tap-haptic rounded-lg px-2.5 py-1.5 text-xs font-cond font-bold tabular-nums transition-colors"
-                style={active ? { background: "rgba(211,255,82,0.15)", color: "var(--volt)" } : { background: "var(--pt-2)", color: "var(--ink-3)" }}
+                style={active ? { background: "var(--pt-5)", color: "var(--volt)" } : { background: "var(--pt-2)", color: "var(--ink-3)" }}
               >
                 {preset}
               </button>
