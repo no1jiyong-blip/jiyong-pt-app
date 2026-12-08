@@ -207,10 +207,9 @@ export default function TrainerDashboard() {
 
               {/* RIGHT: Roster */}
               <section className="flex flex-col gap-6">
-                <h2 className="section-title">
-                  <span className="section-bar"></span>
+                <h2 className="flex items-baseline gap-2 font-cond font-bold leading-none text-ink-0" style={{ fontSize: 17 }}>
                   예정된 수업
-                  <span className="ml-2 text-sm text-ink-2 font-cond leading-none">
+                  <span className="font-cond font-bold leading-none text-ink-3" style={{ fontSize: 17 }}>
                     {todaysSessions.length}명
                   </span>
                 </h2>

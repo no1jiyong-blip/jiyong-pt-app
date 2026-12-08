@@ -17,7 +17,6 @@ import type { Member, Session } from "@/lib/types";
 import { formatKoreanDateWithWeekday, isSessionDateTimeInFuture } from "@/lib/memberSession";
 import { isSessionConsumingQuota } from "@/lib/sessionQuota";
 import { useTactilePress } from "@/lib/tactileFeedback";
-import { Avatar } from "@/components/ui/avatar";
 import { Input } from "@/components/ui/input";
 import { ScheduleDetailModal, type ScheduleSessionItem } from "@/components/trainer/ScheduleDetailModal";
 
@@ -157,9 +156,8 @@ export function RosterCard({
 
   return (
     <div className="rounded-2xl border border-white/[0.06] flex flex-col" style={{ background: "#141414" }}>
-      {/* 잔여 횟수 — 한 줄의 조용한 메타 정보로, 숫자도 본문 텍스트와 비슷한 비중만 줘서
-          아바타 이니셜과 시각적으로 경쟁하지 않게 함(토스 스타일 낮은 위계) */}
-      <div className="px-5 pt-3.5 pb-2.5 flex items-center justify-between gap-2">
+      {/* 잔여 횟수 — 한 줄의 조용한 메타 정보로 낮은 위계 유지(토스 스타일) */}
+      <div className="px-4 pt-3 pb-2 flex items-center justify-between gap-2">
         <p className="font-cond text-xs text-ink-3 leading-none">
           잔여 <span className="font-bold tabular-nums text-ink-0">{remaining}</span>회 / 전체 {member.total_sessions}회
         </p>
@@ -168,32 +166,29 @@ export function RosterCard({
         )}
       </div>
 
-      {/* Header — 이름/아바타를 누르면 회원 상세 화면으로 이동 */}
-      <div className="px-5 py-4 flex items-center gap-4" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+      {/* Header — 이름을 누르면 회원 상세 화면으로 이동. 아바타 없이 텍스트만으로 컴팩트하게 */}
+      <div className="px-4 py-3 flex items-center gap-3" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
         <button
           onClick={() => router.push(`/trainer/member/${member.id}`)}
-          className="tap-haptic flex-1 min-w-0 flex items-center gap-4 text-left"
+          className="tap-haptic flex-1 min-w-0 flex flex-col gap-1 text-left"
         >
-          <Avatar name={member.name} size={48} />
-          <div className="flex-1 min-w-0 flex flex-col gap-1.5">
-            <p className="font-cond font-bold text-ink-0 text-base leading-none">
-              {member.name}
-            </p>
-            <p className="text-ink-2 text-xs font-cond flex items-center gap-1.5 leading-none whitespace-nowrap">
-              {session.time && (
-                <>
-                  <Clock size={12} className="shrink-0" />
-                  <span className="tabular-nums">{session.time}</span>
-                  <span className="text-ink-3">·</span>
-                </>
-              )}
-              <span>{session.session_number ?? "?"}회차</span>
-            </p>
-          </div>
+          <p className="font-cond font-bold text-ink-0 text-base leading-none">
+            {member.name}
+          </p>
+          <p className="text-ink-2 text-xs font-cond flex items-center gap-1.5 leading-none whitespace-nowrap">
+            {session.time && (
+              <>
+                <Clock size={12} className="shrink-0" />
+                <span className="tabular-nums">{session.time}</span>
+                <span className="text-ink-3">·</span>
+              </>
+            )}
+            <span>{session.session_number ?? "?"}회차</span>
+          </p>
         </button>
         {session.status === "completed" && (
           <span
-            className="px-3 py-1.5 rounded-full text-[10px] font-cond font-bold tracking-wider leading-none shrink-0"
+            className="px-2.5 py-1 rounded-full text-[10px] font-cond font-bold tracking-wider leading-none shrink-0"
             style={{
               background: "var(--volt-glow)",
               color: "var(--volt)",
@@ -203,7 +198,7 @@ export function RosterCard({
           </span>
         )}
         {session.status === "cancelled" && (
-          <span className="px-3 py-1.5 rounded-full bg-pt-2 text-ink-2 text-[10px] font-cond font-bold tracking-wider leading-none shrink-0">
+          <span className="px-2.5 py-1 rounded-full bg-pt-2 text-ink-2 text-[10px] font-cond font-bold tracking-wider leading-none shrink-0">
             결석
           </span>
         )}
@@ -212,7 +207,7 @@ export function RosterCard({
         <div className="relative shrink-0">
           <button
             onClick={() => setShowMenu((v) => !v)}
-            className="w-9 h-9 rounded-full flex items-center justify-center text-ink-3 hover:text-ink-0 hover:bg-pt-3 transition-colors"
+            className="w-8 h-8 rounded-full flex items-center justify-center text-ink-3 hover:text-ink-0 hover:bg-pt-3 transition-colors"
             aria-label="더보기"
           >
             <MoreHorizontal size={16} />
@@ -256,17 +251,17 @@ export function RosterCard({
       </div>
 
       {/* 1순위 실시간 운동 기록 → 2순위 출석 완료(토글) */}
-      <div className="px-5 pt-4 pb-5 flex flex-col gap-3" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+      <div className="px-4 pt-3 pb-4 flex flex-col gap-2.5" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
         {/* 운동 프로그램 — 예정된 수업 카드의 메인 진입점. 차분한 다크 서페이스 + 얇은 경계,
             볼트는 종목 수(포인트)에만 써서 카드 전체가 꽉 찬 형광 띠로 보이지 않게 함 */}
         <button
           {...liveRecordPress.handlers}
-          className="rounded-2xl flex items-center justify-between px-4 font-cond font-bold text-sm text-ink-0"
+          className="rounded-xl flex items-center justify-between px-3.5 font-cond font-bold text-sm text-ink-0"
           style={{
             ...liveRecordPress.tactileStyle,
             background: "var(--pt-2)",
             border: "1px solid rgba(255,255,255,0.08)",
-            minHeight: 52,
+            minHeight: 46,
           }}
         >
           <span>운동 프로그램</span>
@@ -280,7 +275,7 @@ export function RosterCard({
           <button
             onClick={toggleAttendance}
             disabled={busy !== null}
-            className="disabled:opacity-40 flex items-center justify-center gap-1.5 py-1.5 text-xs font-cond font-semibold text-ink-3 hover:text-ink-1 transition-colors"
+            className="disabled:opacity-40 flex items-center justify-center gap-1.5 py-1 text-xs font-cond font-semibold text-ink-3 hover:text-ink-1 transition-colors"
           >
             {busy === "scheduled" ? <Loader2 size={13} className="animate-spin" /> : <Undo2 size={13} />}
             완료 취소
@@ -290,7 +285,7 @@ export function RosterCard({
             onClick={toggleAttendance}
             disabled={busy !== null}
             className="disabled:opacity-40 rounded-xl flex items-center justify-center gap-2 font-cond font-bold text-sm transition-colors border border-white/[0.06] bg-pt-2 hover:bg-pt-4 text-ink-1"
-            style={{ minHeight: 52 }}
+            style={{ minHeight: 46 }}
           >
             {busy === "completed" ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />}
             출석 완료
@@ -299,36 +294,36 @@ export function RosterCard({
       </div>
 
       {showReschedule && (
-        <div className="px-5 pb-5 flex flex-col gap-4 anim-fade-slide" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
-          <div className="grid grid-cols-2 gap-3 pt-4">
+        <div className="px-4 pb-4 flex flex-col gap-3 anim-fade-slide" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+          <div className="grid grid-cols-2 gap-2.5 pt-3">
             <Input
               type="date"
               value={newDate}
               onChange={(e) => setNewDate(e.target.value)}
-              className="pt-input-slim"
-              style={{ minHeight: 0, height: 44, borderRadius: 12, border: "none", background: "var(--pt-4)", padding: "0 14px", lineHeight: "44px", colorScheme: "dark" }}
+              className="pt-input-slim w-full"
+              style={{ minHeight: 0, height: 40, borderRadius: 10, border: "none", background: "var(--pt-4)", padding: "0 12px", lineHeight: "40px", colorScheme: "dark" }}
             />
             <Input
               type="time"
               value={newTime}
               onChange={(e) => setNewTime(e.target.value)}
-              className="pt-input-slim"
-              style={{ minHeight: 0, height: 44, borderRadius: 12, border: "none", background: "var(--pt-4)", padding: "0 14px", lineHeight: "44px", colorScheme: "dark" }}
+              className="pt-input-slim w-full"
+              style={{ minHeight: 0, height: 40, borderRadius: 10, border: "none", background: "var(--pt-4)", padding: "0 12px", lineHeight: "40px", colorScheme: "dark" }}
             />
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 gap-2.5">
             <button
               onClick={reschedule}
               disabled={busy !== null}
               className="tap-haptic font-cond font-bold text-sm"
-              style={{ minHeight: 48, borderRadius: 12, background: "var(--pt-5)", color: "var(--volt)" }}
+              style={{ minHeight: 44, borderRadius: 10, background: "var(--pt-5)", color: "var(--volt)" }}
             >
               저장
             </button>
             <button
               onClick={() => setShowReschedule(false)}
               className="btn-ghost"
-              style={{ minHeight: 48 }}
+              style={{ minHeight: 44 }}
             >
               취소
             </button>
