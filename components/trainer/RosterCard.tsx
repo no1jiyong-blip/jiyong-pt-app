@@ -156,35 +156,36 @@ export function RosterCard({
 
   return (
     <div className="rounded-2xl border border-white/[0.06] flex flex-col" style={{ background: "#141414" }}>
-      {/* 잔여 횟수 — 한 줄의 조용한 메타 정보로 낮은 위계 유지(토스 스타일) */}
-      <div className="px-4 pt-3 pb-2 flex items-center justify-between gap-2">
-        <p className="font-cond text-xs text-ink-3 leading-none">
-          잔여 <span className="font-bold tabular-nums text-ink-0">{remaining}</span>회 / 전체 {member.total_sessions}회
-        </p>
+      {/* 최상단 메타 라인 — 시간·회차(좌) + 잔여 횟수(우)를 한 줄에 함께 둬서
+          이름 아래에 작은 글씨가 쌓이지 않게 함(토스 스타일 낮은 위계) */}
+      <div className="px-4 pt-3 pb-1.5 flex flex-col gap-0.5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-cond text-xs text-ink-3 tabular-nums leading-none flex items-center gap-1">
+            {session.time && (
+              <>
+                <Clock size={11} className="shrink-0" />
+                {session.time} ·{" "}
+              </>
+            )}
+            {session.session_number ?? "?"}회차
+          </span>
+          <span className="font-cond text-xs text-ink-3 leading-none">
+            잔여 <span className="font-bold tabular-nums text-ink-0">{remaining}</span>회 / 전체 {member.total_sessions}회
+          </span>
+        </div>
         {remaining <= 2 && (
-          <span className="text-[10px] font-cond text-ink-4 leading-none shrink-0">재등록 안내 필요</span>
+          <p className="text-[10px] font-cond text-ink-4 leading-none text-right">재등록 안내 필요</p>
         )}
       </div>
 
-      {/* Header — 이름을 누르면 회원 상세 화면으로 이동. 아바타 없이 텍스트만으로 컴팩트하게 */}
-      <div className="px-4 py-3 flex items-center gap-3" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+      {/* 이름 — 좌측 볼트 포인트 바로 단독 하이라이트(아바타 없이 텍스트만, 컴팩트하게) */}
+      <div className="px-4 py-2.5 flex items-center gap-3" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
         <button
           onClick={() => router.push(`/trainer/member/${member.id}`)}
-          className="tap-haptic flex-1 min-w-0 flex flex-col gap-1 text-left"
+          className="tap-haptic flex-1 min-w-0 flex items-center gap-2.5 text-left"
         >
-          <p className="font-cond font-bold text-ink-0 text-base leading-none">
-            {member.name}
-          </p>
-          <p className="text-ink-2 text-xs font-cond flex items-center gap-1.5 leading-none whitespace-nowrap">
-            {session.time && (
-              <>
-                <Clock size={12} className="shrink-0" />
-                <span className="tabular-nums">{session.time}</span>
-                <span className="text-ink-3">·</span>
-              </>
-            )}
-            <span>{session.session_number ?? "?"}회차</span>
-          </p>
+          <span className="w-1 h-4 rounded-full shrink-0" style={{ background: "var(--volt)" }} />
+          <span className="text-[18px] font-bold text-white truncate">{member.name}</span>
         </button>
         {session.status === "completed" && (
           <span

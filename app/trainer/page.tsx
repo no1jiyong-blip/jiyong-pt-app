@@ -451,7 +451,7 @@ const SLIM_FIELD_STYLE: React.CSSProperties = {
   minHeight: 0,
   height: 44,
   borderRadius: 12,
-  border: "none",
+  border: "1px solid rgba(255,255,255,0.08)",
   background: "var(--pt-4)",
   padding: "0 14px",
   lineHeight: "44px",
@@ -518,19 +518,29 @@ function AddSessionModal({
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
       <div className="glass-modal w-full max-w-md p-6 flex flex-col gap-5 anim-fade-slide">
-        <h3 className="font-display text-2xl text-ink-0 tracking-wider leading-none">
-          새 수업 일정
-        </h3>
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="font-display text-2xl text-ink-0 tracking-wider leading-none">
+            새 수업 일정
+          </h3>
+          {selectedMember && (
+            <span
+              className="shrink-0 rounded-full px-3 py-1 text-xs font-cond font-bold truncate"
+              style={{ background: "rgba(211,255,82,0.1)", border: "1px solid var(--volt-glow-2)", color: "var(--volt)" }}
+            >
+              {selectedMember.name}
+            </span>
+          )}
+        </div>
 
         <div className="flex flex-col gap-2.5">
           <label className="text-xs font-cond text-ink-2 leading-none tracking-wide-2 uppercase">
-            회원
+            회원 검색 (이름 · 초성)
           </label>
           <input
             type="text"
             value={memberQuery}
             onChange={(e) => setMemberQuery(e.target.value)}
-            placeholder={selectedMember ? selectedMember.name : "이름 또는 초성 검색 (예: 김민수, ㄱㅁㅅ)"}
+            placeholder="예: 김민수 또는 ㄱㅁㅅ"
             className="pt-input-slim w-full"
             style={SLIM_FIELD_STYLE}
           />
@@ -585,7 +595,7 @@ function AddSessionModal({
         </div>
 
         {/* 시간 빠른 선택 — 자주 쓰는 수업 시간대를 탭 한 번으로 반영 */}
-        <div className="flex flex-wrap gap-1.5">
+        <div className="grid grid-cols-4 gap-1.5">
           {QUICK_TIME_PRESETS.map((preset) => {
             const active = time === preset;
             return (
@@ -593,8 +603,13 @@ function AddSessionModal({
                 key={preset}
                 type="button"
                 onClick={() => setTime(preset)}
-                className="tap-haptic rounded-lg px-2.5 py-1.5 text-xs font-cond font-bold tabular-nums transition-colors"
-                style={active ? { background: "var(--pt-5)", color: "var(--volt)" } : { background: "var(--pt-2)", color: "var(--ink-3)" }}
+                className="tap-haptic rounded-lg text-xs font-cond font-bold tabular-nums transition-colors"
+                style={{
+                  height: 32,
+                  ...(active
+                    ? { background: "var(--pt-5)", color: "var(--volt)" }
+                    : { background: "var(--pt-2)", color: "var(--ink-3)", border: "1px solid rgba(255,255,255,0.07)" }),
+                }}
               >
                 {preset}
               </button>
@@ -602,19 +617,19 @@ function AddSessionModal({
           })}
         </div>
 
-        <div className="grid grid-cols-2 gap-3 pt-2">
+        <div className="grid grid-cols-2 gap-2.5 pt-1">
           <button
             onClick={save}
             disabled={saving}
-            className="tap-haptic font-cond font-bold"
-            style={{ minHeight: 52, borderRadius: 14, background: "var(--pt-5)", color: "var(--volt)" }}
+            className="tap-haptic font-cond font-bold disabled:opacity-40"
+            style={{ minHeight: 44, borderRadius: 12, background: "var(--pt-5)", color: "var(--volt)" }}
           >
             {saving ? "추가 중..." : "추가"}
           </button>
           <button
             onClick={onClose}
             className="btn-ghost"
-            style={{ minHeight: 52 }}
+            style={{ minHeight: 44 }}
           >
             취소
           </button>
