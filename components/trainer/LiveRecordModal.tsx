@@ -5,6 +5,7 @@ import { X, Loader2 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { ALL_EXERCISES, type Session, type ExerciseRecord } from "@/lib/types";
 import { getTodayISO } from "@/lib/utils";
+import { isSessionDateTimeInFuture } from "@/lib/memberSession";
 import { Input } from "@/components/ui/input";
 import { ExerciseProgramList, type ExerciseSetRow } from "@/components/trainer/ExerciseProgramList";
 import { CompactNoteField } from "@/components/trainer/CompactNoteField";
@@ -74,9 +75,10 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
 
   const headerSessionNumber = mode.type === "edit" ? mode.session.session_number ?? "?" : mode.nextSessionNumber;
   const headerDate = draftDate;
-  // 날짜가 오늘보다 미래면 저장해도 completed로 넘기지 않고 scheduled(예정)를 유지함을 미리 알려줌
-  // (edit 모드에서 미리 만들어둔 미래 예정 회차를 열어 종목만 채워 넣거나, 날짜를 미래로 바꾸는 경우도 포함)
-  const isFutureSession = draftDate > getTodayISO();
+  // 날짜(+시작 시간)가 아직 지나지 않았으면 저장해도 completed로 넘기지 않고 scheduled(예정)를
+  // 유지함을 미리 알려줌 — 날짜만으로 당일인지가 아니라, 당일이라도 시작 시간이 아직 안
+  // 지났으면 미래로 본다(예: 오늘 22:30 수업이면 그 전까지는 저장해도 자동 완료되지 않음)
+  const isFutureSession = isSessionDateTimeInFuture(draftDate, time);
   // effect 재실행 범위를 모드의 실질적인 식별값으로만 한정 — mode 객체 자체는 매 렌더마다 새로 생성돼도 무방
   const modeKey = mode.type === "edit" ? `edit:${mode.session.id}` : `draft:${mode.copyFromSessionId ?? "new"}`;
 
@@ -189,16 +191,16 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
         setSaving(false);
         return;
       }
-      // 날짜가 오늘(또는 과거)이면 지금 수행한 수업으로 보고 completed + 세션 차감,
-      // 미래 날짜를 고르면 아직 진행되지 않은 "예정" 회차로 생성해 회원 앱 "다음 수업"
-      // 카드/운동일지 탭 예정 목록에 정확히 반영되게 함(완료 처리는 그날 출석 처리 때 별도로)
-      const isFutureDraft = draftDate > getTodayISO();
+      // 날짜+시작 시간이 아직 지나지 않았으면(당일인데 시작 시간이 아직 안 된 경우 포함)
+      // 아직 진행되지 않은 "예정" 회차로 생성해 회원 앱 "다음 수업" 카드/운동일지 탭 예정
+      // 목록에 정확히 반영되게 함(완료 처리는 그날 출석 처리 때 별도로). 이미 지난 날짜·시간이면
+      // 지금 수행한 수업으로 보고 completed + 세션 차감
       // "저장"을 누른 이 시점에만 회차를 실제로 생성 — 취소 시에는 아무 것도 생기지 않음
       const { data: newSession, error: sessionInsertError } = await supabase.from("sessions").insert({
         member_id: memberId,
         date: draftDate,
         time: time || null,
-        status: isFutureDraft ? "scheduled" : "completed",
+        status: isFutureSession ? "scheduled" : "completed",
         session_number: mode.nextSessionNumber,
         title: title.trim() || null,
         feedback: feedback.trim() || null,
@@ -213,7 +215,7 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
       }
       sessionId = (newSession as Session).id;
       // 미래 예정 회차는 아직 진행 전이므로 세션을 차감하지 않음
-      if (!isFutureDraft && memberUsedSessions < memberTotalSessions) {
+      if (!isFutureSession && memberUsedSessions < memberTotalSessions) {
         const { error: usedSessionsError } = await supabase
           .from("members").update({ used_sessions: memberUsedSessions + 1 }).eq("id", memberId);
         if (usedSessionsError) {

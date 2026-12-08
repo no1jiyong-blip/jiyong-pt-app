@@ -3,9 +3,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CalendarDays, ChevronDown, ChevronUp, Plus, RotateCcw, Search, Trash2 } from "lucide-react";
 import type { Session, ExerciseRecord } from "@/lib/types";
-import { formatShortKoreanDate, getTodayISO } from "@/lib/utils";
+import { formatShortKoreanDate } from "@/lib/utils";
 import { formatCompactSpec } from "@/lib/parseSetSequence";
-import { findNextSessionIdWithTime } from "@/lib/memberSession";
+import { findNextSessionIdWithTime, isUpcomingAtNow } from "@/lib/memberSession";
 
 interface Props {
   // 완료(completed) + 예정(scheduled) 전체 — 카드별로 상태 뱃지(다음 수업/예정/완료/미기록)를 직접
@@ -57,12 +57,6 @@ function matchesKeyword(session: Session, records: ExerciseRecord[], rawQuery: s
   return titleMatch || itemMatch || dateMatch;
 }
 
-/* 오늘 이후(포함)이면서 아직 완료 처리되지 않은 것만 "다가오는 수업" — raw status만 보고
-   가볍게 가른다(미기록/완료 구분은 과거 묶음에서 실제 기록 존재 여부로 다시 판정) */
-function isUpcoming(s: Session, todayStr: string): boolean {
-  return s.date >= todayStr && s.status !== "completed";
-}
-
 /* 관리자 운동일지 허브 — 다가오는 수업 중 가장 가까운 1건만 "다음 수업"으로 최상단에 올리고,
    나머지 다가오는 수업은 그 아래 날짜 오름차순으로 "예정" 뱃지로 이어진다. 그 외(오늘 이전
    날짜거나 이미 완료 처리된 것)는 전부 "과거" 묶음으로 최신 날짜순(동일 날짜면 회차 내림차순)
@@ -80,7 +74,6 @@ export function TrainerWorkoutJournalHub({
   onEditSession,
   onDeleteSession,
 }: Props) {
-  const today = getTodayISO();
   const [monthMode, setMonthMode] = useState<MonthFilterMode>("all");
   const [customMonth, setCustomMonth] = useState<string | null>(null);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
@@ -94,26 +87,23 @@ export function TrainerWorkoutJournalHub({
 
   const relevantSessions = useMemo(() => sessions.filter((s) => s.status !== "cancelled"), [sessions]);
 
-  // 1차 분류 — 다가오는 수업(날짜 오름차순) / 과거·완료 묶음(최신순). 날짜 단위 분류는 그대로 두고,
-  // "다음 수업"으로 최상단에 올릴 단 1건만 lib/memberSession의 findNextSessionIdWithTime으로
-  // 당일 수업의 시작 시간(time)까지 반영해 다시 고른다(14시 수업이면 14시 전까지는 내일 수업보다 우선)
-  const { pastDesc, sortedAll } = useMemo(() => {
-    const upcomingAsc = relevantSessions
-      .filter((s) => isUpcoming(s, today))
-      .sort((a, b) => a.date.localeCompare(b.date));
-    const past = relevantSessions.filter((s) => !isUpcoming(s, today));
-    const pastSorted = [...past].sort((a, b) => {
-      if (a.date !== b.date) return b.date.localeCompare(a.date);
-      return (sessionNumberMap[b.id] ?? 0) - (sessionNumberMap[a.id] ?? 0);
-    });
-    return {
-      pastDesc: pastSorted,
-      sortedAll: [...upcomingAsc, ...pastSorted],
-    };
-  }, [relevantSessions, today, sessionNumberMap]);
+  // 렌더마다 새로 계산해 "당일 수업 시작 시각이 지났는지"가 항상 최신 시각 기준으로 반영되게 함.
+  // 1차 분류 — 다가오는 수업(날짜 오름차순) / 과거·완료 묶음(최신순). lib/memberSession의
+  // isUpcomingAtNow로 날짜뿐 아니라 당일 수업의 시작 시간(time)까지 반영해, 시작 전인데 실수로
+  // completed로 찍힌 당일 수업도 "다가오는 수업"으로 올바르게 분류되게 한다(14시 수업이면
+  // 14시 전까지는 status와 무관하게 예정으로 간주)
+  const now = new Date();
+  const upcomingAsc = relevantSessions
+    .filter((s) => isUpcomingAtNow(s, now))
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const past = relevantSessions.filter((s) => !isUpcomingAtNow(s, now));
+  const pastDesc = [...past].sort((a, b) => {
+    if (a.date !== b.date) return b.date.localeCompare(a.date);
+    return (sessionNumberMap[b.id] ?? 0) - (sessionNumberMap[a.id] ?? 0);
+  });
+  const sortedAll = [...upcomingAsc, ...pastDesc];
 
-  // 렌더마다 새로 계산해 "당일 수업 시작 시각이 지났는지"가 항상 최신 시각 기준으로 반영되게 함
-  const immediateNextId = findNextSessionIdWithTime(relevantSessions, new Date());
+  const immediateNextId = findNextSessionIdWithTime(relevantSessions, now);
 
   // "직전 불러오기" 버튼 대상 — 과거 묶음 중 실제 기록이 있는(완료) 가장 최근 회차
   const latestCompleted = useMemo(
@@ -402,7 +392,7 @@ export function TrainerWorkoutJournalHub({
             // 완료(과거·실제 기록 있음)/미기록(과거·기록 없음)
             const badge = isImmediateNext
               ? { label: "다음 수업", bg: "rgba(211,255,82,0.15)", color: "var(--volt)" }
-              : isUpcoming(s, today)
+              : isUpcomingAtNow(s, now)
               ? { label: "예정", bg: "rgba(68,136,255,0.12)", color: "var(--info)" }
               : records.length > 0
               ? { label: "완료", bg: "var(--pt-4)", color: "var(--ink-3)" }
