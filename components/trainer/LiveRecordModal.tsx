@@ -286,26 +286,26 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
             <>
               {/* 날짜·시작 시간 — 둘 다 edit/draft 공통으로 설정·수정 가능. "다음 수업" 판정이
                   당일 수업의 시작 시간을 반영하므로 시간을 비워두면 그 판정이 날짜 단위로만 동작함 */}
-              <div className="flex items-center gap-2">
-                <div className="flex-1 min-w-0">
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="min-w-0">
                   <Field label="날짜">
                     <input
                       type="date"
                       value={draftDate}
                       onChange={(e) => setDraftDate(e.target.value)}
-                      className="pt-input-slim w-full"
-                      style={{ ...SLIM_INPUT_STYLE, colorScheme: "dark" }}
+                      className="pt-input-slim w-full min-w-0 max-w-full overflow-hidden appearance-none"
+                      style={{ ...SLIM_INPUT_STYLE, border: "1px solid rgba(255,255,255,0.08)", colorScheme: "dark" }}
                     />
                   </Field>
                 </div>
-                <div className="flex-1 min-w-0">
+                <div className="min-w-0">
                   <Field label="시작 시간">
                     <input
                       type="time"
                       value={time}
                       onChange={(e) => setTime(e.target.value)}
-                      className="pt-input-slim w-full"
-                      style={{ ...SLIM_INPUT_STYLE, colorScheme: "dark" }}
+                      className="pt-input-slim w-full min-w-0 max-w-full overflow-hidden appearance-none"
+                      style={{ ...SLIM_INPUT_STYLE, border: "1px solid rgba(255,255,255,0.08)", colorScheme: "dark" }}
                     />
                   </Field>
                 </div>

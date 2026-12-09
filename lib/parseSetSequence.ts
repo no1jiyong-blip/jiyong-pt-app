@@ -25,6 +25,18 @@ export function parseRandomSetSequence(rawText: string): ParsedSetEntry[] {
   }
 
   if (sets.length > 0) {
+    // 쌍이 정확히 하나만 잡혔는데("80kg 8회") 뒤에 "4세트"처럼 세트 수가 별도로
+    // 붙어 있으면, 그 한 쌍을 세트 수만큼 복제해야 한다. 그렇지 않으면 세트 수가
+    // 무시되고 항상 1세트로만 저장되어(통계 볼륨 계산이 실제보다 축소됨) 버그였음.
+    // 쌍이 2개 이상이면 이미 각 세트가 명시적으로 적힌 것이므로 손대지 않는다.
+    if (sets.length === 1) {
+      const setsCountMatch = cleaned.match(/(\d+)\s*(?:세트|sets?)/i);
+      if (setsCountMatch) {
+        const count = Math.max(1, Number(setsCountMatch[1]));
+        const only = sets[0];
+        return Array.from({ length: count }, () => ({ ...only }));
+      }
+    }
     return sets;
   }
 
