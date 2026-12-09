@@ -534,13 +534,13 @@ function AddSessionModal({
 
         <div className="flex flex-col gap-2.5">
           <label className="text-xs font-cond text-ink-2 leading-none tracking-wide-2 uppercase">
-            회원 검색 (이름 · 초성)
+            회원
           </label>
           <input
             type="text"
             value={memberQuery}
             onChange={(e) => setMemberQuery(e.target.value)}
-            placeholder="예: 김민수 또는 ㄱㅁㅅ"
+            placeholder="이름 또는 초성"
             className="pt-input-slim w-full"
             style={SLIM_FIELD_STYLE}
           />
@@ -555,11 +555,15 @@ function AddSessionModal({
                     key={m.id}
                     type="button"
                     onClick={() => { setMemberId(m.id); setMemberQuery(""); }}
-                    className="tap-haptic flex items-center justify-between gap-2 px-3.5 py-2.5 text-sm font-cond font-semibold text-left transition-colors"
-                    style={active ? { background: "rgba(211,255,82,0.12)", color: "var(--volt)" } : { color: "var(--ink-1)" }}
+                    className="tap-haptic flex items-center justify-between gap-2 px-3.5 py-2.5 text-sm font-cond font-semibold text-left rounded-lg transition-colors"
+                    style={
+                      active
+                        ? { background: "#222222", border: "1px solid rgba(255,255,255,0.12)", color: "var(--ink-0)" }
+                        : { border: "1px solid transparent", color: "var(--ink-1)" }
+                    }
                   >
                     {m.name}
-                    {active && <Check size={14} className="shrink-0" />}
+                    {active && <Check size={14} className="shrink-0" style={{ color: "var(--volt)" }} />}
                   </button>
                 );
               })
@@ -576,7 +580,7 @@ function AddSessionModal({
               type="date"
               value={date}
               onChange={(e) => setDate(e.target.value)}
-              className="pt-input-slim w-full"
+              className="pt-input-slim w-full min-w-0 max-w-full overflow-hidden appearance-none"
               style={SLIM_FIELD_STYLE}
             />
           </div>
@@ -588,7 +592,7 @@ function AddSessionModal({
               type="time"
               value={time}
               onChange={(e) => setTime(e.target.value)}
-              className="pt-input-slim w-full"
+              className="pt-input-slim w-full min-w-0 max-w-full overflow-hidden appearance-none"
               style={SLIM_FIELD_STYLE}
             />
           </div>
