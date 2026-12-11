@@ -13,11 +13,9 @@ import { resolveMemberAge, resolveAgeGroupLabel } from "@/lib/trainerStatistics"
 import { Calendar } from "@/components/trainer/Calendar";
 import { RosterCard } from "@/components/trainer/RosterCard";
 import { TrainerJournalSection } from "@/components/trainer/TrainerJournalSection";
-import { SessionEditModal } from "@/components/trainer/SessionEditModal";
 import { ChangePasswordModal } from "@/components/shared/ChangePasswordModal";
 import { TrainerBottomNav, type TrainerTabKey } from "@/components/trainer/TrainerBottomNav";
 import { StatsDashboard } from "@/components/trainer/StatsDashboard";
-import { Avatar } from "@/components/ui/avatar";
 import { Input } from "@/components/ui/input";
 
 /* 만료일 D-day 배지 — 설정 안 됨: 표시 안 함 / 지남: 만료 / 7일 이내: 임박 강조 / 그 외: 조용한 날짜 표기 */
@@ -62,7 +60,6 @@ export default function TrainerDashboard() {
   const [genderFilter, setGenderFilter] = useState<"all" | "male" | "female" | "unknown">("all");
   const [ageGroupFilter, setAgeGroupFilter] = useState<string | null>(null);
   // 회원 리스트에서 바로 회차 충전/재등록 처리 — 상세 페이지로 이동하지 않고도 처리 가능하게 함
-  const [chargingMember, setChargingMember] = useState<Member | null>(null);
 
   const loadData = useCallback(async () => {
     const { data: m } = await supabase
@@ -375,18 +372,13 @@ export default function TrainerDashboard() {
                   {filteredMembers.map((m) => {
                     const stats = memberStats.get(m.id);
                     const remaining = m.total_sessions - m.used_sessions;
-                    const imminent = remaining <= 2;
                     return (
-                    <div
+                    <button
                       key={m.id}
-                      className="flex items-center gap-3.5 px-4 py-3"
+                      type="button"
+                      onClick={() => router.push(`/trainer/member/${m.id}`)}
+                      className="tap-haptic w-full flex items-center gap-3.5 px-4 py-3 text-left transition-colors active:bg-white/[0.03]"
                     >
-                      <button
-                        type="button"
-                        onClick={() => router.push(`/trainer/member/${m.id}`)}
-                        className="tap-haptic flex items-center gap-3.5 flex-1 min-w-0 text-left transition-colors active:opacity-70"
-                      >
-                      <Avatar name={m.name} size={40} />
                       <div className="flex-1 min-w-0 flex flex-col gap-1">
                         <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
                           <p className="font-cond font-bold text-ink-0 text-sm leading-none truncate">
@@ -422,35 +414,19 @@ export default function TrainerDashboard() {
                           </div>
                         )}
                       </div>
-                      </button>
-                      {/* 잔여 횟수 + 누적 진행 횟수 — 잔여 2회 이하는 포인트 강조로 한눈에 띄게,
-                          회차 충전 버튼은 상세 페이지로 이동하지 않고 바로 처리 가능 */}
-                      <div className="shrink-0 flex items-center gap-2">
-                        <div className="flex flex-col items-end gap-0.5">
-                          <span className="flex items-baseline gap-1">
-                            <span
-                              className="font-display tabular-nums leading-none"
-                              style={{ fontSize: 22, color: imminent ? "var(--danger)" : "var(--volt)" }}
-                            >
-                              {remaining}
-                            </span>
-                            <span className="text-xs font-cond font-semibold text-ink-3 leading-none">회 남음</span>
+                      {/* 잔여 횟수 + 누적 진행 횟수 — 과한 색 강조 없이 차분한 톤으로 */}
+                      <div className="shrink-0 flex flex-col items-end gap-0.5">
+                        <span className="flex items-baseline gap-1">
+                          <span className="font-cond font-bold tabular-nums leading-none text-ink-0" style={{ fontSize: 15 }}>
+                            {remaining}
                           </span>
-                          <span className="text-[10px] font-cond text-ink-4 tabular-nums leading-none">
-                            {m.used_sessions}회 진행 · 전체 {m.total_sessions}회
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => setChargingMember(m)}
-                          aria-label="회차 충전"
-                          className="tap-haptic shrink-0 flex items-center justify-center rounded-full"
-                          style={{ width: 28, height: 28, background: "var(--pt-3)", color: "var(--volt)" }}
-                        >
-                          <Plus size={14} strokeWidth={2.5} />
-                        </button>
+                          <span className="text-xs font-cond font-semibold text-ink-3 leading-none">회 남음</span>
+                        </span>
+                        <span className="text-[10px] font-cond text-ink-4 tabular-nums leading-none">
+                          {m.used_sessions}회 진행 · 전체 {m.total_sessions}회
+                        </span>
                       </div>
-                    </div>
+                    </button>
                     );
                   })}
                 </div>
@@ -497,14 +473,6 @@ export default function TrainerDashboard() {
 
       {showChangePassword && (
         <ChangePasswordModal onClose={() => setShowChangePassword(false)} />
-      )}
-
-      {chargingMember && (
-        <SessionEditModal
-          member={chargingMember}
-          onClose={() => setChargingMember(null)}
-          onSaved={loadData}
-        />
       )}
     </main>
   );
