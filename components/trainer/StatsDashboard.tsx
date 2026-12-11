@@ -1,104 +1,40 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { ChevronRight } from "lucide-react";
 import type { Member, Session, RegistrationEvent } from "@/lib/types";
-import { getTodayISO, daysUntilISO } from "@/lib/utils";
-
-type Period = "month" | "quarter" | "all";
+import { computeTrainerStatistics, type StatsPeriod } from "@/lib/trainerStatistics";
 
 interface Props {
   members: Member[];
   sessions: Session[];
   registrationEvents: RegistrationEvent[];
-  onViewImminentMembers: () => void;
 }
 
-const pad = (n: number) => String(n).padStart(2, "0");
+const PERIOD_OPTIONS: [StatsPeriod, string][] = [
+  ["this_month", "이번 달"],
+  ["last_3_months", "최근 3개월"],
+  ["all", "전체"],
+];
 
-/* 기간 선택에 대응하는 시작일 — "전체"는 null(하한 없음) */
-function getPeriodStart(period: Period, today: string): string | null {
-  if (period === "all") return null;
-  const d = new Date(`${today}T00:00:00`);
-  if (period === "month") {
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-01`;
-  }
-  // 최근 3개월 = 이번 달 포함 최근 3개월의 1일부터
-  const start = new Date(d.getFullYear(), d.getMonth() - 2, 1);
-  return `${start.getFullYear()}-${pad(start.getMonth() + 1)}-01`;
-}
+export function StatsDashboard({ members, sessions, registrationEvents }: Props) {
+  const router = useRouter();
+  const [period, setPeriod] = useState<StatsPeriod>("this_month");
+  const [showRenewalList, setShowRenewalList] = useState(true);
 
-export function StatsDashboard({
-  members, sessions, registrationEvents, onViewImminentMembers,
-}: Props) {
-  const [period, setPeriod] = useState<Period>("month");
-  const today = getTodayISO();
-  const periodStart = getPeriodStart(period, today);
-  const inPeriod = (dateStr: string) => (!periodStart || dateStr >= periodStart) && dateStr <= today;
+  const stats = useMemo(
+    () => computeTrainerStatistics(sessions, members, registrationEvents, period),
+    [sessions, members, registrationEvents, period]
+  );
 
-  const stats = useMemo(() => {
-    // 지난 날짜의 확정된(완료/결석) 세션만 — 아직 결과를 모르는 '예정'은 제외
-    const decidedSessions = sessions.filter((s) => inPeriod(s.date) && s.status !== "scheduled");
-    const completed = decidedSessions.filter((s) => s.status === "completed");
-    const cancelled = decidedSessions.filter((s) => s.status === "cancelled");
-    const attendanceRate = decidedSessions.length > 0 ? Math.round((completed.length / decidedSessions.length) * 100) : null;
-    const cancelRate = decidedSessions.length > 0 ? Math.round((cancelled.length / decidedSessions.length) * 100) : null;
-    const completedCount = completed.length;
-
-    // 재등록률 — 기간 내 "소진(잔여 0) 또는 만료"에 도달한 회원 대비, 기간 내 재등록 이벤트 발생 회원 비율(근사치)
-    const regMemberIds = new Set(registrationEvents.filter((r) => inPeriod(r.event_date)).map((r) => r.member_id));
-    const duePool = new Set<string>();
-    members.forEach((m) => {
-      const remaining = m.total_sessions - m.used_sessions;
-      const lastCompleted = sessions
-        .filter((s) => s.member_id === m.id && s.status === "completed")
-        .sort((a, b) => b.date.localeCompare(a.date))[0];
-      if (remaining <= 0 && lastCompleted && inPeriod(lastCompleted.date)) duePool.add(m.id);
-      if (m.membership_end_date && inPeriod(m.membership_end_date)) duePool.add(m.id);
-    });
-    const renewedCount = [...duePool].filter((id) => regMemberIds.has(id)).length;
-    const renewalRate = duePool.size > 0 ? Math.round((renewedCount / duePool.size) * 100) : null;
-
-    // 기간 주 수 (전체 기간 선택 시 가장 이른 세션 날짜를 하한으로 사용)
-    const effectiveStart = periodStart
-      ?? decidedSessions.reduce((min, s) => (s.date < min ? s.date : min), decidedSessions[0]?.date ?? today);
-    const weeks = Math.max(1, Math.round((new Date(today).getTime() - new Date(`${effectiveStart}T00:00:00`).getTime()) / (7 * 86400000)));
-
-    // 트랙별 비교 — 출석률 · 캔슬률 모두 수업/출석 기준(숙제와 무관)
-    const tracks = (["rehab_senior", "strength"] as const).map((track) => {
-      const trackMembers = members.filter((m) => m.program_track === track);
-      const trackIds = new Set(trackMembers.map((m) => m.id));
-      const trackDecided = decidedSessions.filter((s) => trackIds.has(s.member_id));
-      const trackCompleted = trackDecided.filter((s) => s.status === "completed").length;
-      const trackCancelled = trackDecided.filter((s) => s.status === "cancelled").length;
-      const attendance = trackDecided.length > 0 ? Math.round((trackCompleted / trackDecided.length) * 100) : null;
-      const cancelRate = trackDecided.length > 0 ? Math.round((trackCancelled / trackDecided.length) * 100) : null;
-      return { track, count: trackMembers.length, attendance, cancelRate };
-    });
-
-    // 주 평균 수업 빈도(회원 1인당)
-    const avgWeeklyFreq = members.length > 0 ? completedCount / weeks / members.length : 0;
-
-    // 재등록·만료 챙길 회원 — 잔여 2회 이하 또는 만료 7일 이내
-    const imminentCount = members.filter((m) => {
-      const remaining = m.total_sessions - m.used_sessions;
-      const expSoon = m.membership_end_date ? daysUntilISO(m.membership_end_date) <= 7 : false;
-      return remaining <= 2 || expSoon;
-    }).length;
-
-    return {
-      attendanceRate, cancelRate, completedCount, renewalRate,
-      decidedCount: decidedSessions.length, completedForRate: completed.length, cancelledForRate: cancelled.length,
-      dueCount: duePool.size, renewedCount,
-      tracks, avgWeeklyFreq, imminentCount,
-    };
-  }, [members, sessions, registrationEvents, period, periodStart, today]);
+  const goToMember = (memberId: string) => router.push(`/trainer/member/${memberId}`);
 
   return (
     <div className="px-5 flex flex-col gap-8">
       {/* 기간 세그먼트 */}
       <div className="flex items-center gap-1.5">
-        {([["month", "이번 달"], ["quarter", "최근 3개월"], ["all", "전체"]] as [Period, string][]).map(([key, label]) => {
+        {PERIOD_OPTIONS.map(([key, label]) => {
           const active = period === key;
           return (
             <button
@@ -117,14 +53,25 @@ export function StatsDashboard({
         })}
       </div>
 
-      {/* ── 1순위: 핵심 운영 KPI 4종 — 단일 서페이스 2x2, 큰 흰색 숫자 + 분모 ── */}
+      {/* ── 1순위: 핵심 수업·출결·재등록 KPI 4종 ── */}
       <div className="rounded-2xl overflow-hidden border border-white/[0.06]" style={{ background: "#141414" }}>
         <div className="grid grid-cols-2">
           {[
-            { label: "평균 출석률", value: stats.attendanceRate, unit: "%", sub: `완료 ${stats.completedForRate} / ${stats.decidedCount}건` },
-            { label: "캔슬률", value: stats.cancelRate, unit: "%", sub: `결석 ${stats.cancelledForRate} / ${stats.decidedCount}건` },
-            { label: "재등록률", value: stats.renewalRate, unit: "%", sub: `재등록 ${stats.renewedCount} / 대상 ${stats.dueCount}명` },
-            { label: "완료 세션 수", value: stats.completedCount, unit: "회", sub: null },
+            { label: "완료 세션 수", value: stats.completedCount, unit: "회", sub: `주 평균 ${stats.avgWeeklySessions}회` },
+            {
+              label: "출석률",
+              value: stats.attendanceRate,
+              unit: "%",
+              sub: `결석/취소 ${stats.cancelledCount}건${stats.cancelRate !== null ? ` (${stats.cancelRate}%)` : ""}`,
+            },
+            { label: "재등록률", value: stats.renewalRate, unit: "%", sub: `재등록 ${stats.renewedCount} / 대상 ${stats.renewalTargetCount}명` },
+            {
+              label: "재등록·만료 챙길 회원",
+              value: stats.actionNeededMembers.length,
+              unit: "명",
+              sub: "잔여 2회 이하 또는 만료 7일 이내",
+              accent: true,
+            },
           ].map((kpi, i) => (
             <div
               key={kpi.label}
@@ -135,82 +82,105 @@ export function StatsDashboard({
               }}
             >
               <p className="text-[10px] font-cond text-ink-3 uppercase tracking-wider leading-none">{kpi.label}</p>
-              <p className="font-display tabular-nums leading-none text-white" style={{ fontSize: 26 }}>
+              <p
+                className="font-display tabular-nums leading-none"
+                style={{ fontSize: 26, color: kpi.accent ? "var(--volt)" : "var(--ink-0)" }}
+              >
                 {kpi.value === null ? "—" : kpi.value}
                 {kpi.value !== null && <span className="text-ink-3 text-sm ml-1">{kpi.unit}</span>}
               </p>
-              {kpi.sub && (
-                <p className="text-[10px] font-cond text-ink-4 tabular-nums leading-none">{kpi.sub}</p>
-              )}
+              <p className="text-[10px] font-cond text-ink-4 tabular-nums leading-none">{kpi.sub}</p>
             </div>
           ))}
         </div>
       </div>
 
-      {/* 주 평균 수업 빈도 — KPI 4종을 보완하는 세션 운영 지표 1줄 */}
-      <div
-        className="rounded-2xl overflow-hidden border border-white/[0.06] px-4 py-3.5 flex items-center justify-between gap-3"
-        style={{ background: "#141414" }}
-      >
-        <span className="font-cond text-ink-2 text-sm">주 평균 수업 빈도 (회원당)</span>
-        <span className="font-display tabular-nums text-white" style={{ fontSize: 18 }}>
-          {stats.avgWeeklyFreq.toFixed(1)}<span className="text-ink-3 text-xs ml-1">회/주</span>
-        </span>
-      </div>
-
-      {/* ── 2순위: 재등록·만료 챙길 회원 — 탭하면 회원 탭으로 바로 이동 ── */}
-      <button
-        onClick={onViewImminentMembers}
-        className="tap-haptic w-full rounded-2xl overflow-hidden border border-white/[0.06] flex items-center justify-between gap-3 px-4 py-4 transition-colors active:bg-white/[0.03]"
-        style={{ background: "#161616" }}
-      >
-        <div className="flex items-center gap-2.5 text-left min-w-0">
-          {stats.imminentCount > 0 && (
-            <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: "var(--danger)" }} />
-          )}
-          <div className="flex flex-col gap-0.5 min-w-0">
-            <span className="font-cond font-bold text-ink-0 text-sm">재등록·만료 챙길 회원</span>
-            <span className="text-[11px] font-cond text-ink-3">잔여 2회 이하 또는 만료 7일 이내</span>
-          </div>
-        </div>
-        <span className="flex items-center gap-1.5 shrink-0">
-          <span
-            className="font-display tabular-nums leading-none"
-            style={{ fontSize: 24, color: stats.imminentCount > 0 ? "var(--danger)" : "var(--ink-0)" }}
-          >
-            {stats.imminentCount}<span className="text-ink-3 text-xs ml-1">명</span>
-          </span>
-          <ChevronRight size={16} className="text-ink-3" />
-        </span>
-      </button>
-
-      {/* ── 3순위: 트랙별 비교(출석·캔슬 — 수업/출석 중심 지표만) ── */}
+      {/* ── 2순위: 재등록·만료 챙길 회원 — 리스트에서 바로 확인하고 탭하면 해당 회원 상세로 이동 ── */}
       <section className="flex flex-col gap-3">
-        <h2 className="font-cond font-bold text-ink-0" style={{ fontSize: 15 }}>트랙별 비교</h2>
-        <div className="rounded-2xl overflow-hidden border border-white/[0.06] divide-y divide-white/[0.06]" style={{ background: "#141414" }}>
-          {stats.tracks.map(({ track, count, attendance, cancelRate }) => {
-            const totalMembers = members.length || 1;
-            const sharePct = Math.round((count / totalMembers) * 100);
-            return (
-              <div key={track} className="px-4 py-3.5 flex flex-col gap-2">
-                <div className="flex items-center justify-between gap-3">
-                  <span className="font-cond font-bold text-ink-0 text-sm">
-                    {track === "rehab_senior" ? "시니어·재활" : "근력"}
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="font-cond font-bold text-ink-0" style={{ fontSize: 15 }}>재등록·만료 챙길 회원</h2>
+          <button
+            onClick={() => setShowRenewalList((v) => !v)}
+            className="font-cond font-semibold text-xs text-ink-3 hover:text-ink-0 transition-colors"
+          >
+            {showRenewalList ? "접기" : "펼치기"}
+          </button>
+        </div>
+
+        {showRenewalList && (
+          <div className="rounded-2xl overflow-hidden border border-white/[0.06] divide-y divide-white/[0.06]" style={{ background: "#141414" }}>
+            {stats.actionNeededMembers.length === 0 ? (
+              <p className="py-6 text-center text-xs font-cond text-ink-4">지금 챙겨야 할 잔여·만료 임박 회원이 없습니다</p>
+            ) : (
+              stats.actionNeededMembers.map((m) => (
+                <button
+                  key={m.memberId}
+                  onClick={() => goToMember(m.memberId)}
+                  className="tap-haptic w-full flex items-center justify-between gap-3 px-4 py-3 text-left transition-colors active:bg-white/[0.03]"
+                >
+                  <div className="flex flex-col gap-0.5 min-w-0">
+                    <span className="font-cond font-bold text-ink-0 text-sm truncate">{m.memberName}</span>
+                    <span className="text-[11px] font-cond text-ink-4 tabular-nums leading-none">선택 기간 {m.periodSessions}회 진행</span>
+                  </div>
+                  <span className="flex items-center gap-1.5 shrink-0">
+                    <span
+                      className="px-2 py-1 rounded-md text-xs font-cond font-bold tabular-nums"
+                      style={{ background: "rgba(211,255,82,0.12)", color: "var(--volt)" }}
+                    >
+                      잔여 {m.remainingSessions}회
+                    </span>
+                    <ChevronRight size={14} className="text-ink-3" />
                   </span>
-                  <span className="font-cond text-ink-3 text-xs tabular-nums">
-                    {count}명 · {sharePct}%
-                  </span>
+                </button>
+              ))
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* ── 3순위: 프로그램·트랙 비중(선택 기간 수업 건수 기준) ── */}
+      <section className="flex flex-col gap-3">
+        <h2 className="font-cond font-bold text-ink-0" style={{ fontSize: 15 }}>프로그램·트랙 비중</h2>
+        <div className="rounded-2xl overflow-hidden border border-white/[0.06] p-4 flex flex-col gap-3.5" style={{ background: "#141414" }}>
+          {stats.trackBreakdown.length === 0 ? (
+            <p className="py-2 text-center text-xs font-cond text-ink-4">선택한 기간에 집계된 수업이 없습니다</p>
+          ) : (
+            stats.trackBreakdown.map((item) => (
+              <div key={item.track} className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between text-sm font-cond">
+                  <span className="font-bold text-ink-1">{item.label}</span>
+                  <span className="text-ink-3 text-xs tabular-nums">{item.count}건 · {item.sharePercent}%</span>
                 </div>
                 <div className="rounded-full overflow-hidden" style={{ height: 5, background: "rgba(255,255,255,0.06)" }}>
-                  <div className="h-full rounded-full" style={{ width: `${sharePct}%`, background: "var(--volt)" }} />
-                </div>
-                <div className="flex items-center gap-4 text-[11px] font-cond text-ink-3">
-                  <span>출석률 <b className="text-ink-1 tabular-nums">{attendance === null ? "—" : `${attendance}%`}</b></span>
-                  <span>캔슬률 <b className="text-ink-1 tabular-nums">{cancelRate === null ? "—" : `${cancelRate}%`}</b></span>
+                  <div className="h-full rounded-full" style={{ width: `${item.sharePercent}%`, background: "var(--volt)" }} />
                 </div>
               </div>
-            );
-          })}
+            ))
+          )}
+        </div>
+      </section>
+
+      {/* ── 4순위: 회원별 수업 및 잔여 회차 — 탭하면 해당 회원 상세로 이동 ── */}
+      <section className="flex flex-col gap-3">
+        <h2 className="font-cond font-bold text-ink-0" style={{ fontSize: 15 }}>회원별 수업 및 잔여 회차</h2>
+        <div className="rounded-2xl overflow-hidden border border-white/[0.06] divide-y divide-white/[0.06]" style={{ background: "#141414" }}>
+          {stats.memberSummaries.length === 0 ? (
+            <p className="py-6 text-center text-xs font-cond text-ink-4">등록된 회원이 없습니다</p>
+          ) : (
+            stats.memberSummaries.map((m) => (
+              <button
+                key={m.memberId}
+                onClick={() => goToMember(m.memberId)}
+                className="tap-haptic w-full flex items-center justify-between gap-3 px-4 py-3 text-left transition-colors active:bg-white/[0.03]"
+              >
+                <span className="font-cond font-semibold text-ink-0 text-sm truncate">{m.memberName}</span>
+                <span className="flex items-center gap-3 text-xs font-cond tabular-nums shrink-0">
+                  <span className="text-ink-3">기간 {m.periodSessions}회</span>
+                  <span className="font-bold text-ink-1">잔여 {m.remainingSessions}/{m.totalSessions}회</span>
+                </span>
+              </button>
+            ))
+          )}
         </div>
       </section>
     </div>

@@ -403,10 +403,6 @@ export default function TrainerDashboard() {
               members={members}
               sessions={sessions}
               registrationEvents={registrationEvents}
-              onViewImminentMembers={() => {
-                setImminentOnly(true);
-                setActiveTab("members");
-              }}
             />
           </div>
         )}
