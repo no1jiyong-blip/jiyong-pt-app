@@ -5,6 +5,7 @@ import type { Member, Session, RegistrationEvent } from "@/lib/types";
 import {
   computeTrainerOverviewStats,
   type DistributionBucketItem,
+  type MonthOverMonthStats,
   type StatsPeriod,
   type TrackProgressItem,
   type WeekdayHighlight,
@@ -27,8 +28,17 @@ const PERIOD_OPTIONS: [StatsPeriod, string][] = [
   ["all", "전체"],
 ];
 
-/* 분포 바 한 줄 — 가장 비중이 큰 항목만 볼트로 가볍게 강조하고 나머지는 차분한
-   톤으로 통일해 컬러 위계를 준다(전부 같은 색이면 밋밋하고, 전부 다른 색이면 산만해짐) */
+/* 빈 상태 한 줄 — 카드 안 서브섹션에서 쓰므로 별도 박스·테두리 없이 텍스트만(심플하게) */
+function EmptyLine({ text }: { text: string }) {
+  return <p className="py-1.5 text-center text-xs font-cond text-ink-4">{text}</p>;
+}
+
+function SubHeader({ children }: { children: React.ReactNode }) {
+  return <p className="text-[10px] font-cond text-ink-4 uppercase tracking-wider leading-none">{children}</p>;
+}
+
+/* 분포 바 한 줄 — 가장 비중이 큰 항목만 볼트로 강조하고 나머지는 차분한 톤으로 통일한다.
+   화면 전체에서 볼트를 쓰는 사실상 유일한 자리(핵심/최상위 항목 전용으로 절제) */
 function DistributionRow({
   item,
   isTop,
@@ -70,7 +80,7 @@ function DistributionList({
 }) {
   const maxPercent = Math.max(0, ...items.map((i) => i.percent));
   return (
-    <div className="flex flex-col gap-3.5">
+    <div className="flex flex-col gap-3">
       {items.map((item) => (
         <DistributionRow
           key={item.key}
@@ -84,149 +94,71 @@ function DistributionList({
   );
 }
 
-function DistributionCard({
-  title,
-  items,
-  onItemClick,
-  emptyLabel,
-  countUnit = "명",
-}: {
-  title: string;
-  items: DistributionBucketItem[];
-  onItemClick?: (key: string) => void;
-  emptyLabel: string;
-  countUnit?: string;
-}) {
-  return (
-    <section className="flex flex-col gap-3">
-      <h2 className="font-cond font-bold text-ink-0" style={{ fontSize: 15 }}>{title}</h2>
-      <div className="rounded-2xl overflow-hidden border border-white/[0.06] p-4" style={{ background: "#141414" }}>
-        {items.length === 0 ? (
-          <p className="py-2 text-center text-xs font-cond text-ink-4">{emptyLabel}</p>
-        ) : (
-          <DistributionList items={items} onItemClick={onItemClick} countUnit={countUnit} />
-        )}
-      </div>
-    </section>
-  );
-}
-
-function TrackProgressCard({ items, onItemClick }: { items: TrackProgressItem[]; onItemClick: (track: string) => void }) {
+function TrackProgressList({ items, onItemClick }: { items: TrackProgressItem[]; onItemClick: (track: string) => void }) {
   const maxPercent = Math.max(0, ...items.map((i) => i.percent));
   return (
-    <section className="flex flex-col gap-3">
-      <h2 className="font-cond font-bold text-ink-0" style={{ fontSize: 15 }}>트랙/프로그램별 진행 · 평균 점수</h2>
-      <div className="rounded-2xl overflow-hidden border border-white/[0.06] p-4 flex flex-col gap-3.5" style={{ background: "#141414" }}>
-        {items.length === 0 ? (
-          <p className="py-2 text-center text-xs font-cond text-ink-4">선택한 기간에 집계된 수업이 없습니다</p>
-        ) : (
-          items.map((item) => {
-            const isTop = item.percent === maxPercent && maxPercent > 0;
-            const barColor = isTop ? "var(--volt)" : "var(--ink-3)";
-            return (
-              <button key={item.key} onClick={() => onItemClick(item.key)} className="tap-haptic flex flex-col gap-1.5 text-left">
-                <div className="flex items-center justify-between text-sm font-cond">
-                  <span className="font-bold text-ink-1">{item.label}</span>
-                  <span className="text-ink-3 text-xs tabular-nums">
-                    {item.count}건 · {item.percent}%
-                    {item.avgScore !== null && <span className="ml-1.5 text-ink-2">· 평균 {item.avgScore}점</span>}
-                  </span>
-                </div>
-                <div className="rounded-full overflow-hidden" style={{ height: 4, background: "rgba(255,255,255,0.06)" }}>
-                  <div className="h-full rounded-full" style={{ width: `${item.percent}%`, background: barColor }} />
-                </div>
-              </button>
-            );
-          })
-        )}
-      </div>
-    </section>
-  );
-}
-
-/* 요일별 수업 집중도 — 비는 요일을 그대로 드러내는 게 핵심이라 0건 요일도 숨기지 않는다 */
-function WeekdayConcentrationCard({
-  items,
-  busiest,
-  calmest,
-}: {
-  items: DistributionBucketItem[];
-  busiest: WeekdayHighlight | null;
-  calmest: WeekdayHighlight | null;
-}) {
-  const hasData = items.some((i) => i.count > 0);
-  return (
-    <section className="flex flex-col gap-3">
-      <h2 className="font-cond font-bold text-ink-0" style={{ fontSize: 15 }}>요일별 수업 집중도</h2>
-      <div className="rounded-2xl overflow-hidden border border-white/[0.06] p-4 flex flex-col gap-3.5" style={{ background: "#141414" }}>
-        {!hasData || !busiest || !calmest ? (
-          <p className="py-2 text-center text-xs font-cond text-ink-4">선택한 기간에 집계된 수업이 없습니다</p>
-        ) : (
-          <>
-            <p className="text-xs font-cond text-ink-3">
-              가장 빡빡한 요일 <span className="font-bold text-volt">{busiest.label}요일({busiest.count}건)</span>
-              {" · "}
-              가장 여유로운 요일 <span className="font-bold text-ink-1">{calmest.label}요일({calmest.count}건)</span>
+    <div className="flex flex-col gap-3">
+      {items.map((item) => {
+        const isTop = item.percent === maxPercent && maxPercent > 0;
+        const barColor = isTop ? "var(--volt)" : "var(--ink-3)";
+        return (
+          <button key={item.key} onClick={() => onItemClick(item.key)} className="tap-haptic flex flex-col gap-1.5 text-left">
+            <div className="flex items-center justify-between text-sm font-cond">
+              <span className="font-bold text-ink-1">{item.label}</span>
+              <span className="text-ink-3 text-xs tabular-nums">{item.count}건 · {item.percent}%</span>
+            </div>
+            <div className="rounded-full overflow-hidden" style={{ height: 4, background: "rgba(255,255,255,0.06)" }}>
+              <div className="h-full rounded-full" style={{ width: `${item.percent}%`, background: barColor }} />
+            </div>
+            <p className="text-[11px] font-cond text-ink-4">
+              {item.avgScore !== null ? <>평균 운동 점수 <b className="text-ink-2 tabular-nums">{item.avgScore}점</b></> : "점수 데이터 없음"}
             </p>
-            <DistributionList items={items} countUnit="건" />
-          </>
-        )}
-      </div>
-    </section>
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
-/* 캔슬/결석 발생 시간대·요일 — 결석/취소 기록 자체가 없으면 빈 차트 대신 한 줄 안내로 대체 */
-function CancelPatternCard({
-  hasCancelData,
-  timeItems,
-  weekdayItems,
-  topTime,
-  topWeekday,
-}: {
-  hasCancelData: boolean;
-  timeItems: DistributionBucketItem[];
-  weekdayItems: DistributionBucketItem[];
-  topTime: WeekdayHighlight | null;
-  topWeekday: WeekdayHighlight | null;
-}) {
+function weekdaySummaryText(busiest: WeekdayHighlight | null, calmest: WeekdayHighlight | null): string | null {
+  if (!busiest || !calmest) return null;
+  return `가장 빡빡한 요일은 ${busiest.label}요일(${busiest.count}건), 가장 여유로운 요일은 ${calmest.label}요일(${calmest.count}건)이에요`;
+}
+
+function cancelSummaryText(topTime: WeekdayHighlight | null, topWeekday: WeekdayHighlight | null): string | null {
+  if (!topTime && !topWeekday) return null;
+  const parts: string[] = [];
+  if (topTime) parts.push(`${topTime.label}(${topTime.count}건)`);
+  if (topWeekday) parts.push(`${topWeekday.label}요일(${topWeekday.count}건)`);
+  return `캔슬·결석은 ${parts.join(" · ")}에 가장 잦았어요`;
+}
+
+/* 전월 대비 — 숫자를 그대로 던지지 않고 자연스러운 문장으로. 변화가 없을 때도
+   "±0%p" 대신 "같아요"로 풀어 쓴다 */
+function MonthOverMonthSummary({ data }: { data: MonthOverMonthStats }) {
+  if (!data.hasLastMonthData) {
+    return <p className="text-xs font-cond text-ink-4">비교할 지난 달 수업 기록이 없어요</p>;
+  }
+  const { sessionDiff, attendanceDiff } = data;
+  const countNode =
+    sessionDiff === 0 ? (
+      "수업 수는 지난 달과 같고"
+    ) : (
+      <>수업이 지난 달보다 <b className="tabular-nums" style={{ color: sessionDiff > 0 ? "var(--volt)" : "var(--ink-2)" }}>{Math.abs(sessionDiff)}회</b> {sessionDiff > 0 ? "늘고" : "줄고"}</>
+    );
+  const attendanceNode =
+    attendanceDiff === null ? (
+      "출석률은 비교할 데이터가 부족해요"
+    ) : attendanceDiff === 0 ? (
+      "출석률은 지난 달과 같아요"
+    ) : (
+      <>출석률은 <b className="tabular-nums" style={{ color: attendanceDiff > 0 ? "var(--volt)" : "var(--ink-2)" }}>{Math.abs(attendanceDiff)}%p</b> {attendanceDiff > 0 ? "올랐어요" : "내렸어요"}</>
+    );
   return (
-    <section className="flex flex-col gap-3">
-      <h2 className="font-cond font-bold text-ink-0" style={{ fontSize: 15 }}>캔슬/결석 발생 시간대 및 요일</h2>
-      <div className="rounded-2xl overflow-hidden border border-white/[0.06] p-4" style={{ background: "#141414" }}>
-        {!hasCancelData ? (
-          <p className="py-2 text-center text-xs font-cond text-ink-4">캔슬/결석 집중 패턴 없음</p>
-        ) : (
-          <div className="flex flex-col gap-5">
-            {(topTime || topWeekday) && (
-              <p className="text-xs font-cond text-ink-3">
-                {topTime && <>가장 잦은 시간대 <span className="font-bold text-volt">{topTime.label}({topTime.count}건)</span></>}
-                {topTime && topWeekday && " · "}
-                {topWeekday && <>가장 잦은 요일 <span className="font-bold text-volt">{topWeekday.label}요일({topWeekday.count}건)</span></>}
-              </p>
-            )}
-            <div className="flex flex-col gap-2">
-              <p className="text-[10px] font-cond text-ink-4 uppercase tracking-wider leading-none">시간대</p>
-              <DistributionList items={timeItems} countUnit="건" />
-            </div>
-            <div className="flex flex-col gap-2">
-              <p className="text-[10px] font-cond text-ink-4 uppercase tracking-wider leading-none">요일</p>
-              <DistributionList items={weekdayItems} countUnit="건" />
-            </div>
-          </div>
-        )}
-      </div>
-    </section>
+    <p className="text-sm font-cond text-ink-1 leading-relaxed">
+      {countNode}, {attendanceNode}
+    </p>
   );
-}
-
-function formatSignedDiff(n: number, unit: string): string {
-  if (n === 0) return `±0${unit}`;
-  return n > 0 ? `+${n}${unit}` : `${n}${unit}`;
-}
-
-function diffColor(n: number): string {
-  return n > 0 ? "var(--volt)" : "var(--ink-2)";
 }
 
 export function StatsDashboard({
@@ -240,10 +172,13 @@ export function StatsDashboard({
     [sessions, members, registrationEvents, exerciseScores, period]
   );
 
+  const weekdaySummary = weekdaySummaryText(stats.busiestWeekday, stats.calmestWeekday);
+  const cancelSummary = cancelSummaryText(stats.topCancelTime, stats.topCancelWeekday);
+
   return (
-    <div className="px-5 flex flex-col gap-8">
-      {/* 기간 세그먼트 — 출석률·캔슬률·재등록률·시간대/요일/트랙 통계에 반영됨
-          (이번 주/이번 달 실제+예정 수업 수는 "지금" 기준 스냅샷이라 영향받지 않음) */}
+    <div className="px-5 flex flex-col gap-6">
+      {/* 기간 세그먼트 — 이번 주/이번 달 "실제" 수업 수를 뺀 나머지(평균·출석률·캔슬률·
+          재등록률·시간대/요일/트랙 통계)는 전부 이 필터를 같은 기준으로 공유한다 */}
       <div className="flex items-center gap-1.5">
         {PERIOD_OPTIONS.map(([key, label]) => {
           const active = period === key;
@@ -264,137 +199,159 @@ export function StatsDashboard({
         })}
       </div>
 
-      {/* ── 1: 이번 주/이번 달 실제+예정 수업 수 — 같은 단위(주/월)의 평균과 비교 ── */}
-      <div className="grid grid-cols-2 gap-3">
-        <div className="rounded-2xl border border-white/[0.06] p-5 flex flex-col gap-2" style={{ background: "#141414" }}>
-          <p className="text-[10px] font-cond text-ink-3 uppercase tracking-wider leading-none">이번 주 수업</p>
-          <p className="font-display tabular-nums leading-none" style={{ fontSize: 26, color: "var(--volt)" }}>
-            {stats.thisWeekActualCount}<span className="text-ink-3 text-sm ml-1">회</span>
-          </p>
-          <p className="text-[10px] font-cond text-ink-4 tabular-nums leading-none">
-            예정 {stats.thisWeekScheduledRemaining}건 · 합계 {stats.thisWeekActualCount + stats.thisWeekScheduledRemaining}건
-          </p>
-          <p className="text-[10px] font-cond text-ink-4 tabular-nums leading-none">주간 평균 {stats.weeklyAverage}회</p>
-        </div>
-
-        <div className="rounded-2xl border border-white/[0.06] p-5 flex flex-col gap-2" style={{ background: "#141414" }}>
-          <p className="text-[10px] font-cond text-ink-3 uppercase tracking-wider leading-none">이번 달 수업</p>
-          <p className="font-display tabular-nums leading-none text-ink-0" style={{ fontSize: 26 }}>
-            {stats.thisMonthActualCount}<span className="text-ink-3 text-sm ml-1">회</span>
-          </p>
-          <p className="text-[10px] font-cond text-ink-4 tabular-nums leading-none">
-            예정 {stats.thisMonthScheduledRemaining}건 · 합계 {stats.thisMonthActualCount + stats.thisMonthScheduledRemaining}건
-          </p>
-          <p className="text-[10px] font-cond text-ink-4 tabular-nums leading-none">월간 평균 {stats.monthlyAverage}회</p>
-        </div>
-      </div>
-
-      {/* ── 전월 대비 증감 — 기간 필터와 무관하게 항상 "이번 달 vs 지난 달" 고정 비교 ── */}
-      <div className="rounded-2xl border border-white/[0.06] p-5 flex flex-col gap-2.5" style={{ background: "#141414" }}>
-        <p className="text-[10px] font-cond text-ink-3 uppercase tracking-wider leading-none">전월 대비(이번 달 진행 중)</p>
-        {stats.monthOverMonth.hasLastMonthData ? (
-          <div className="flex items-center gap-4">
-            <span className="font-cond text-sm text-ink-1">
-              수업 수{" "}
-              <span className="font-bold tabular-nums" style={{ color: diffColor(stats.monthOverMonth.sessionDiff) }}>
-                {formatSignedDiff(stats.monthOverMonth.sessionDiff, "회")}
-              </span>
-            </span>
-            <span className="font-cond text-sm text-ink-1">
-              출석률{" "}
-              {stats.monthOverMonth.attendanceDiff === null ? (
-                <span className="text-ink-4">비교 데이터 부족</span>
-              ) : (
-                <span className="font-bold tabular-nums" style={{ color: diffColor(stats.monthOverMonth.attendanceDiff) }}>
-                  {formatSignedDiff(stats.monthOverMonth.attendanceDiff, "%p")}
-                </span>
-              )}
-            </span>
+      {/* ── 카드 1: 수업 현황(이번 주/이번 달 + 평균 + 전월 대비) ── */}
+      <div className="rounded-2xl overflow-hidden border border-white/[0.06] divide-y divide-white/[0.06]" style={{ background: "#141414" }}>
+        <div className="p-5 grid grid-cols-2 gap-4">
+          <div className="flex flex-col gap-1.5">
+            <SubHeader>이번 주 수업</SubHeader>
+            <p className="font-display tabular-nums leading-none text-ink-0" style={{ fontSize: 26 }}>
+              {stats.thisWeekActualCount}<span className="text-ink-3 text-sm ml-1">회</span>
+            </p>
+            <p className="text-[11px] font-cond text-ink-4 tabular-nums leading-none">
+              예정 {stats.thisWeekScheduledRemaining}건 · 주간 평균 {stats.weeklyAverage}회
+            </p>
           </div>
-        ) : (
-          <p className="text-xs font-cond text-ink-4">비교할 지난 달 수업 기록이 없습니다</p>
-        )}
+          <div className="flex flex-col gap-1.5">
+            <SubHeader>이번 달 수업</SubHeader>
+            <p className="font-display tabular-nums leading-none text-ink-0" style={{ fontSize: 26 }}>
+              {stats.thisMonthActualCount}<span className="text-ink-3 text-sm ml-1">회</span>
+            </p>
+            <p className="text-[11px] font-cond text-ink-4 tabular-nums leading-none">
+              예정 {stats.thisMonthScheduledRemaining}건 · 월간 평균 {stats.monthlyAverage}회
+            </p>
+          </div>
+        </div>
+        <div className="p-5 flex flex-col gap-1.5">
+          <SubHeader>전월 대비</SubHeader>
+          <MonthOverMonthSummary data={stats.monthOverMonth} />
+        </div>
       </div>
 
-      {/* ── 2: 출석률 · 캔슬률 · 재등록률 · 재등록·만료 임박 회원 — 2x2로 균형 ── */}
+      {/* ── 카드 2: 출결·재등록 ── */}
       <div className="rounded-2xl overflow-hidden border border-white/[0.06]" style={{ background: "#141414" }}>
         <div className="grid grid-cols-2">
-          <div className="p-5 flex flex-col gap-2" style={{ borderRight: "1px solid rgba(255,255,255,0.06)", borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
-            <p className="text-[10px] font-cond text-ink-3 uppercase tracking-wider leading-none">출석률</p>
-            <p className="font-display tabular-nums leading-none text-ink-0" style={{ fontSize: 26 }}>
+          <div className="p-5 flex flex-col gap-1.5" style={{ borderRight: "1px solid rgba(255,255,255,0.06)", borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
+            <SubHeader>출석률</SubHeader>
+            <p className="font-display tabular-nums leading-none text-ink-0" style={{ fontSize: 24 }}>
               {stats.attendanceRate === null ? "—" : stats.attendanceRate}
               {stats.attendanceRate !== null && <span className="text-ink-3 text-sm ml-1">%</span>}
             </p>
-            <p className="text-[10px] font-cond text-ink-4 tabular-nums leading-none">
+            <p className="text-[11px] font-cond text-ink-4 tabular-nums leading-none">
               완료 {stats.completedCountPeriod} / {stats.decidedCountPeriod}건
             </p>
           </div>
-          <div className="p-5 flex flex-col gap-2" style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
-            <p className="text-[10px] font-cond text-ink-3 uppercase tracking-wider leading-none">캔슬률</p>
-            <p className="font-display tabular-nums leading-none text-ink-0" style={{ fontSize: 26 }}>
+          <div className="p-5 flex flex-col gap-1.5" style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
+            <SubHeader>캔슬률</SubHeader>
+            <p className="font-display tabular-nums leading-none text-ink-0" style={{ fontSize: 24 }}>
               {stats.cancelRate === null ? "—" : stats.cancelRate}
               {stats.cancelRate !== null && <span className="text-ink-3 text-sm ml-1">%</span>}
             </p>
-            <p className="text-[10px] font-cond text-ink-4 tabular-nums leading-none">
+            <p className="text-[11px] font-cond text-ink-4 tabular-nums leading-none">
               결석/취소 {stats.cancelledCountPeriod} / {stats.decidedCountPeriod}건
             </p>
           </div>
-          <div className="p-5 flex flex-col gap-2" style={{ borderRight: "1px solid rgba(255,255,255,0.06)" }}>
-            <p className="text-[10px] font-cond text-ink-3 uppercase tracking-wider leading-none">재등록률</p>
-            <p className="font-display tabular-nums leading-none text-ink-0" style={{ fontSize: 26 }}>
+          <div className="p-5 flex flex-col gap-1.5" style={{ borderRight: "1px solid rgba(255,255,255,0.06)" }}>
+            <SubHeader>재등록률</SubHeader>
+            <p className="font-display tabular-nums leading-none text-ink-0" style={{ fontSize: 24 }}>
               {stats.renewalRate === null ? "—" : stats.renewalRate}
               {stats.renewalRate !== null && <span className="text-ink-3 text-sm ml-1">%</span>}
             </p>
-            <p className="text-[10px] font-cond text-ink-4 tabular-nums leading-none">
+            <p className="text-[11px] font-cond text-ink-4 tabular-nums leading-none">
               재등록 {stats.renewedCount} / 대상 {stats.renewalTargetCount}명
             </p>
           </div>
-          <button onClick={onViewImminentMembers} className="tap-haptic p-5 flex flex-col gap-2 text-left transition-colors active:bg-white/[0.03]">
-            <p className="text-[10px] font-cond text-ink-3 uppercase tracking-wider leading-none">재등록·만료 임박</p>
-            <p className="font-display tabular-nums leading-none" style={{ fontSize: 26, color: "var(--volt)" }}>
+          <button onClick={onViewImminentMembers} className="tap-haptic p-5 flex flex-col gap-1.5 text-left transition-colors active:bg-white/[0.03]">
+            <SubHeader>재등록·만료 임박</SubHeader>
+            <p className="font-display tabular-nums leading-none text-ink-0" style={{ fontSize: 24 }}>
               {stats.imminentCount}<span className="text-ink-3 text-sm ml-1">명</span>
             </p>
-            <p className="text-[10px] font-cond text-ink-4 leading-none">잔여 2회 이하 또는 만료 7일 이내</p>
+            <p className="text-[11px] font-cond text-ink-4 leading-none">잔여 2회 이하 또는 만료 7일 이내</p>
           </button>
         </div>
       </div>
 
-      {/* ── 3: 주력 시간대 비중 / 요일별 수업 집중도 / 캔슬·결석 패턴(선택 기간 기준, 열람 전용) ── */}
-      <DistributionCard
-        title="주력 시간대 비중"
-        items={stats.timeOfDayDistribution}
-        emptyLabel="선택한 기간에 집계된 수업이 없습니다"
-        countUnit="건"
-      />
-      <WeekdayConcentrationCard
-        items={stats.weekdayDistribution}
-        busiest={stats.busiestWeekday}
-        calmest={stats.calmestWeekday}
-      />
-      <CancelPatternCard
-        hasCancelData={stats.hasCancelData}
-        timeItems={stats.cancelTimeOfDayDistribution}
-        weekdayItems={stats.cancelWeekdayDistribution}
-        topTime={stats.topCancelTime}
-        topWeekday={stats.topCancelWeekday}
-      />
+      {/* ── 카드 3: 운영 패턴(시간대·요일·캔슬 패턴, 선택 기간 기준) ── */}
+      <section className="flex flex-col gap-3">
+        <h2 className="font-cond font-bold text-ink-0" style={{ fontSize: 15 }}>운영 패턴</h2>
+        <div className="rounded-2xl overflow-hidden border border-white/[0.06] divide-y divide-white/[0.06]" style={{ background: "#141414" }}>
+          <div className="p-4 flex flex-col gap-3">
+            <SubHeader>주력 시간대</SubHeader>
+            {stats.timeOfDayDistribution.length === 0 ? (
+              <EmptyLine text="선택한 기간에 집계된 수업이 없어요" />
+            ) : (
+              <>
+                <DistributionList items={stats.timeOfDayDistribution} />
+                {stats.unrecordedTimeCount > 0 && (
+                  <p className="text-[10px] font-cond text-ink-4">시간 미기록 {stats.unrecordedTimeCount}건은 비중 계산에서 제외</p>
+                )}
+              </>
+            )}
+          </div>
 
-      {/* ── 4: 회원 구성 — 성별·나이 분포(항목 탭 시 회원 탭에서 바로 확인) ── */}
-      <DistributionCard
-        title="성별 분포"
-        items={stats.genderDistribution}
-        onItemClick={(key) => onSelectGender(key as "male" | "female" | "unknown")}
-        emptyLabel="집계된 회원 데이터가 없습니다"
-      />
-      <DistributionCard
-        title="나이 분포"
-        items={stats.ageDistribution}
-        onItemClick={(key) => onSelectAgeGroup(key)}
-        emptyLabel="집계된 회원 데이터가 없습니다"
-      />
+          <div className="p-4 flex flex-col gap-3">
+            <SubHeader>요일별 집중도</SubHeader>
+            {!weekdaySummary ? (
+              <EmptyLine text="선택한 기간에 집계된 수업이 없어요" />
+            ) : (
+              <>
+                <p className="text-xs font-cond text-ink-1">{weekdaySummary}</p>
+                <DistributionList items={stats.weekdayDistribution} />
+              </>
+            )}
+          </div>
 
-      {/* ── 5: 트랙/프로그램별 진행 건수 + 평균 운동 점수(선택 기간 기준, 탭 시 회원 탭에서 확인) ── */}
-      <TrackProgressCard items={stats.trackProgress} onItemClick={(key) => onSelectTrack(key as Member["program_track"])} />
+          <div className="p-4 flex flex-col gap-3">
+            <SubHeader>캔슬·결석 패턴</SubHeader>
+            {!stats.hasCancelData ? (
+              <EmptyLine text="캔슬/결석 집중 패턴 없음" />
+            ) : (
+              <>
+                {cancelSummary && <p className="text-xs font-cond text-ink-1">{cancelSummary}</p>}
+                <DistributionList items={stats.cancelTimeOfDayDistribution} />
+                {stats.cancelUnrecordedTimeCount > 0 && (
+                  <p className="text-[10px] font-cond text-ink-4">시간 미기록 {stats.cancelUnrecordedTimeCount}건은 비중 계산에서 제외</p>
+                )}
+                <DistributionList items={stats.cancelWeekdayDistribution} />
+              </>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* ── 카드 4: 회원 구성(성별·나이·트랙, 항목 탭 시 회원 탭에서 바로 확인) ── */}
+      <section className="flex flex-col gap-3">
+        <h2 className="font-cond font-bold text-ink-0" style={{ fontSize: 15 }}>회원 구성</h2>
+        <div className="rounded-2xl overflow-hidden border border-white/[0.06] divide-y divide-white/[0.06]" style={{ background: "#141414" }}>
+          <div className="p-4 flex flex-col gap-3">
+            <SubHeader>성별</SubHeader>
+            {stats.genderDistribution.length === 0 ? (
+              <EmptyLine text="집계된 회원 데이터가 없어요" />
+            ) : (
+              <DistributionList
+                items={stats.genderDistribution}
+                onItemClick={(key) => onSelectGender(key as "male" | "female" | "unknown")}
+                countUnit="명"
+              />
+            )}
+          </div>
+          <div className="p-4 flex flex-col gap-3">
+            <SubHeader>나이</SubHeader>
+            {stats.ageDistribution.length === 0 ? (
+              <EmptyLine text="집계된 회원 데이터가 없어요" />
+            ) : (
+              <DistributionList items={stats.ageDistribution} onItemClick={onSelectAgeGroup} countUnit="명" />
+            )}
+          </div>
+          <div className="p-4 flex flex-col gap-3">
+            <SubHeader>트랙·프로그램 진행 · 평균 점수</SubHeader>
+            {stats.trackProgress.length === 0 ? (
+              <EmptyLine text="선택한 기간에 집계된 수업이 없어요" />
+            ) : (
+              <TrackProgressList items={stats.trackProgress} onItemClick={(key) => onSelectTrack(key as Member["program_track"])} />
+            )}
+          </div>
+        </div>
+      </section>
     </div>
   );
 }

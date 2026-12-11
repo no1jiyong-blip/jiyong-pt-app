@@ -88,12 +88,14 @@ export interface TrainerOverviewStats {
   // "지금" 스냅샷 — 선택된 기간 필터와 무관하게 항상 현재 주/월 기준
   thisWeekActualCount: number;
   thisWeekScheduledRemaining: number;
-  weeklyAverage: number;
   thisMonthActualCount: number;
   thisMonthScheduledRemaining: number;
-  monthlyAverage: number;
+  // "이번 달 vs 바로 지난 달" 고정 비교 — 기간 필터와 무관
   monthOverMonth: MonthOverMonthStats;
-  // 선택된 기간(이번 달/최근 3개월/전체) 기준
+  // 아래부터는 선택된 기간(이번 달/최근 3개월/전체) 기준 — weeklyAverage/monthlyAverage도
+  // "이번 주/이번 달 실제 수업 수"와 비교할 기준 페이스로, 선택된 기간 내 평균을 반영한다
+  weeklyAverage: number;
+  monthlyAverage: number;
   attendanceRate: number | null;
   cancelRate: number | null;
   completedCountPeriod: number;
@@ -103,11 +105,13 @@ export interface TrainerOverviewStats {
   renewalTargetCount: number;
   renewedCount: number;
   timeOfDayDistribution: DistributionBucketItem[];
+  unrecordedTimeCount: number;
   weekdayDistribution: DistributionBucketItem[];
   busiestWeekday: WeekdayHighlight | null;
   calmestWeekday: WeekdayHighlight | null;
   hasCancelData: boolean;
   cancelTimeOfDayDistribution: DistributionBucketItem[];
+  cancelUnrecordedTimeCount: number;
   cancelWeekdayDistribution: DistributionBucketItem[];
   topCancelTime: WeekdayHighlight | null;
   topCancelWeekday: WeekdayHighlight | null;
@@ -145,10 +149,12 @@ function pickWeekdayExtremes(countMap: Map<string, number>): { busiest: WeekdayH
 }
 
 /* 관리자 통계 탭 — 현장 수업 운영 현황과 회원 구성만 다룬다(숙제/자율 운동 모니터링은
-   배제). "이번 주/이번 달 실제+예정 수업 수"와 그 평균은 항상 현재 기준 스냅샷이고,
-   출석률·캔슬률·재등록률·시간대/요일 패턴·트랙별 진행·평균 점수는 선택된 기간
-   (이번 달/최근 3개월/전체) 필터를 그대로 반영한다. 성별·나이 분포와 재등록·만료
-   임박 회원 수는 "현재 회원 구성/현재 상태" 스냅샷이라 기간 필터의 영향을 받지 않는다 */
+   배제). "이번 주/이번 달 실제+예정 수업 수"는 항상 현재 기준 스냅샷이지만, 그와
+   비교하는 주간/월간 평균을 포함해 출석률·캔슬률·재등록률·시간대/요일 패턴·트랙별
+   진행·평균 점수는 모두 선택된 기간(이번 달/최근 3개월/전체) 필터와 같은 모수
+   (decidedInPeriod = 그 기간 내 완료+결석 세션)를 공유해 일관되게 계산된다. 성별·나이
+   분포와 재등록·만료 임박 회원 수만 "현재 회원 구성/현재 상태" 스냅샷이라 기간
+   필터의 영향을 받지 않는다 */
 export function computeTrainerOverviewStats(
   sessions: Session[],
   members: Member[],
@@ -207,26 +213,28 @@ export function computeTrainerOverviewStats(
     hasLastMonthData: lastMonthSessions.length > 0,
   };
 
-  // 주간/월간 평균 — 완료 기록 전체 기간을 각각 "주"/"개월" 단위로 나눈 전체 평균
-  // (이번 주 실제 수업 수는 "주" 단위, 이번 달 실제 수업 수는 "월" 단위와 같은 기준으로 비교 가능)
-  let weeklyAverage = 0;
-  let monthlyAverage = 0;
-  if (completedSessions.length > 0) {
-    const sortedDates = [...completedSessions].map((s) => s.date).filter(Boolean).sort();
-    const firstDateStr = sortedDates[0];
-    const [fy, fm, fd] = firstDateStr.split("-").map(Number);
-    const firstMs = new Date(fy, fm - 1, fd).getTime();
-    const todayMs = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-    const elapsedDays = Math.max(1, Math.floor((todayMs - firstMs) / 86_400_000) + 1);
-    const totalWeeks = Math.max(1, elapsedDays / 7);
-    weeklyAverage = Number((completedSessions.length / totalWeeks).toFixed(1));
-
-    const elapsedMonths = Math.max(1, (now.getFullYear() - fy) * 12 + (now.getMonth() - (fm - 1)) + 1);
-    monthlyAverage = Number((completedSessions.length / elapsedMonths).toFixed(1));
-  }
-
   // 선택된 기간 기준 출석률/캔슬률(완료·결석 모두 확정된 세션 기준, 예정은 제외)
   const decidedInPeriod = sessions.filter((s) => inPeriod(s.date) && s.status !== "scheduled");
+
+  // 주간/월간 평균 — "이번 주/이번 달 실제 수업 수"와 비교할 기준값. 선택된 기간(이번 달/최근
+  // 3개월/전체) 내 완료 세션을 그 기간 길이로 나눈 평균이라, 다른 기간별 통계(시간대/요일/
+  // 트랙 비중)와 같은 모수·같은 기간 필터를 공유한다("전체" 선택 시에는 가장 이른 완료
+  // 세션 날짜를 하한으로 사용해 지금까지의 전체 평균 페이스를 보여줌)
+  const completedInPeriodForAvg = completedSessions.filter((s) => inPeriod(s.date));
+  let weeklyAverage = 0;
+  let monthlyAverage = 0;
+  if (completedInPeriodForAvg.length > 0) {
+    const effectiveStartStr = periodStart ?? [...completedInPeriodForAvg].map((s) => s.date).sort()[0];
+    const [sy, sm, sd] = effectiveStartStr.split("-").map(Number);
+    const startMs = new Date(sy, sm - 1, sd).getTime();
+    const todayMs = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const elapsedDays = Math.max(1, Math.floor((todayMs - startMs) / 86_400_000) + 1);
+    const totalWeeks = Math.max(1, elapsedDays / 7);
+    weeklyAverage = Number((completedInPeriodForAvg.length / totalWeeks).toFixed(1));
+
+    const elapsedMonths = Math.max(1, (now.getFullYear() - sy) * 12 + (now.getMonth() - (sm - 1)) + 1);
+    monthlyAverage = Number((completedInPeriodForAvg.length / elapsedMonths).toFixed(1));
+  }
   const completedInPeriod = decidedInPeriod.filter((s) => s.status === "completed");
   const cancelledInPeriod = decidedInPeriod.filter((s) => s.status === "cancelled");
   const decidedCountPeriod = decidedInPeriod.length;
@@ -289,48 +297,56 @@ export function computeTrainerOverviewStats(
     })
     .filter((item) => item.count > 0);
 
-  // 주력 시간대 비중 — 선택된 기간 내 전체 수업(상태 무관, 예약 패턴 자체를 보여줌)
-  const sessionsInPeriod = sessions.filter((s) => inPeriod(s.date));
-  const timeBucketOrder = ["오전", "오후", "저녁", "미기록"];
+  // 주력 시간대 비중 — 시간대/요일/트랙 비중 모두 같은 모수(선택 기간 내 "결정된"
+  // 완료+결석 세션)를 공유해 서로 비교 가능하게 한다(예정 건은 아직 실제로 일어나지
+  // 않았으므로 제외). 시간이 입력 안 된 건은 오전/오후/저녁 비중 계산에서 제외하고
+  // 별도 건수로만 안내해, "미기록"이 차트에서 과하게 큰 비중을 차지하지 않게 한다
+  const timeBucketOrder = ["오전", "오후", "저녁"];
+  const timeTaggedInPeriod = decidedInPeriod.filter((s) => !!s.time);
+  const unrecordedTimeCount = decidedInPeriod.length - timeTaggedInPeriod.length;
   const timeCountMap = new Map<string, number>();
-  sessionsInPeriod.forEach((s) => {
-    const label = timeBucketOf(s.time) ?? "미기록";
+  timeTaggedInPeriod.forEach((s) => {
+    const label = timeBucketOf(s.time)!;
     timeCountMap.set(label, (timeCountMap.get(label) ?? 0) + 1);
   });
-  const totalTimeSessions = sessionsInPeriod.length;
+  const totalTimeTagged = timeTaggedInPeriod.length;
   const timeOfDayDistribution: DistributionBucketItem[] = timeBucketOrder
     .map((label) => {
       const cnt = timeCountMap.get(label) ?? 0;
-      return { key: label, label, count: cnt, percent: totalTimeSessions > 0 ? Math.round((cnt / totalTimeSessions) * 100) : 0 };
+      return { key: label, label, count: cnt, percent: totalTimeTagged > 0 ? Math.round((cnt / totalTimeTagged) * 100) : 0 };
     })
     .filter((item) => item.count > 0);
 
-  // 요일별 수업 집중도 — 선택된 기간 내 전체 수업(상태 무관)을 요일별로. 비는 요일을 그대로
-  // 보여주는 게 핵심이라 0건인 요일도 숨기지 않는다(다른 분포와 달리 필터링하지 않음)
+  // 요일별 수업 집중도 — 역시 decidedInPeriod 기준. 비는 요일을 그대로 보여주는 게
+  // 핵심이라 0건인 요일도 숨기지 않는다(다른 분포와 달리 필터링하지 않음)
   const sessionWeekdayCountMap = new Map<string, number>();
-  sessionsInPeriod.forEach((s) => {
+  decidedInPeriod.forEach((s) => {
     const label = weekdayLabelOf(s.date);
     sessionWeekdayCountMap.set(label, (sessionWeekdayCountMap.get(label) ?? 0) + 1);
   });
   const weekdayDistribution: DistributionBucketItem[] = WEEKDAY_ORDER.map((label) => {
     const cnt = sessionWeekdayCountMap.get(label) ?? 0;
-    return { key: label, label, count: cnt, percent: totalTimeSessions > 0 ? Math.round((cnt / totalTimeSessions) * 100) : 0 };
+    return { key: label, label, count: cnt, percent: decidedCountPeriod > 0 ? Math.round((cnt / decidedCountPeriod) * 100) : 0 };
   });
   const { busiest: busiestWeekday, calmest: calmestWeekday } = pickWeekdayExtremes(sessionWeekdayCountMap);
 
-  // 캔슬/결석 발생 시간대·요일 — 선택된 기간 내 결석·취소 건 기준(결석 건수 대비 비중)
+  // 캔슬/결석 발생 시간대·요일 — 선택된 기간 내 결석·취소 건 기준(결석 건수 대비 비중).
+  // 시간대 쪽은 마찬가지로 시간 미기록 건을 제외하고 계산
   const totalCancelled = cancelledInPeriod.length;
   const hasCancelData = totalCancelled > 0;
 
+  const cancelTimeTagged = cancelledInPeriod.filter((s) => !!s.time);
+  const cancelUnrecordedTimeCount = totalCancelled - cancelTimeTagged.length;
   const cancelTimeCountMap = new Map<string, number>();
-  cancelledInPeriod.forEach((s) => {
-    const label = timeBucketOf(s.time) ?? "미기록";
+  cancelTimeTagged.forEach((s) => {
+    const label = timeBucketOf(s.time)!;
     cancelTimeCountMap.set(label, (cancelTimeCountMap.get(label) ?? 0) + 1);
   });
+  const totalCancelTimeTagged = cancelTimeTagged.length;
   const cancelTimeOfDayDistribution: DistributionBucketItem[] = timeBucketOrder
     .map((label) => {
       const cnt = cancelTimeCountMap.get(label) ?? 0;
-      return { key: label, label, count: cnt, percent: totalCancelled > 0 ? Math.round((cnt / totalCancelled) * 100) : 0 };
+      return { key: label, label, count: cnt, percent: totalCancelTimeTagged > 0 ? Math.round((cnt / totalCancelTimeTagged) * 100) : 0 };
     })
     .filter((item) => item.count > 0);
   const topCancelTime = cancelTimeOfDayDistribution.length > 0
@@ -409,11 +425,13 @@ export function computeTrainerOverviewStats(
     renewalTargetCount: duePool.size,
     renewedCount,
     timeOfDayDistribution,
+    unrecordedTimeCount,
     weekdayDistribution,
     busiestWeekday,
     calmestWeekday,
     hasCancelData,
     cancelTimeOfDayDistribution,
+    cancelUnrecordedTimeCount,
     cancelWeekdayDistribution,
     topCancelTime,
     topCancelWeekday,
