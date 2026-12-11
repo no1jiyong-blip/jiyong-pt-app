@@ -10,6 +10,7 @@ import type { Member, Session, Homework, PersonalLog, RegistrationEvent } from "
 import { getTodayISO, getWeekStartISO, daysUntilISO, addMonthsISO } from "@/lib/utils";
 import { parseMemo } from "@/lib/workoutMemo";
 import { matchesMemberNameOrChosung } from "@/lib/koreanSearch";
+import { resolveMemberAge, resolveAgeGroupLabel } from "@/lib/trainerStatistics";
 import { Calendar } from "@/components/trainer/Calendar";
 import { RosterCard } from "@/components/trainer/RosterCard";
 import { TrainerJournalSection } from "@/components/trainer/TrainerJournalSection";
@@ -48,6 +49,7 @@ export default function TrainerDashboard() {
   const [homework, setHomework] = useState<Homework[]>([]);
   const [personalLogs, setPersonalLogs] = useState<PersonalLog[]>([]);
   const [registrationEvents, setRegistrationEvents] = useState<RegistrationEvent[]>([]);
+  const [exerciseScores, setExerciseScores] = useState<{ session_id: string; score: number | null }[]>([]);
   const [selectedDate, setSelectedDate] = useState(getTodayISO());
   const [journalMemberId, setJournalMemberId] = useState<string | null>(null);
   const [journalFocusSessionId, setJournalFocusSessionId] = useState<string | null>(null);
@@ -57,6 +59,9 @@ export default function TrainerDashboard() {
   const [memberSearch, setMemberSearch] = useState("");
   const [trackFilter, setTrackFilter] = useState<"all" | "rehab_senior" | "strength">("all");
   const [imminentOnly, setImminentOnly] = useState(false);
+  // 통계 탭의 성별/나이 분포 항목을 탭하면 회원 탭으로 넘어와 해당 조건으로 바로 좁혀볼 수 있게 함
+  const [genderFilter, setGenderFilter] = useState<"all" | "male" | "female" | "unknown">("all");
+  const [ageGroupFilter, setAgeGroupFilter] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     const { data: m } = await supabase
@@ -84,6 +89,10 @@ export default function TrainerDashboard() {
     /* 통계 탭의 재등록률 집계용 */
     const { data: reg } = await supabase.from("registration_events").select("*");
     setRegistrationEvents((reg ?? []) as RegistrationEvent[]);
+
+    /* 통계 탭의 트랙별 평균 운동 점수 집계용 — 점수만 필요하므로 최소 컬럼만 조회 */
+    const { data: ex } = await supabase.from("exercise_records").select("session_id, score");
+    setExerciseScores((ex ?? []) as { session_id: string; score: number | null }[]);
   }, []);
 
   useEffect(() => {
@@ -117,6 +126,7 @@ export default function TrainerDashboard() {
 
   const filteredMembers = useMemo(() => {
     const q = memberSearch.trim().toLowerCase();
+    const currentYear = new Date().getFullYear();
     return members.filter((m) => {
       if (trackFilter !== "all" && m.program_track !== trackFilter) return false;
       if (q && !m.name.toLowerCase().includes(q)) return false;
@@ -125,9 +135,17 @@ export default function TrainerDashboard() {
         const expSoon = m.membership_end_date ? daysUntilISO(m.membership_end_date) <= 7 : false;
         if (remaining > 2 && !expSoon) return false;
       }
+      if (genderFilter !== "all") {
+        const g = m.gender ?? "unknown";
+        if (g !== genderFilter) return false;
+      }
+      if (ageGroupFilter) {
+        const age = resolveMemberAge(m.birth_date, currentYear);
+        if (resolveAgeGroupLabel(age) !== ageGroupFilter) return false;
+      }
       return true;
     });
-  }, [members, memberSearch, trackFilter, imminentOnly]);
+  }, [members, memberSearch, trackFilter, imminentOnly, genderFilter, ageGroupFilter]);
 
   /* 회원별 "이번 주 숙제 완료율 · 최근 불편 부위" — 전체 회원 리스트에서 바로 확인 가능하게 */
   const memberStats = useMemo(() => {
@@ -324,6 +342,26 @@ export default function TrainerDashboard() {
                     재등록 임박만
                   </button>
                 </div>
+
+                {/* 통계 탭에서 넘어온 성별/나이 분포 필터 — 켜져 있을 때만 노출하고 한 번에 해제 가능 */}
+                {(genderFilter !== "all" || ageGroupFilter) && (
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span
+                      className="rounded-full px-3 py-1.5 font-cond font-bold text-[11px] leading-none"
+                      style={{ background: "rgba(211,255,82,0.1)", color: "var(--volt)" }}
+                    >
+                      {genderFilter === "male" ? "남성" : genderFilter === "female" ? "여성" : genderFilter === "unknown" ? "성별 미입력" : null}
+                      {genderFilter !== "all" && ageGroupFilter ? " · " : ""}
+                      {ageGroupFilter}
+                    </span>
+                    <button
+                      onClick={() => { setGenderFilter("all"); setAgeGroupFilter(null); }}
+                      className="tap-haptic rounded-full px-3 py-1.5 font-cond font-bold text-[11px] leading-none text-ink-3 border border-white/[0.06]"
+                    >
+                      필터 해제
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div className="rounded-2xl overflow-hidden border border-white/[0.06]" style={{ background: "#141414" }}>
@@ -408,6 +446,11 @@ export default function TrainerDashboard() {
               members={members}
               sessions={sessions}
               registrationEvents={registrationEvents}
+              exerciseScores={exerciseScores}
+              onSelectTrack={(track) => { setTrackFilter(track); setActiveTab("members"); }}
+              onSelectGender={(g) => { setGenderFilter(g); setActiveTab("members"); }}
+              onSelectAgeGroup={(label) => { setAgeGroupFilter(label); setActiveTab("members"); }}
+              onViewImminentMembers={() => { setImminentOnly(true); setActiveTab("members"); }}
             />
           </div>
         )}
