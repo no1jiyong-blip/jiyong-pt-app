@@ -6,7 +6,7 @@ import { LogOut, Settings, Search, Plus, Check } from "lucide-react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { getCurrentUser, logout } from "@/lib/auth";
-import type { Member, Session, Homework, PersonalLog } from "@/lib/types";
+import type { Member, Session, Homework, PersonalLog, RegistrationEvent } from "@/lib/types";
 import { getTodayISO, getWeekStartISO, daysUntilISO, addMonthsISO } from "@/lib/utils";
 import { parseMemo } from "@/lib/workoutMemo";
 import { matchesMemberNameOrChosung } from "@/lib/koreanSearch";
@@ -47,6 +47,7 @@ export default function TrainerDashboard() {
   const [sessions, setSessions] = useState<Session[]>([]);
   const [homework, setHomework] = useState<Homework[]>([]);
   const [personalLogs, setPersonalLogs] = useState<PersonalLog[]>([]);
+  const [registrationEvents, setRegistrationEvents] = useState<RegistrationEvent[]>([]);
   const [selectedDate, setSelectedDate] = useState(getTodayISO());
   const [journalMemberId, setJournalMemberId] = useState<string | null>(null);
   const [journalFocusSessionId, setJournalFocusSessionId] = useState<string | null>(null);
@@ -79,6 +80,10 @@ export default function TrainerDashboard() {
       .select("*")
       .order("log_date", { ascending: false });
     setPersonalLogs((pl ?? []) as PersonalLog[]);
+
+    /* 통계 탭의 재등록률 집계용 */
+    const { data: reg } = await supabase.from("registration_events").select("*");
+    setRegistrationEvents((reg ?? []) as RegistrationEvent[]);
   }, []);
 
   useEffect(() => {
@@ -375,13 +380,18 @@ export default function TrainerDashboard() {
                           </div>
                         )}
                       </div>
-                      {/* 잔여 횟수 — 우측 끝에 한눈에 정렬 */}
-                      <span className="shrink-0 flex items-baseline gap-1">
-                        <span className="font-display tabular-nums leading-none" style={{ fontSize: 22, color: "var(--volt)" }}>
-                          {m.total_sessions - m.used_sessions}
+                      {/* 잔여 횟수 + 누적 진행 횟수 — 우측 끝에 한눈에 정렬 */}
+                      <div className="shrink-0 flex flex-col items-end gap-0.5">
+                        <span className="flex items-baseline gap-1">
+                          <span className="font-display tabular-nums leading-none" style={{ fontSize: 22, color: "var(--volt)" }}>
+                            {m.total_sessions - m.used_sessions}
+                          </span>
+                          <span className="text-xs font-cond font-semibold text-ink-3 leading-none">회 남음</span>
                         </span>
-                        <span className="text-xs font-cond font-semibold text-ink-3 leading-none">회 남음</span>
-                      </span>
+                        <span className="text-[10px] font-cond text-ink-4 tabular-nums leading-none">
+                          {m.used_sessions}회 진행 · 전체 {m.total_sessions}회
+                        </span>
+                      </div>
                     </Link>
                     );
                   })}
@@ -397,6 +407,7 @@ export default function TrainerDashboard() {
             <StatsDashboard
               members={members}
               sessions={sessions}
+              registrationEvents={registrationEvents}
             />
           </div>
         )}
