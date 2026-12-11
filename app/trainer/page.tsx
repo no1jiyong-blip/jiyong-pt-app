@@ -402,8 +402,6 @@ export default function TrainerDashboard() {
             <StatsDashboard
               members={members}
               sessions={sessions}
-              homework={homework}
-              personalLogs={personalLogs}
               registrationEvents={registrationEvents}
               onViewImminentMembers={() => {
                 setImminentOnly(true);

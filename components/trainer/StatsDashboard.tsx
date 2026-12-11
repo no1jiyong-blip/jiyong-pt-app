@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { ChevronRight } from "lucide-react";
-import type { Member, Session, Homework, PersonalLog, RegistrationEvent } from "@/lib/types";
+import type { Member, Session, RegistrationEvent } from "@/lib/types";
 import { getTodayISO, daysUntilISO } from "@/lib/utils";
 
 type Period = "month" | "quarter" | "all";
@@ -10,8 +10,6 @@ type Period = "month" | "quarter" | "all";
 interface Props {
   members: Member[];
   sessions: Session[];
-  homework: Homework[];
-  personalLogs: PersonalLog[];
   registrationEvents: RegistrationEvent[];
   onViewImminentMembers: () => void;
 }
@@ -30,18 +28,8 @@ function getPeriodStart(period: Period, today: string): string | null {
   return `${start.getFullYear()}-${pad(start.getMonth() + 1)}-01`;
 }
 
-/* 날짜가 속한 주의 월요일 (주간 추이 그룹핑용) */
-function mondayOf(dateStr: string): string {
-  const d = new Date(`${dateStr}T00:00:00`);
-  const day = d.getDay();
-  const diff = d.getDate() - day + (day === 0 ? -6 : 1);
-  const monday = new Date(d);
-  monday.setDate(diff);
-  return `${monday.getFullYear()}-${pad(monday.getMonth() + 1)}-${pad(monday.getDate())}`;
-}
-
 export function StatsDashboard({
-  members, sessions, homework, personalLogs, registrationEvents, onViewImminentMembers,
+  members, sessions, registrationEvents, onViewImminentMembers,
 }: Props) {
   const [period, setPeriod] = useState<Period>("month");
   const today = getTodayISO();
@@ -76,17 +64,16 @@ export function StatsDashboard({
       ?? decidedSessions.reduce((min, s) => (s.date < min ? s.date : min), decidedSessions[0]?.date ?? today);
     const weeks = Math.max(1, Math.round((new Date(today).getTime() - new Date(`${effectiveStart}T00:00:00`).getTime()) / (7 * 86400000)));
 
-    // 트랙별 비교
+    // 트랙별 비교 — 출석률 · 캔슬률 모두 수업/출석 기준(숙제와 무관)
     const tracks = (["rehab_senior", "strength"] as const).map((track) => {
       const trackMembers = members.filter((m) => m.program_track === track);
       const trackIds = new Set(trackMembers.map((m) => m.id));
       const trackDecided = decidedSessions.filter((s) => trackIds.has(s.member_id));
       const trackCompleted = trackDecided.filter((s) => s.status === "completed").length;
+      const trackCancelled = trackDecided.filter((s) => s.status === "cancelled").length;
       const attendance = trackDecided.length > 0 ? Math.round((trackCompleted / trackDecided.length) * 100) : null;
-      const trackHomework = homework.filter((h) => trackIds.has(h.member_id) && inPeriod(h.week_start));
-      const hwDone = trackHomework.filter((h) => h.is_completed).length;
-      const hwRate = trackHomework.length > 0 ? Math.round((hwDone / trackHomework.length) * 100) : null;
-      return { track, count: trackMembers.length, attendance, hwRate };
+      const cancelRate = trackDecided.length > 0 ? Math.round((trackCancelled / trackDecided.length) * 100) : null;
+      return { track, count: trackMembers.length, attendance, cancelRate };
     });
 
     // 주 평균 수업 빈도(회원 1인당)
@@ -99,37 +86,13 @@ export function StatsDashboard({
       return remaining <= 2 || expSoon;
     }).length;
 
-    // 회원 자율 운동·숙제 참여
-    const personalInPeriod = personalLogs.filter((l) => inPeriod(l.log_date));
-    const uniquePersonalDays = new Set(personalInPeriod.map((l) => `${l.member_id}_${l.log_date}`)).size;
-    const avgPersonalFreq = members.length > 0 ? uniquePersonalDays / weeks / members.length : 0;
-    const homeworkInPeriod = homework.filter((h) => inPeriod(h.week_start));
-    const hwDoneInPeriod = homeworkInPeriod.filter((h) => h.is_completed).length;
-    const hwRateOverall = homeworkInPeriod.length > 0 ? Math.round((hwDoneInPeriod / homeworkInPeriod.length) * 100) : null;
-
-    // 자율 개인 운동 주차별 추이 (최근 6주)
-    const weekMap = new Map<string, Set<string>>();
-    personalInPeriod.forEach((l) => {
-      const wk = mondayOf(l.log_date);
-      if (!weekMap.has(wk)) weekMap.set(wk, new Set());
-      weekMap.get(wk)!.add(`${l.member_id}_${l.log_date}`);
-    });
-    const weeklyTrend = [...weekMap.entries()]
-      .map(([week, set]) => ({ week, count: set.size }))
-      .sort((a, b) => a.week.localeCompare(b.week))
-      .slice(-6);
-
     return {
       attendanceRate, cancelRate, completedCount, renewalRate,
       decidedCount: decidedSessions.length, completedForRate: completed.length, cancelledForRate: cancelled.length,
       dueCount: duePool.size, renewedCount,
-      tracks, avgWeeklyFreq, imminentCount, avgPersonalFreq, hwRateOverall,
-      homeworkDone: hwDoneInPeriod, homeworkTotal: homeworkInPeriod.length,
-      weeklyTrend,
+      tracks, avgWeeklyFreq, imminentCount,
     };
-  }, [members, sessions, homework, personalLogs, registrationEvents, period, periodStart, today]);
-
-  const maxTrend = Math.max(1, ...stats.weeklyTrend.map((w) => w.count));
+  }, [members, sessions, registrationEvents, period, periodStart, today]);
 
   return (
     <div className="px-5 flex flex-col gap-8">
@@ -165,7 +128,7 @@ export function StatsDashboard({
           ].map((kpi, i) => (
             <div
               key={kpi.label}
-              className="p-4 flex flex-col gap-1.5"
+              className="p-5 flex flex-col gap-2"
               style={{
                 borderRight: i % 2 === 0 ? "1px solid rgba(255,255,255,0.06)" : undefined,
                 borderBottom: i < 2 ? "1px solid rgba(255,255,255,0.06)" : undefined,
@@ -184,18 +147,31 @@ export function StatsDashboard({
         </div>
       </div>
 
+      {/* 주 평균 수업 빈도 — KPI 4종을 보완하는 세션 운영 지표 1줄 */}
+      <div
+        className="rounded-2xl overflow-hidden border border-white/[0.06] px-4 py-3.5 flex items-center justify-between gap-3"
+        style={{ background: "#141414" }}
+      >
+        <span className="font-cond text-ink-2 text-sm">주 평균 수업 빈도 (회원당)</span>
+        <span className="font-display tabular-nums text-white" style={{ fontSize: 18 }}>
+          {stats.avgWeeklyFreq.toFixed(1)}<span className="text-ink-3 text-xs ml-1">회/주</span>
+        </span>
+      </div>
+
       {/* ── 2순위: 재등록·만료 챙길 회원 — 탭하면 회원 탭으로 바로 이동 ── */}
       <button
         onClick={onViewImminentMembers}
-        className="tap-haptic w-full rounded-2xl overflow-hidden border flex items-center justify-between gap-3 px-4 py-4 transition-colors active:bg-white/[0.03]"
-        style={{
-          background: stats.imminentCount > 0 ? "rgba(255,59,59,0.06)" : "#141414",
-          borderColor: stats.imminentCount > 0 ? "rgba(255,59,59,0.25)" : "rgba(255,255,255,0.06)",
-        }}
+        className="tap-haptic w-full rounded-2xl overflow-hidden border border-white/[0.06] flex items-center justify-between gap-3 px-4 py-4 transition-colors active:bg-white/[0.03]"
+        style={{ background: "#161616" }}
       >
-        <div className="flex flex-col gap-0.5 text-left">
-          <span className="font-cond font-bold text-ink-0 text-sm">재등록·만료 챙길 회원</span>
-          <span className="text-[11px] font-cond text-ink-3">잔여 2회 이하 또는 만료 7일 이내</span>
+        <div className="flex items-center gap-2.5 text-left min-w-0">
+          {stats.imminentCount > 0 && (
+            <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: "var(--danger)" }} />
+          )}
+          <div className="flex flex-col gap-0.5 min-w-0">
+            <span className="font-cond font-bold text-ink-0 text-sm">재등록·만료 챙길 회원</span>
+            <span className="text-[11px] font-cond text-ink-3">잔여 2회 이하 또는 만료 7일 이내</span>
+          </div>
         </div>
         <span className="flex items-center gap-1.5 shrink-0">
           <span
@@ -208,11 +184,11 @@ export function StatsDashboard({
         </span>
       </button>
 
-      {/* ── 3순위: 트랙별 비교 + 자율 참여 (하단 심화) ── */}
+      {/* ── 3순위: 트랙별 비교(출석·캔슬 — 수업/출석 중심 지표만) ── */}
       <section className="flex flex-col gap-3">
         <h2 className="font-cond font-bold text-ink-0" style={{ fontSize: 15 }}>트랙별 비교</h2>
         <div className="rounded-2xl overflow-hidden border border-white/[0.06] divide-y divide-white/[0.06]" style={{ background: "#141414" }}>
-          {stats.tracks.map(({ track, count, attendance, hwRate }) => {
+          {stats.tracks.map(({ track, count, attendance, cancelRate }) => {
             const totalMembers = members.length || 1;
             const sharePct = Math.round((count / totalMembers) * 100);
             return (
@@ -225,66 +201,16 @@ export function StatsDashboard({
                     {count}명 · {sharePct}%
                   </span>
                 </div>
-                <div className="progress-track" style={{ height: 5 }}>
-                  <div className="progress-fill" style={{ width: `${sharePct}%` }} />
+                <div className="rounded-full overflow-hidden" style={{ height: 5, background: "rgba(255,255,255,0.06)" }}>
+                  <div className="h-full rounded-full" style={{ width: `${sharePct}%`, background: "var(--volt)" }} />
                 </div>
                 <div className="flex items-center gap-4 text-[11px] font-cond text-ink-3">
                   <span>출석률 <b className="text-ink-1 tabular-nums">{attendance === null ? "—" : `${attendance}%`}</b></span>
-                  <span>숙제 완료율 <b className="text-ink-1 tabular-nums">{hwRate === null ? "—" : `${hwRate}%`}</b></span>
+                  <span>캔슬률 <b className="text-ink-1 tabular-nums">{cancelRate === null ? "—" : `${cancelRate}%`}</b></span>
                 </div>
               </div>
             );
           })}
-        </div>
-      </section>
-
-      <section className="flex flex-col gap-3">
-        <h2 className="font-cond font-bold text-ink-0" style={{ fontSize: 15 }}>회원 자율 운동·숙제 참여</h2>
-        <div className="rounded-2xl overflow-hidden border border-white/[0.06]" style={{ background: "#141414" }}>
-          <div className="divide-y divide-white/[0.06]">
-            <div className="px-4 py-3.5 flex items-center justify-between gap-3">
-              <span className="font-cond text-ink-2 text-sm">주 평균 PT 수업 빈도 (회원당)</span>
-              <span className="font-display tabular-nums text-white" style={{ fontSize: 18 }}>
-                {stats.avgWeeklyFreq.toFixed(1)}<span className="text-ink-3 text-xs ml-1">회/주</span>
-              </span>
-            </div>
-            <div className="px-4 py-3.5 flex items-center justify-between gap-3">
-              <span className="font-cond text-ink-2 text-sm">개인 운동 기록 빈도 (회원당)</span>
-              <span className="font-display tabular-nums text-white" style={{ fontSize: 18 }}>
-                {stats.avgPersonalFreq.toFixed(1)}<span className="text-ink-3 text-xs ml-1">일/주</span>
-              </span>
-            </div>
-            <div className="px-4 py-3.5 flex items-center justify-between gap-3">
-              <span className="font-cond text-ink-2 text-sm">주간 숙제 이행률</span>
-              <span className="font-display tabular-nums text-white" style={{ fontSize: 18 }}>
-                {stats.hwRateOverall === null ? "—" : stats.hwRateOverall}
-                {stats.hwRateOverall !== null && <span className="text-ink-3 text-xs ml-1">%</span>}
-              </span>
-            </div>
-          </div>
-
-          {/* 개인 운동 기록 주차별 추이 */}
-          {stats.weeklyTrend.length > 0 && (
-            <div className="px-4 py-3.5 flex flex-col gap-2" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
-              <p className="text-[10px] font-cond text-ink-3 uppercase tracking-wider leading-none">개인 운동 기록일 추이 (주차별)</p>
-              <div className="flex flex-col gap-1.5">
-                {stats.weeklyTrend.map((w) => (
-                  <div key={w.week} className="flex items-center gap-2.5">
-                    <span className="font-cond text-ink-4 text-[10px] tabular-nums shrink-0" style={{ width: 36 }}>
-                      {w.week.slice(5, 7)}/{w.week.slice(8, 10)}
-                    </span>
-                    <div className="flex-1 rounded-full overflow-hidden" style={{ height: 6, background: "rgba(255,255,255,0.05)" }}>
-                      <div
-                        className="h-full rounded-full"
-                        style={{ width: `${Math.max(4, (w.count / maxTrend) * 100)}%`, background: "var(--volt)" }}
-                      />
-                    </div>
-                    <span className="font-cond text-ink-3 text-[10px] tabular-nums shrink-0">{w.count}건</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
         </div>
       </section>
     </div>
