@@ -649,41 +649,6 @@ function WorkoutTab({
     onUpdate();
   };
 
-  /* 직전 회차 불러오기 — 새 수업을 만들고 가장 최근 완료 회차의 종목·중량·세트를 그대로 복사 */
-  const importFromLatest = async () => {
-    const latest = [...completedSessions].sort((a, b) =>
-      a.date === b.date ? (b.session_number ?? 0) - (a.session_number ?? 0) : b.date.localeCompare(a.date)
-    )[0];
-    if (!latest) return;
-    const latestRecords = recordsBySession[latest.id] ?? [];
-
-    const { data: existing } = await supabase
-      .from("sessions").select("session_number").eq("member_id", memberId)
-      .order("session_number", { ascending: false }).limit(1);
-    const nextNum = existing && existing.length > 0 ? (existing[0].session_number ?? 0) + 1 : 1;
-
-    const { data: newSession } = await supabase.from("sessions").insert({
-      member_id: memberId, date: getTodayISO(), status: "scheduled",
-      session_number: nextNum, title: latest.title ?? null,
-    }).select().single();
-    if (!newSession) return;
-
-    const validRecords = latestRecords.filter((r) => r.exercise_name.trim());
-    if (validRecords.length > 0) {
-      await supabase.from("exercise_records").insert(
-        validRecords.map((r) => ({
-          session_id: newSession.id,
-          exercise_name: r.exercise_name,
-          weight: r.weight,
-          reps: r.reps,
-          sets: r.sets,
-        }))
-      );
-    }
-    onUpdate();
-    onEditSession(newSession as Session);
-  };
-
   /* 개인 운동 모니터링 피드 — PT 기록은 운동일지(TrainerWorkoutJournalHub)에서 전담 */
   interface PersonalFeedItem { date: string; logs: PersonalLog[] }
   const personalFeed: PersonalFeedItem[] = (() => {
@@ -987,7 +952,6 @@ function WorkoutTab({
           recordsBySession={recordsBySession}
           sessionNumberMap={sessionNumberMap}
           onCreateNew={() => setShowNewSession(true)}
-          onImportFromLatest={importFromLatest}
           onEditSession={onEditSession}
           onDeleteSession={deleteJournalSession}
         />

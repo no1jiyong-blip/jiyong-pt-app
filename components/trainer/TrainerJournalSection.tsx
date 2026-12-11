@@ -4,12 +4,9 @@ import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import type { Member, Session, ExerciseRecord } from "@/lib/types";
-import { getTodayISO } from "@/lib/utils";
 import { buildSessionNumberMap } from "@/lib/sessionStatus";
-import { isScheduledSessionForMember, isActuallyCompletedSession } from "@/lib/memberSession";
 import { JournalMemberSelector, type JournalMemberOption } from "@/components/trainer/JournalMemberSelector";
 import { TrainerWorkoutJournalHub } from "@/components/trainer/TrainerWorkoutJournalHub";
-import { NextWeekProgramPlanner } from "@/components/trainer/NextWeekProgramPlanner";
 import { LiveRecordModal, type LiveRecordModalMode } from "@/components/trainer/LiveRecordModal";
 
 interface Props {
@@ -30,17 +27,10 @@ export function TrainerJournalSection({
   // null = 모달 닫힘. "저장"을 누르기 전까지는 draft 모드에서 DB에 아무 것도 생성되지 않는다
   const [modalMode, setModalMode] = useState<LiveRecordModalMode | null>(null);
 
-  const today = getTodayISO();
   const selectedMember = members.find((m) => m.id === selectedMemberId) ?? null;
   const memberSessions = selectedMemberId ? sessions.filter((s) => s.member_id === selectedMemberId) : [];
   const completedSessions = memberSessions.filter((s) => s.status === "completed");
-  // 다음 주 프로그램 플래너용 — 예정된(아직 안 지난) 회차를 날짜순으로 최대 5개까지.
-  // lib/memberSession의 isScheduledSessionForMember를 써서 회원 HOME/캘린더와 동일한 기준 공유
-  const upcomingSessions = [...memberSessions]
-    .filter((s) => isScheduledSessionForMember(s, today) && s.date >= today)
-    .sort((a, b) => a.date.localeCompare(b.date))
-    .slice(0, 5);
-  // 완료/예정 전체에 걸쳐 회차 번호를 한 번만 계산해 Hub·Planner가 같은 기준을 공유(?회차 보완 포함)
+  // 완료/예정 전체에 걸쳐 회차 번호를 한 번만 계산(?회차 보완 포함)
   const sessionNumberMap = buildSessionNumberMap(memberSessions);
   const maxSessionNumber = Math.max(0, ...Object.values(sessionNumberMap));
 
@@ -71,23 +61,10 @@ export function TrainerJournalSection({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusSessionId, sessions]);
 
-  // "+ 새 운동일지" — 아직 아무 것도 생성하지 않고 draft 모드로 모달만 연다.
-  // copyFromSessionId가 있으면 "직전 회차 불러오기"(종목·중량·횟수·세트·점수까지 복사)
-  const openDraft = (copyFromSessionId?: string) => {
+  // "+ 새 운동일지" — 아직 아무 것도 생성하지 않고 draft 모드로 모달만 연다
+  const openDraft = () => {
     if (!selectedMember) return;
-    setModalMode({ type: "draft", copyFromSessionId: copyFromSessionId ?? null, nextSessionNumber: maxSessionNumber + 1 });
-  };
-
-  const importFromLatest = () => {
-    // raw status가 아니라 날짜+실제 기록 기준으로 "진짜" 완료된 회차 중 최신을 찾음
-    const reallyCompleted = memberSessions.filter((s) =>
-      isActuallyCompletedSession(s, (recordsBySession[s.id] ?? []).length > 0, today)
-    );
-    const latest = [...reallyCompleted].sort((a, b) =>
-      a.date === b.date ? (b.session_number ?? 0) - (a.session_number ?? 0) : b.date.localeCompare(a.date)
-    )[0];
-    if (!latest) return;
-    openDraft(latest.id);
+    setModalMode({ type: "draft", copyFromSessionId: null, nextSessionNumber: maxSessionNumber + 1 });
   };
 
   // 운동일지 카드 삭제 — 연결된 exercise_records까지 함께 지우고, 완료 회차였다면
@@ -130,27 +107,15 @@ export function TrainerJournalSection({
       ) : loadingRecords ? (
         <div className="py-12 text-center"><Loader2 className="animate-spin text-volt mx-auto" size={24} /></div>
       ) : (
-        <>
-          <NextWeekProgramPlanner
-            key={`plan-${selectedMember.id}`}
-            memberId={selectedMember.id}
-            upcomingSessions={upcomingSessions}
-            recordsBySession={recordsBySession}
-            sessionNumberMap={sessionNumberMap}
-            maxSessionNumber={maxSessionNumber}
-            onUpdate={onUpdate}
-          />
-          <TrainerWorkoutJournalHub
-            key={selectedMember.id}
-            sessions={memberSessions}
-            recordsBySession={recordsBySession}
-            sessionNumberMap={sessionNumberMap}
-            onCreateNew={() => openDraft()}
-            onImportFromLatest={importFromLatest}
-            onEditSession={(s) => setModalMode({ type: "edit", session: s })}
-            onDeleteSession={deleteSession}
-          />
-        </>
+        <TrainerWorkoutJournalHub
+          key={selectedMember.id}
+          sessions={memberSessions}
+          recordsBySession={recordsBySession}
+          sessionNumberMap={sessionNumberMap}
+          onCreateNew={openDraft}
+          onEditSession={(s) => setModalMode({ type: "edit", session: s })}
+          onDeleteSession={deleteSession}
+        />
       )}
 
       {modalMode && selectedMember && (

@@ -54,9 +54,7 @@ const emptyRow = (): ExerciseSetRow => ({
 
 /* 새 운동일지 작성/수정 — 회차·날짜·운동 프로그램 제목, 종목별 상세(중량·횟수·세트·점수),
    세션 전체 공통 피드백(공개)·특이사항(비공개, 테스트 메모 포함), 근육 케어(비공개)만 다룬다.
-   다음 수업 프로그램 계획은 운동일지 탭 상단의 NextWeekProgramPlanner(여러 회차를 한번에
-   미리 설계)가 전담하므로 더 이상 이 모달 안에서 중복으로 다루지 않는다. 초기 평가/테스트·
-   트레이너 계획 메모·숙제 배정도 운동일지 탭/회원 상세의 다른 화면이 전담 */
+   초기 평가/테스트·트레이너 계획 메모·숙제 배정은 운동일지 탭/회원 상세의 다른 화면이 전담 */
 export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions, memberTotalSessions, onClose, onSaved }: Props) {
   const [rows, setRows] = useState<ExerciseSetRow[]>([]);
   /* 세션 전체 공통 피드백(회원 공개) / 특이사항(트레이너 비공개, 테스트 메모 포함) — 종목마다가 아니라 전체 1개씩 */

@@ -180,13 +180,12 @@ export function RosterCard({
         </span>
       </div>
 
-      {/* 이름 — 좌측 볼트 포인트 바로 단독 하이라이트(아바타 없이 텍스트만, 컴팩트하게) */}
+      {/* 이름 — 포인트 바 없이 텍스트만 단독 표기(아바타 없이 컴팩트하게) */}
       <div className="px-4 py-2.5 flex items-center gap-3" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
         <button
           onClick={() => router.push(`/trainer/member/${member.id}`)}
-          className="tap-haptic flex-1 min-w-0 flex items-center gap-2.5 text-left"
+          className="tap-haptic flex-1 min-w-0 text-left"
         >
-          <span className="w-1 h-4 rounded-full shrink-0" style={{ background: "var(--volt)" }} />
           <span className="text-[18px] font-bold text-white truncate">{member.name}</span>
         </button>
         {trulyCompleted && (

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CalendarDays, ChevronDown, ChevronUp, Plus, RotateCcw, Search, Trash2 } from "lucide-react";
+import { CalendarDays, ChevronDown, ChevronUp, Plus, Search, Trash2 } from "lucide-react";
 import type { Session, ExerciseRecord } from "@/lib/types";
 import { formatShortKoreanDate } from "@/lib/utils";
 import { formatCompactSpec } from "@/lib/parseSetSequence";
@@ -16,7 +16,6 @@ interface Props {
   // 회차 번호 맵 — session_number가 비어 있어도 "?회차" 대신 날짜순으로 채워진 번호를 보여줌
   sessionNumberMap: Record<string, number>;
   onCreateNew: () => void;
-  onImportFromLatest: () => void;
   onEditSession: (s: Session) => void;
   onDeleteSession: (s: Session) => Promise<void> | void;
 }
@@ -70,7 +69,6 @@ export function TrainerWorkoutJournalHub({
   recordsBySession,
   sessionNumberMap,
   onCreateNew,
-  onImportFromLatest,
   onEditSession,
   onDeleteSession,
 }: Props) {
@@ -105,19 +103,12 @@ export function TrainerWorkoutJournalHub({
 
   const immediateNextId = findNextSessionIdWithTime(relevantSessions, now);
 
-  // "직전 불러오기" 버튼 대상 — 과거 묶음 중 실제 기록이 있는(완료) 가장 최근 회차
-  const latestCompleted = useMemo(
-    () => pastDesc.find((s) => (recordsBySession[s.id] ?? []).length > 0) ?? null,
-    [pastDesc, recordsBySession]
-  );
-  const canImportFromLatest = !!latestCompleted;
-
   // 최상단(다음 수업, 없으면 가장 최근 완료 회차)은 기본으로 펼쳐두고 나머지는 접힌 채 시작
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>(() => {
     const top = sortedAll[0];
     return top ? { [top.id]: true } : {};
   });
-  // 최상단 회차 id를 추적 — "새 운동일지"/"직전 불러오기"로 새 회차가 추가되면 그 회차만 추가로 펼쳐준다
+  // 최상단 회차 id를 추적 — "새 운동일지"로 새 회차가 추가되면 그 회차만 추가로 펼쳐준다
   const topIdRef = useRef<string | null>(sortedAll[0]?.id ?? null);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
@@ -233,28 +224,16 @@ export function TrainerWorkoutJournalHub({
 
   return (
     <div className="flex flex-col gap-3">
-      {/* 상단 액션 바 — 새 운동일지 작성 / 직전 회차 프로그램 불러오기 */}
+      {/* 상단 액션 바 — 새 운동일지 작성 */}
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={onCreateNew}
-            className="tap-haptic flex items-center gap-1 px-3 py-1.5 rounded-full font-cond font-bold text-[11px] leading-none"
-            style={{ background: "var(--pt-2)", color: "var(--volt)" }}
-          >
-            <Plus size={12} strokeWidth={3} /> 새 운동일지
-          </button>
-          <button
-            type="button"
-            disabled={!canImportFromLatest}
-            onClick={onImportFromLatest}
-            className="tap-haptic flex items-center gap-1 px-3 py-1.5 rounded-full font-cond font-bold text-[11px] leading-none text-ink-1 transition-colors hover:bg-pt-4 disabled:cursor-not-allowed disabled:opacity-40"
-            style={{ background: "var(--pt-2)" }}
-          >
-            <RotateCcw size={12} style={{ color: "var(--volt)" }} />
-            {canImportFromLatest && latestCompleted ? `직전(${sessionNumberMap[latestCompleted.id] ?? "?"}회차) 불러오기` : "직전 수업 없음"}
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={onCreateNew}
+          className="tap-haptic flex items-center gap-1 px-3 py-1.5 rounded-full font-cond font-bold text-[11px] leading-none"
+          style={{ background: "var(--pt-2)", color: "var(--volt)" }}
+        >
+          <Plus size={12} strokeWidth={3} /> 새 운동일지
+        </button>
         <span className="font-cond text-xs tabular-nums text-ink-3">{visibleSessions.length}건</span>
       </div>
 
