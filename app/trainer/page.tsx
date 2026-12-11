@@ -6,7 +6,7 @@ import { LogOut, Settings, Search, Plus, Check } from "lucide-react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { getCurrentUser, logout } from "@/lib/auth";
-import type { Member, Session, Homework, PersonalLog, RegistrationEvent } from "@/lib/types";
+import type { Member, Session, Homework, PersonalLog } from "@/lib/types";
 import { getTodayISO, getWeekStartISO, daysUntilISO, addMonthsISO } from "@/lib/utils";
 import { parseMemo } from "@/lib/workoutMemo";
 import { matchesMemberNameOrChosung } from "@/lib/koreanSearch";
@@ -47,7 +47,6 @@ export default function TrainerDashboard() {
   const [sessions, setSessions] = useState<Session[]>([]);
   const [homework, setHomework] = useState<Homework[]>([]);
   const [personalLogs, setPersonalLogs] = useState<PersonalLog[]>([]);
-  const [registrationEvents, setRegistrationEvents] = useState<RegistrationEvent[]>([]);
   const [selectedDate, setSelectedDate] = useState(getTodayISO());
   const [journalMemberId, setJournalMemberId] = useState<string | null>(null);
   const [journalFocusSessionId, setJournalFocusSessionId] = useState<string | null>(null);
@@ -80,10 +79,6 @@ export default function TrainerDashboard() {
       .select("*")
       .order("log_date", { ascending: false });
     setPersonalLogs((pl ?? []) as PersonalLog[]);
-
-    /* 통계 탭의 재등록률 집계용 */
-    const { data: reg } = await supabase.from("registration_events").select("*");
-    setRegistrationEvents((reg ?? []) as RegistrationEvent[]);
   }, []);
 
   useEffect(() => {
@@ -402,7 +397,6 @@ export default function TrainerDashboard() {
             <StatsDashboard
               members={members}
               sessions={sessions}
-              registrationEvents={registrationEvents}
             />
           </div>
         )}

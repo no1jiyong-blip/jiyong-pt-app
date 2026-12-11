@@ -1,162 +1,161 @@
-import type { Member, Session, RegistrationEvent } from "@/lib/types";
-import { getTodayISO, daysUntilISO } from "@/lib/utils";
+import type { Member, Session } from "@/lib/types";
 
-export type StatsPeriod = "this_month" | "last_3_months" | "all";
+const pad2 = (n: number) => String(n).padStart(2, "0");
 
-const pad = (n: number) => String(n).padStart(2, "0");
-
-/** 기간 선택에 대응하는 시작일 — "전체"는 null(하한 없음) */
-export function getStatsPeriodStart(period: StatsPeriod, today: string = getTodayISO()): string | null {
-  if (period === "all") return null;
-  const d = new Date(`${today}T00:00:00`);
-  if (period === "this_month") {
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-01`;
-  }
-  // 최근 3개월 = 이번 달 포함 최근 3개월의 1일부터
-  const start = new Date(d.getFullYear(), d.getMonth() - 2, 1);
-  return `${start.getFullYear()}-${pad(start.getMonth() + 1)}-01`;
+function formatLocalYmd(d: Date): string {
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 }
 
-export interface TrackBreakdownItem {
-  track: Member["program_track"];
+/** 월요일 시작 ~ 일요일 끝 기준 이번 주 범위('YYYY-MM-DD') 반환 */
+function getMondayToSundayRange(now: Date = new Date()): { startYmd: string; endYmd: string } {
+  const dayOfWeek = now.getDay(); // 0(일) ~ 6(토)
+  const diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+  const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() + diffToMonday);
+  const sunday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6);
+  return { startYmd: formatLocalYmd(monday), endYmd: formatLocalYmd(sunday) };
+}
+
+function resolveMemberAge(birthDate: string | null, currentYear: number): number | null {
+  if (!birthDate || birthDate.length < 4) return null;
+  const y = Number(birthDate.slice(0, 4));
+  if (!y || y < 1920 || y > currentYear) return null;
+  return currentYear - y + 1; // 한국 나이 기준
+}
+
+function resolveAgeGroupLabel(age: number | null): string {
+  if (age == null) return "미입력";
+  if (age < 20) return "10대 이하";
+  if (age < 30) return "20대";
+  if (age < 40) return "30대";
+  if (age < 50) return "40대";
+  if (age < 60) return "50대";
+  return "60대 이상";
+}
+
+function resolveGenderLabel(gender: Member["gender"]): { key: string; label: string } {
+  if (gender === "male") return { key: "male", label: "남성" };
+  if (gender === "female") return { key: "female", label: "여성" };
+  return { key: "unknown", label: "미입력" };
+}
+
+export interface DistributionBucketItem {
+  key: string;
   label: string;
   count: number;
+  percent: number;
+}
+
+export interface MemberClassCountItem {
+  memberId: string;
+  memberName: string;
+  sessionCount: number;
   sharePercent: number;
 }
 
-export interface MemberSessionSummaryItem {
-  memberId: string;
-  memberName: string;
-  periodSessions: number;
-  remainingSessions: number;
-  totalSessions: number;
-  needsRenewalAttention: boolean;
+export interface TrainerOverviewStats {
+  thisWeekActualCount: number;
+  overallWeeklyAverage: number;
+  thisMonthActualCount: number;
+  thisMonthWeeklyAverage: number;
+  memberClassCounts: MemberClassCountItem[];
+  genderDistribution: DistributionBucketItem[];
+  ageDistribution: DistributionBucketItem[];
 }
 
-export interface ComputedTrainerStats {
-  attendanceRate: number | null;
-  cancelRate: number | null;
-  completedCount: number;
-  cancelledCount: number;
-  decidedCount: number;
-  avgWeeklySessions: number;
-  renewalTargetCount: number;
-  renewedCount: number;
-  renewalRate: number | null;
-  actionNeededMembers: MemberSessionSummaryItem[];
-  trackBreakdown: TrackBreakdownItem[];
-  memberSummaries: MemberSessionSummaryItem[];
-}
-
-const TRACK_LABEL: Record<Member["program_track"], string> = {
-  rehab_senior: "시니어·재활",
-  strength: "근력",
-};
-
-/* 관리자 통계 탭 — 숙제/개인 운동 모니터링은 배제하고 현장 수업·출결·회차·재등록
-   관리에 필요한 지표만 계산한다. 기간(이번 달/최근 3개월/전체) 선택에 따라 모든
-   지표가 같은 날짜 기준(inPeriod)으로 일관되게 집계되도록 이 함수 하나에서 처리 */
-export function computeTrainerStatistics(
+/* 관리자 통계 탭 — 현장 수업 운영 현황(이번 주/이번 달 실제 수업 수·주간 평균)과
+   회원 구성(회원별 수업 수·성별·나이 분포)만 다룬다. 숙제/개인 운동 모니터링,
+   기간 선택형 필터는 두지 않고 "이번 주"/"이번 달" 고정 기준으로 집계한다 */
+export function computeTrainerOverviewStats(
   sessions: Session[],
   members: Member[],
-  registrationEvents: RegistrationEvent[],
-  period: StatsPeriod,
-  today: string = getTodayISO()
-): ComputedTrainerStats {
-  const periodStart = getStatsPeriodStart(period, today);
-  const inPeriod = (dateStr: string) => (!periodStart || dateStr >= periodStart) && dateStr <= today;
+  now: Date = new Date()
+): TrainerOverviewStats {
+  const completedSessions = sessions.filter((s) => s.status === "completed");
 
-  // 지난 날짜의 확정된(완료/결석) 세션만 — 아직 결과를 모르는 '예정'은 제외
-  const decidedSessions = sessions.filter((s) => inPeriod(s.date) && s.status !== "scheduled");
-  const completedSessions = decidedSessions.filter((s) => s.status === "completed");
-  const cancelledSessions = decidedSessions.filter((s) => s.status === "cancelled");
-  const decidedCount = decidedSessions.length;
-  const completedCount = completedSessions.length;
-  const cancelledCount = cancelledSessions.length;
-  const attendanceRate = decidedCount > 0 ? Math.round((completedCount / decidedCount) * 100) : null;
-  const cancelRate = decidedCount > 0 ? Math.round((cancelledCount / decidedCount) * 100) : null;
+  // 1. 이번 주 실제 수업 수
+  const { startYmd: weekStart, endYmd: weekEnd } = getMondayToSundayRange(now);
+  const thisWeekActualCount = completedSessions.filter((s) => s.date >= weekStart && s.date <= weekEnd).length;
 
-  // 기간 주 수(전체 기간 선택 시 가장 이른 확정 세션 날짜를 하한으로 사용) — 주 평균 계산용
-  const effectiveStart =
-    periodStart ?? decidedSessions.reduce((min, s) => (s.date < min ? s.date : min), decidedSessions[0]?.date ?? today);
-  const weeks = Math.max(
-    1,
-    Math.round((new Date(today).getTime() - new Date(`${effectiveStart}T00:00:00`).getTime()) / (7 * 86400000))
-  );
-  const avgWeeklySessions = Number((completedCount / weeks).toFixed(1));
+  // 2. 주간 평균 수업 수(완료 기록의 날짜 범위 기준 주 수로 나눔)
+  let overallWeeklyAverage = 0;
+  if (completedSessions.length > 0) {
+    const sortedDates = [...completedSessions].map((s) => s.date).filter(Boolean).sort();
+    const firstDateStr = sortedDates[0];
+    const [fy, fm, fd] = firstDateStr.split("-").map(Number);
+    const firstMs = new Date(fy, fm - 1, fd).getTime();
+    const todayMs = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const elapsedDays = Math.max(1, Math.floor((todayMs - firstMs) / 86_400_000) + 1);
+    const totalWeeks = Math.max(1, elapsedDays / 7);
+    overallWeeklyAverage = Number((completedSessions.length / totalWeeks).toFixed(1));
+  }
 
-  // 재등록률 — 기간 내 "소진(잔여 0) 또는 만료"에 도달한 회원 대비, 기간 내 재등록 이벤트 발생 회원 비율(근사치)
-  const regMemberIds = new Set(registrationEvents.filter((r) => inPeriod(r.event_date)).map((r) => r.member_id));
-  const duePool = new Set<string>();
-  members.forEach((m) => {
-    const remaining = m.total_sessions - m.used_sessions;
-    const lastCompleted = sessions
-      .filter((s) => s.member_id === m.id && s.status === "completed")
-      .sort((a, b) => b.date.localeCompare(a.date))[0];
-    if (remaining <= 0 && lastCompleted && inPeriod(lastCompleted.date)) duePool.add(m.id);
-    if (m.membership_end_date && inPeriod(m.membership_end_date)) duePool.add(m.id);
-  });
-  const renewedCount = [...duePool].filter((id) => regMemberIds.has(id)).length;
-  const renewalRate = duePool.size > 0 ? Math.round((renewedCount / duePool.size) * 100) : null;
+  // 3. 이번 달 실제 수업 수 & 4. 이번 달 주간 평균 수업 수
+  const monthPrefix = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}`;
+  const thisMonthSessions = completedSessions.filter((s) => s.date.startsWith(monthPrefix));
+  const thisMonthActualCount = thisMonthSessions.length;
+  const dayOfMonth = Math.max(1, now.getDate());
+  const elapsedMonthWeeks = Math.max(1, Number((dayOfMonth / 7).toFixed(2)));
+  const thisMonthWeeklyAverage =
+    thisMonthActualCount > 0 ? Number((thisMonthActualCount / elapsedMonthWeeks).toFixed(1)) : 0;
 
-  // 회원별 기간 내 진행 횟수(완료 기준) + 잔여/전체 회차
-  const periodSessionCountByMember = new Map<string, number>();
+  // 5. 회원별 수업 수 — 완료 세션 기준, 전체 회원 포함(0회인 회원도 리스트에 보이게)
+  const countByMemberId = new Map<string, { name: string; count: number }>();
+  members.forEach((m) => countByMemberId.set(m.id, { name: m.name, count: 0 }));
   completedSessions.forEach((s) => {
-    periodSessionCountByMember.set(s.member_id, (periodSessionCountByMember.get(s.member_id) ?? 0) + 1);
+    const existing = countByMemberId.get(s.member_id);
+    if (existing) existing.count += 1;
   });
+  const totalCompletedForShare = completedSessions.length;
+  const memberClassCounts: MemberClassCountItem[] = [...countByMemberId.entries()]
+    .map(([memberId, info]) => ({
+      memberId,
+      memberName: info.name,
+      sessionCount: info.count,
+      sharePercent: totalCompletedForShare > 0 ? Math.round((info.count / totalCompletedForShare) * 100) : 0,
+    }))
+    .sort((a, b) => b.sessionCount - a.sessionCount);
 
-  const memberSummaries: MemberSessionSummaryItem[] = members
-    .map((m) => {
-      const remaining = Math.max(0, m.total_sessions - m.used_sessions);
-      const expSoon = m.membership_end_date ? daysUntilISO(m.membership_end_date) <= 7 : false;
-      return {
-        memberId: m.id,
-        memberName: m.name,
-        periodSessions: periodSessionCountByMember.get(m.id) ?? 0,
-        remainingSessions: remaining,
-        totalSessions: m.total_sessions,
-        needsRenewalAttention: remaining <= 2 || expSoon,
-      };
-    })
-    .sort((a, b) => b.periodSessions - a.periodSessions);
-
-  const actionNeededMembers = memberSummaries
-    .filter((m) => m.needsRenewalAttention)
-    .sort((a, b) => a.remainingSessions - b.remainingSessions);
-
-  // 프로그램·트랙 비중 — 선택 기간 내 확정 세션 건수를 회원의 트랙으로 귀속
-  const trackOfMember = new Map(members.map((m) => [m.id, m.program_track] as const));
-  const trackCounts = new Map<Member["program_track"], number>();
-  decidedSessions.forEach((s) => {
-    const track = trackOfMember.get(s.member_id);
-    if (!track) return;
-    trackCounts.set(track, (trackCounts.get(track) ?? 0) + 1);
+  // 6. 성별 분포
+  const totalMembers = members.length;
+  const genderOrder = [
+    { key: "male", label: "남성" },
+    { key: "female", label: "여성" },
+    { key: "unknown", label: "미입력" },
+  ];
+  const genderCountMap = new Map<string, number>([["male", 0], ["female", 0], ["unknown", 0]]);
+  members.forEach((m) => {
+    const { key } = resolveGenderLabel(m.gender);
+    genderCountMap.set(key, (genderCountMap.get(key) ?? 0) + 1);
   });
-  const totalTrackSessions = [...trackCounts.values()].reduce((a, b) => a + b, 0);
-  const trackBreakdown: TrackBreakdownItem[] = (["rehab_senior", "strength"] as const)
-    .map((track) => {
-      const count = trackCounts.get(track) ?? 0;
-      return {
-        track,
-        label: TRACK_LABEL[track],
-        count,
-        sharePercent: totalTrackSessions > 0 ? Math.round((count / totalTrackSessions) * 100) : 0,
-      };
+  const genderDistribution: DistributionBucketItem[] = genderOrder
+    .map((g) => {
+      const cnt = genderCountMap.get(g.key) ?? 0;
+      return { key: g.key, label: g.label, count: cnt, percent: totalMembers > 0 ? Math.round((cnt / totalMembers) * 100) : 0 };
     })
-    .filter((t) => t.count > 0);
+    .filter((item) => item.count > 0 || item.key !== "unknown");
+
+  // 7. 나이 분포
+  const ageBucketsOrder = ["10대 이하", "20대", "30대", "40대", "50대", "60대 이상", "미입력"];
+  const currentYear = now.getFullYear();
+  const ageCountMap = new Map<string, number>();
+  members.forEach((m) => {
+    const label = resolveAgeGroupLabel(resolveMemberAge(m.birth_date, currentYear));
+    ageCountMap.set(label, (ageCountMap.get(label) ?? 0) + 1);
+  });
+  const ageDistribution: DistributionBucketItem[] = ageBucketsOrder
+    .map((label) => {
+      const cnt = ageCountMap.get(label) ?? 0;
+      return { key: label, label, count: cnt, percent: totalMembers > 0 ? Math.round((cnt / totalMembers) * 100) : 0 };
+    })
+    .filter((item) => item.count > 0 || item.label !== "미입력");
 
   return {
-    attendanceRate,
-    cancelRate,
-    completedCount,
-    cancelledCount,
-    decidedCount,
-    avgWeeklySessions,
-    renewalTargetCount: duePool.size,
-    renewedCount,
-    renewalRate,
-    actionNeededMembers,
-    trackBreakdown,
-    memberSummaries,
+    thisWeekActualCount,
+    overallWeeklyAverage,
+    thisMonthActualCount,
+    thisMonthWeeklyAverage,
+    memberClassCounts,
+    genderDistribution,
+    ageDistribution,
   };
 }

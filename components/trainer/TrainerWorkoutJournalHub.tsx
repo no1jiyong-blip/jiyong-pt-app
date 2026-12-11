@@ -386,15 +386,15 @@ export function TrainerWorkoutJournalHub({
                 {/* 접힌 상태 헤더 — 뱃지/제목은 읽기 전용, 펼치기·수정·삭제는 별도 버튼으로 분리 */}
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex items-center gap-2">
                       <span
-                        className="rounded-full px-1.5 py-[1px] text-[9px] font-cond font-bold leading-tight whitespace-nowrap"
+                        className="rounded-full px-1.5 py-[3px] text-[9px] font-cond font-bold leading-none whitespace-nowrap shrink-0"
                         style={{ background: badge.bg, color: badge.color }}
                       >
                         {badge.label}
                       </span>
-                      <span className="font-cond text-xs font-bold tabular-nums text-volt">{sessionNumberMap[s.id] ?? "?"}회차</span>
-                      <span className="font-cond text-xs tabular-nums text-ink-3">
+                      <span className="font-cond text-xs font-bold tabular-nums leading-none text-volt shrink-0">{sessionNumberMap[s.id] ?? "?"}회차</span>
+                      <span className="font-cond text-xs tabular-nums leading-none text-ink-3 truncate">
                         {formatShortKoreanDate(s.date)}
                         {s.time ? ` · ${s.time}` : ""}
                       </span>
