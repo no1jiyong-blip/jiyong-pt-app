@@ -37,39 +37,41 @@ function SubHeader({ children }: { children: React.ReactNode }) {
   return <p className="text-[10px] font-cond text-ink-4 uppercase tracking-wider leading-none">{children}</p>;
 }
 
-/* 분포 바 한 줄 — 가장 비중이 큰 항목만 볼트로 강조하고 나머지는 차분한 톤으로 통일한다.
-   화면 전체에서 볼트를 쓰는 사실상 유일한 자리(핵심/최상위 항목 전용으로 절제) */
-function DistributionRow({
+/* 정렬된 리스트 행 — 막대 대신 작은 점 + 글자 위계로 1위 항목만 표시한다.
+   화면 전체에서 가로 막대 반복을 피하고, 정보는 건수·비중 숫자로 충분히 전달 */
+function StatRow({
   item,
   isTop,
   countUnit,
   onClick,
+  sub,
 }: {
   item: DistributionBucketItem;
   isTop: boolean;
   countUnit: string;
   onClick?: () => void;
+  sub?: React.ReactNode;
 }) {
-  const barColor = isTop ? "var(--volt)" : "var(--ink-3)";
   const content = (
-    <>
-      <div className="flex items-center justify-between text-sm font-cond">
-        <span className="font-bold text-ink-1">{item.label}</span>
-        <span className="text-ink-3 text-xs tabular-nums">{item.count}{countUnit} · {item.percent}%</span>
+    <div className="flex flex-col gap-0.5">
+      <div className="flex items-center justify-between gap-3">
+        <span className="flex items-center gap-2 min-w-0">
+          <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: isTop ? "var(--volt)" : "var(--ink-4)" }} />
+          <span className={`font-cond text-sm truncate ${isTop ? "font-bold text-ink-0" : "text-ink-1"}`}>{item.label}</span>
+        </span>
+        <span className="font-cond text-xs tabular-nums text-ink-3 shrink-0">{item.count}{countUnit} · {item.percent}%</span>
       </div>
-      <div className="rounded-full overflow-hidden" style={{ height: 4, background: "rgba(255,255,255,0.06)" }}>
-        <div className="h-full rounded-full" style={{ width: `${item.percent}%`, background: barColor }} />
-      </div>
-    </>
+      {sub && <div className="pl-3.5">{sub}</div>}
+    </div>
   );
   return onClick ? (
-    <button onClick={onClick} className="tap-haptic flex flex-col gap-1.5 text-left">{content}</button>
+    <button onClick={onClick} className="tap-haptic text-left">{content}</button>
   ) : (
-    <div className="flex flex-col gap-1.5">{content}</div>
+    content
   );
 }
 
-function DistributionList({
+function StatRowList({
   items,
   onItemClick,
   countUnit = "건",
@@ -80,9 +82,9 @@ function DistributionList({
 }) {
   const maxPercent = Math.max(0, ...items.map((i) => i.percent));
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-2.5">
       {items.map((item) => (
-        <DistributionRow
+        <StatRow
           key={item.key}
           item={item}
           isTop={item.percent === maxPercent && maxPercent > 0}
@@ -97,23 +99,86 @@ function DistributionList({
 function TrackProgressList({ items, onItemClick }: { items: TrackProgressItem[]; onItemClick: (track: string) => void }) {
   const maxPercent = Math.max(0, ...items.map((i) => i.percent));
   return (
+    <div className="flex flex-col gap-2.5">
+      {items.map((item) => (
+        <StatRow
+          key={item.key}
+          item={item}
+          isTop={item.percent === maxPercent && maxPercent > 0}
+          countUnit="건"
+          onClick={() => onItemClick(item.key)}
+          sub={<span className="text-[11px] font-cond text-ink-4">평균 점수 {item.avgScore !== null ? `${item.avgScore}점` : "—"}</span>}
+        />
+      ))}
+    </div>
+  );
+}
+
+/* 성별 분포 — 개별 가로 바 대신 한 줄짜리 통합 비중 바 + 범례로. 가장 큰 비중만
+   볼트, 나머지는 차분한 그레이 톤 단계로 구분해 색을 절제한다 */
+function SegmentedGenderBar({
+  items,
+  onItemClick,
+}: {
+  items: DistributionBucketItem[];
+  onItemClick: (key: string) => void;
+}) {
+  const maxPercent = Math.max(0, ...items.map((i) => i.percent));
+  const otherTones = ["var(--ink-3)", "var(--ink-4)"];
+  let otherIdx = 0;
+  const colored = items.map((item) => {
+    const isTop = item.percent === maxPercent && maxPercent > 0;
+    const color = isTop ? "var(--volt)" : otherTones[otherIdx++ % otherTones.length];
+    return { ...item, color, isTop };
+  });
+  return (
     <div className="flex flex-col gap-3">
-      {items.map((item) => {
-        const isTop = item.percent === maxPercent && maxPercent > 0;
-        const barColor = isTop ? "var(--volt)" : "var(--ink-3)";
-        return (
-          <button key={item.key} onClick={() => onItemClick(item.key)} className="tap-haptic flex flex-col gap-1.5 text-left">
-            <div className="flex items-center justify-between text-sm font-cond">
-              <span className="font-bold text-ink-1">{item.label}</span>
-              <span className="text-ink-3 text-xs tabular-nums">{item.count}건 · {item.percent}%</span>
-            </div>
-            <div className="rounded-full overflow-hidden" style={{ height: 4, background: "rgba(255,255,255,0.06)" }}>
-              <div className="h-full rounded-full" style={{ width: `${item.percent}%`, background: barColor }} />
-            </div>
-            <p className="text-[11px] font-cond text-ink-4">
-              {item.avgScore !== null ? <>평균 운동 점수 <b className="text-ink-2 tabular-nums">{item.avgScore}점</b></> : "점수 데이터 없음"}
-            </p>
+      <div className="flex w-full rounded-full overflow-hidden" style={{ height: 10, background: "rgba(255,255,255,0.06)" }}>
+        {colored.map((c) => (
+          <div key={c.key} style={{ width: `${c.percent}%`, background: c.color }} />
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+        {colored.map((c) => (
+          <button key={c.key} onClick={() => onItemClick(c.key)} className="tap-haptic flex items-center gap-1.5">
+            <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: c.color }} />
+            <span className={`font-cond text-xs ${c.isTop ? "font-bold text-ink-0" : "text-ink-2"}`}>{c.label}</span>
+            <span className="font-cond text-xs tabular-nums text-ink-4">{c.count}명 · {c.percent}%</span>
           </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* 요일별 수업 집중도 — 세로 바 7개로. 가장 빡빡한 요일만 볼트로 세우고,
+   0건/적은 요일은 짧고 흐리게 가라앉혀 시선을 끌지 않게 한다 */
+function WeekdayVerticalChart({ items, busiest }: { items: DistributionBucketItem[]; busiest: WeekdayHighlight | null }) {
+  const maxCount = Math.max(1, ...items.map((i) => i.count));
+  return (
+    <div className="flex items-end justify-between gap-2" style={{ height: 76 }}>
+      {items.map((item) => {
+        const isTop = !!busiest && item.label === busiest.label && item.count === busiest.count && item.count > 0;
+        const barHeight = item.count === 0 ? 3 : Math.max(8, Math.round((item.count / maxCount) * 48));
+        return (
+          <div key={item.key} className="flex-1 flex flex-col items-center justify-end gap-1.5 h-full">
+            <span
+              className="text-[10px] font-cond tabular-nums leading-none"
+              style={{ color: isTop ? "var(--ink-0)" : "var(--ink-4)", fontWeight: isTop ? 700 : 400 }}
+            >
+              {item.count}
+            </span>
+            <div
+              className="w-full rounded-full"
+              style={{ height: barHeight, maxWidth: 22, background: isTop ? "var(--volt)" : "rgba(255,255,255,0.12)" }}
+            />
+            <span
+              className="text-[10px] font-cond leading-none"
+              style={{ color: isTop ? "var(--ink-0)" : "var(--ink-4)", fontWeight: isTop ? 700 : 400 }}
+            >
+              {item.label}
+            </span>
+          </div>
         );
       })}
     </div>
@@ -265,7 +330,9 @@ export function StatsDashboard({
             <p className="font-display tabular-nums leading-none text-ink-0" style={{ fontSize: 24 }}>
               {stats.imminentCount}<span className="text-ink-3 text-sm ml-1">명</span>
             </p>
-            <p className="text-[11px] font-cond text-ink-4 leading-none">잔여 2회 이하 또는 만료 7일 이내</p>
+            <p className="text-[11px] font-cond text-ink-4 leading-snug">
+              잔여 2회 이하<br />또는 만료 7일 이내
+            </p>
           </button>
         </div>
       </div>
@@ -280,9 +347,9 @@ export function StatsDashboard({
               <EmptyLine text="선택한 기간에 집계된 수업이 없어요" />
             ) : (
               <>
-                <DistributionList items={stats.timeOfDayDistribution} />
+                <StatRowList items={stats.timeOfDayDistribution} />
                 {stats.unrecordedTimeCount > 0 && (
-                  <p className="text-[10px] font-cond text-ink-4">시간 미기록 {stats.unrecordedTimeCount}건은 비중 계산에서 제외</p>
+                  <p className="text-[10px] font-cond text-ink-4">시간 미기록 {stats.unrecordedTimeCount}건 제외</p>
                 )}
               </>
             )}
@@ -295,24 +362,17 @@ export function StatsDashboard({
             ) : (
               <>
                 <p className="text-xs font-cond text-ink-1">{weekdaySummary}</p>
-                <DistributionList items={stats.weekdayDistribution} />
+                <WeekdayVerticalChart items={stats.weekdayDistribution} busiest={stats.busiestWeekday} />
               </>
             )}
           </div>
 
-          <div className="p-4 flex flex-col gap-3">
+          <div className="p-4 flex flex-col gap-2">
             <SubHeader>캔슬·결석 패턴</SubHeader>
             {!stats.hasCancelData ? (
               <EmptyLine text="캔슬/결석 집중 패턴 없음" />
             ) : (
-              <>
-                {cancelSummary && <p className="text-xs font-cond text-ink-1">{cancelSummary}</p>}
-                <DistributionList items={stats.cancelTimeOfDayDistribution} />
-                {stats.cancelUnrecordedTimeCount > 0 && (
-                  <p className="text-[10px] font-cond text-ink-4">시간 미기록 {stats.cancelUnrecordedTimeCount}건은 비중 계산에서 제외</p>
-                )}
-                <DistributionList items={stats.cancelWeekdayDistribution} />
-              </>
+              cancelSummary && <p className="text-xs font-cond text-ink-1">{cancelSummary}</p>
             )}
           </div>
         </div>
@@ -327,10 +387,9 @@ export function StatsDashboard({
             {stats.genderDistribution.length === 0 ? (
               <EmptyLine text="집계된 회원 데이터가 없어요" />
             ) : (
-              <DistributionList
+              <SegmentedGenderBar
                 items={stats.genderDistribution}
                 onItemClick={(key) => onSelectGender(key as "male" | "female" | "unknown")}
-                countUnit="명"
               />
             )}
           </div>
@@ -339,7 +398,7 @@ export function StatsDashboard({
             {stats.ageDistribution.length === 0 ? (
               <EmptyLine text="집계된 회원 데이터가 없어요" />
             ) : (
-              <DistributionList items={stats.ageDistribution} onItemClick={onSelectAgeGroup} countUnit="명" />
+              <StatRowList items={stats.ageDistribution} onItemClick={onSelectAgeGroup} countUnit="명" />
             )}
           </div>
           <div className="p-4 flex flex-col gap-3">
