@@ -7,6 +7,7 @@ import {
   type DistributionBucketItem,
   type StatsPeriod,
   type TrackProgressItem,
+  type WeekdayHighlight,
 } from "@/lib/trainerStatistics";
 
 interface Props {
@@ -143,6 +144,91 @@ function TrackProgressCard({ items, onItemClick }: { items: TrackProgressItem[];
   );
 }
 
+/* 요일별 수업 집중도 — 비는 요일을 그대로 드러내는 게 핵심이라 0건 요일도 숨기지 않는다 */
+function WeekdayConcentrationCard({
+  items,
+  busiest,
+  calmest,
+}: {
+  items: DistributionBucketItem[];
+  busiest: WeekdayHighlight | null;
+  calmest: WeekdayHighlight | null;
+}) {
+  const hasData = items.some((i) => i.count > 0);
+  return (
+    <section className="flex flex-col gap-3">
+      <h2 className="font-cond font-bold text-ink-0" style={{ fontSize: 15 }}>요일별 수업 집중도</h2>
+      <div className="rounded-2xl overflow-hidden border border-white/[0.06] p-4 flex flex-col gap-3.5" style={{ background: "#141414" }}>
+        {!hasData || !busiest || !calmest ? (
+          <p className="py-2 text-center text-xs font-cond text-ink-4">선택한 기간에 집계된 수업이 없습니다</p>
+        ) : (
+          <>
+            <p className="text-xs font-cond text-ink-3">
+              가장 빡빡한 요일 <span className="font-bold text-volt">{busiest.label}요일({busiest.count}건)</span>
+              {" · "}
+              가장 여유로운 요일 <span className="font-bold text-ink-1">{calmest.label}요일({calmest.count}건)</span>
+            </p>
+            <DistributionList items={items} countUnit="건" />
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/* 캔슬/결석 발생 시간대·요일 — 결석/취소 기록 자체가 없으면 빈 차트 대신 한 줄 안내로 대체 */
+function CancelPatternCard({
+  hasCancelData,
+  timeItems,
+  weekdayItems,
+  topTime,
+  topWeekday,
+}: {
+  hasCancelData: boolean;
+  timeItems: DistributionBucketItem[];
+  weekdayItems: DistributionBucketItem[];
+  topTime: WeekdayHighlight | null;
+  topWeekday: WeekdayHighlight | null;
+}) {
+  return (
+    <section className="flex flex-col gap-3">
+      <h2 className="font-cond font-bold text-ink-0" style={{ fontSize: 15 }}>캔슬/결석 발생 시간대 및 요일</h2>
+      <div className="rounded-2xl overflow-hidden border border-white/[0.06] p-4" style={{ background: "#141414" }}>
+        {!hasCancelData ? (
+          <p className="py-2 text-center text-xs font-cond text-ink-4">캔슬/결석 집중 패턴 없음</p>
+        ) : (
+          <div className="flex flex-col gap-5">
+            {(topTime || topWeekday) && (
+              <p className="text-xs font-cond text-ink-3">
+                {topTime && <>가장 잦은 시간대 <span className="font-bold text-volt">{topTime.label}({topTime.count}건)</span></>}
+                {topTime && topWeekday && " · "}
+                {topWeekday && <>가장 잦은 요일 <span className="font-bold text-volt">{topWeekday.label}요일({topWeekday.count}건)</span></>}
+              </p>
+            )}
+            <div className="flex flex-col gap-2">
+              <p className="text-[10px] font-cond text-ink-4 uppercase tracking-wider leading-none">시간대</p>
+              <DistributionList items={timeItems} countUnit="건" />
+            </div>
+            <div className="flex flex-col gap-2">
+              <p className="text-[10px] font-cond text-ink-4 uppercase tracking-wider leading-none">요일</p>
+              <DistributionList items={weekdayItems} countUnit="건" />
+            </div>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function formatSignedDiff(n: number, unit: string): string {
+  if (n === 0) return `±0${unit}`;
+  return n > 0 ? `+${n}${unit}` : `${n}${unit}`;
+}
+
+function diffColor(n: number): string {
+  return n > 0 ? "var(--volt)" : "var(--ink-2)";
+}
+
 export function StatsDashboard({
   members, sessions, registrationEvents, exerciseScores,
   onSelectTrack, onSelectGender, onSelectAgeGroup, onViewImminentMembers,
@@ -203,6 +289,33 @@ export function StatsDashboard({
         </div>
       </div>
 
+      {/* ── 전월 대비 증감 — 기간 필터와 무관하게 항상 "이번 달 vs 지난 달" 고정 비교 ── */}
+      <div className="rounded-2xl border border-white/[0.06] p-5 flex flex-col gap-2.5" style={{ background: "#141414" }}>
+        <p className="text-[10px] font-cond text-ink-3 uppercase tracking-wider leading-none">전월 대비(이번 달 진행 중)</p>
+        {stats.monthOverMonth.hasLastMonthData ? (
+          <div className="flex items-center gap-4">
+            <span className="font-cond text-sm text-ink-1">
+              수업 수{" "}
+              <span className="font-bold tabular-nums" style={{ color: diffColor(stats.monthOverMonth.sessionDiff) }}>
+                {formatSignedDiff(stats.monthOverMonth.sessionDiff, "회")}
+              </span>
+            </span>
+            <span className="font-cond text-sm text-ink-1">
+              출석률{" "}
+              {stats.monthOverMonth.attendanceDiff === null ? (
+                <span className="text-ink-4">비교 데이터 부족</span>
+              ) : (
+                <span className="font-bold tabular-nums" style={{ color: diffColor(stats.monthOverMonth.attendanceDiff) }}>
+                  {formatSignedDiff(stats.monthOverMonth.attendanceDiff, "%p")}
+                </span>
+              )}
+            </span>
+          </div>
+        ) : (
+          <p className="text-xs font-cond text-ink-4">비교할 지난 달 수업 기록이 없습니다</p>
+        )}
+      </div>
+
       {/* ── 2: 출석률 · 캔슬률 · 재등록률 · 재등록·만료 임박 회원 — 2x2로 균형 ── */}
       <div className="rounded-2xl overflow-hidden border border-white/[0.06]" style={{ background: "#141414" }}>
         <div className="grid grid-cols-2">
@@ -246,18 +359,24 @@ export function StatsDashboard({
         </div>
       </div>
 
-      {/* ── 3: 주력 시간대 비중 / 캔슬·결석 요일 패턴(선택 기간 기준, 열람 전용) ── */}
+      {/* ── 3: 주력 시간대 비중 / 요일별 수업 집중도 / 캔슬·결석 패턴(선택 기간 기준, 열람 전용) ── */}
       <DistributionCard
         title="주력 시간대 비중"
         items={stats.timeOfDayDistribution}
         emptyLabel="선택한 기간에 집계된 수업이 없습니다"
         countUnit="건"
       />
-      <DistributionCard
-        title="캔슬·결석 요일 집중 패턴"
-        items={stats.cancelWeekdayDistribution}
-        emptyLabel="선택한 기간에 결석/취소 기록이 없습니다"
-        countUnit="건"
+      <WeekdayConcentrationCard
+        items={stats.weekdayDistribution}
+        busiest={stats.busiestWeekday}
+        calmest={stats.calmestWeekday}
+      />
+      <CancelPatternCard
+        hasCancelData={stats.hasCancelData}
+        timeItems={stats.cancelTimeOfDayDistribution}
+        weekdayItems={stats.cancelWeekdayDistribution}
+        topTime={stats.topCancelTime}
+        topWeekday={stats.topCancelWeekday}
       />
 
       {/* ── 4: 회원 구성 — 성별·나이 분포(항목 탭 시 회원 탭에서 바로 확인) ── */}
