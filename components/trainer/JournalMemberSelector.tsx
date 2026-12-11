@@ -28,7 +28,7 @@ export function JournalMemberSelector({
         type="button"
         onClick={() => onSelectMember(m.id)}
         className="tap-haptic shrink-0 rounded-xl px-3 py-1.5 text-xs font-cond font-bold transition-colors"
-        style={active ? { background: "rgba(211,255,82,0.15)", color: "var(--volt)" } : { background: "var(--pt-2)", color: "var(--ink-3)" }}
+        style={active ? { background: "var(--ink-0)", color: "var(--pt-0)" } : { background: "var(--pt-2)", color: "var(--ink-3)" }}
       >
         {m.name}
       </button>

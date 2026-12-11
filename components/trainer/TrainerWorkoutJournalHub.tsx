@@ -1,11 +1,35 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CalendarDays, ChevronDown, ChevronUp, Plus, Search, Trash2 } from "lucide-react";
+import { CalendarDays, ChevronDown, ChevronUp, Plus, Search, Trash2, X } from "lucide-react";
 import type { Session, ExerciseRecord } from "@/lib/types";
 import { formatShortKoreanDate } from "@/lib/utils";
 import { formatCompactSpec } from "@/lib/parseSetSequence";
 import { findNextSessionIdWithTime, isUpcomingAtNow } from "@/lib/memberSession";
+
+/* 같은 회원의 과거 완료 회차 중, 현재 회차보다 이전(날짜 또는 같은 날짜면 회차 번호)이면서
+   같은 종목명을 가진 가장 최근 기록을 찾는다 — 종목 옆에 "직전 기록"을 가볍게 보여주기 위함 */
+function findPreviousExerciseRecord(
+  exerciseName: string,
+  currentSession: Session,
+  sessions: Session[],
+  recordsBySession: Record<string, ExerciseRecord[]>,
+  sessionNumberMap: Record<string, number>
+): ExerciseRecord | null {
+  const currentNum = sessionNumberMap[currentSession.id] ?? 0;
+  const priorDesc = sessions
+    .filter((s) => {
+      if (s.id === currentSession.id || s.status !== "completed") return false;
+      if (s.date !== currentSession.date) return s.date < currentSession.date;
+      return (sessionNumberMap[s.id] ?? 0) < currentNum;
+    })
+    .sort((a, b) => b.date.localeCompare(a.date) || (sessionNumberMap[b.id] ?? 0) - (sessionNumberMap[a.id] ?? 0));
+  for (const s of priorDesc) {
+    const match = (recordsBySession[s.id] ?? []).find((r) => r.exercise_name === exerciseName);
+    if (match) return match;
+  }
+  return null;
+}
 
 interface Props {
   // 완료(completed) + 예정(scheduled) 전체 — 카드별로 상태 뱃지(다음 수업/예정/완료/미기록)를 직접
@@ -223,7 +247,7 @@ export function TrainerWorkoutJournalHub({
   };
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-2">
       {/* 상단 액션 바 — 새 운동일지 작성 */}
       <div className="flex items-center justify-between gap-2">
         <button
@@ -238,7 +262,7 @@ export function TrainerWorkoutJournalHub({
       </div>
 
       {/* 프로그램 제목 · 종목명 · 날짜 키워드 검색 */}
-      <div className="relative flex items-center gap-2 rounded-2xl px-3.5 py-2.5" style={{ background: "var(--pt-2)" }}>
+      <div className="relative flex items-center gap-2 rounded-2xl px-3.5 py-2" style={{ background: "var(--pt-2)" }}>
         <Search size={14} className="text-ink-3 shrink-0" />
         <input
           type="text"
@@ -252,15 +276,16 @@ export function TrainerWorkoutJournalHub({
             type="button"
             onClick={() => setSearchQuery("")}
             aria-label="검색어 지우기"
-            className="shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-cond text-ink-3 hover:text-ink-0"
+            className="tap-haptic shrink-0 flex items-center justify-center rounded-full text-ink-3 hover:text-ink-0 hover:bg-white/10"
+            style={{ width: 20, height: 20 }}
           >
-            지우기
+            <X size={12} />
           </button>
         )}
       </div>
 
       {/* 월별 필터 바 */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl p-2" style={{ background: "var(--pt-2)" }}>
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl p-1.5" style={{ background: "var(--pt-2)" }}>
         <div className="flex items-center gap-1">
           {([
             ["this_month", "이번 달"],
@@ -274,7 +299,7 @@ export function TrainerWorkoutJournalHub({
                 type="button"
                 onClick={() => handleSelectMonthMode(key)}
                 className="tap-haptic rounded-xl px-3 py-1.5 text-xs font-cond font-bold transition-colors"
-                style={active ? { background: "rgba(211,255,82,0.15)", color: "var(--volt)" } : { color: "var(--ink-3)" }}
+                style={active ? { background: "var(--ink-0)", color: "var(--pt-0)" } : { color: "var(--ink-3)" }}
               >
                 {label}
               </button>
@@ -323,7 +348,7 @@ export function TrainerWorkoutJournalHub({
             type="button"
             onClick={() => setSelectedDate(null)}
             className="tap-haptic shrink-0 rounded-xl px-2.5 py-1.5 text-xs font-cond font-bold tabular-nums transition-colors"
-            style={selectedDate === null ? { background: "rgba(211,255,82,0.15)", color: "var(--volt)" } : { background: "var(--pt-2)", color: "var(--ink-3)" }}
+            style={selectedDate === null ? { background: "var(--ink-0)", color: "var(--pt-0)" } : { background: "var(--pt-2)", color: "var(--ink-3)" }}
           >
             전체 날짜
           </button>
@@ -335,7 +360,7 @@ export function TrainerWorkoutJournalHub({
                 type="button"
                 onClick={() => setSelectedDate(active ? null : d)}
                 className="tap-haptic shrink-0 rounded-xl px-2.5 py-1.5 text-xs font-cond font-bold tabular-nums transition-colors"
-                style={active ? { background: "rgba(211,255,82,0.15)", color: "var(--volt)" } : { background: "var(--pt-2)", color: "var(--ink-3)" }}
+                style={active ? { background: "var(--ink-0)", color: "var(--pt-0)" } : { background: "var(--pt-2)", color: "var(--ink-3)" }}
               >
                 {d.slice(5)}
               </button>
@@ -383,41 +408,44 @@ export function TrainerWorkoutJournalHub({
                 className="rounded-2xl p-3.5"
                 style={{ background: "#141414", border: isImmediateNext ? "1px solid rgba(211,255,82,0.4)" : "1px solid rgba(255,255,255,0.06)" }}
               >
-                {/* 접힌 상태 헤더 — 뱃지/제목은 읽기 전용, 펼치기·수정·삭제는 별도 버튼으로 분리 */}
-                <div className="flex items-center justify-between gap-2">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className="rounded-full px-1.5 py-[3px] text-[9px] font-cond font-bold leading-none whitespace-nowrap shrink-0"
-                        style={{ background: badge.bg, color: badge.color }}
-                      >
-                        {badge.label}
-                      </span>
-                      <span className="font-cond text-xs font-bold tabular-nums leading-none text-volt shrink-0">{sessionNumberMap[s.id] ?? "?"}회차</span>
-                      <span className="font-cond text-xs tabular-nums leading-none text-ink-3 truncate">
-                        {formatShortKoreanDate(s.date)}
-                        {s.time ? ` · ${s.time}` : ""}
-                      </span>
+                {/* 접힌 상태 헤더 — 제목 영역 전체를 탭하면 펼침/접기(오터치 방지를 위해
+                    수정·삭제는 분리된 영역에 여유 간격을 두고 배치) */}
+                <div className="flex items-start justify-between gap-3">
+                  <button
+                    type="button"
+                    onClick={() => toggleExpand(s.id)}
+                    aria-label={isExpanded ? "종목 접기" : "종목 펼치기"}
+                    className="tap-haptic min-w-0 flex-1 flex items-start gap-2 text-left"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className="rounded-full px-1.5 py-[3px] text-[9px] font-cond font-bold leading-none whitespace-nowrap shrink-0"
+                          style={{ background: badge.bg, color: badge.color }}
+                        >
+                          {badge.label}
+                        </span>
+                        <span className="font-cond text-xs font-bold tabular-nums leading-none text-volt shrink-0">{sessionNumberMap[s.id] ?? "?"}회차</span>
+                        <span className="font-cond text-xs tabular-nums leading-none text-ink-3 truncate">
+                          {formatShortKoreanDate(s.date)}
+                          {s.time ? ` · ${s.time}` : ""}
+                        </span>
+                      </div>
+                      <div className="mt-1 flex items-center justify-between gap-2">
+                        <p className="truncate text-sm font-cond font-semibold text-ink-0">{s.title || "운동 프로그램"}</p>
+                        <span className="shrink-0 text-xs font-cond text-ink-3 tabular-nums">{records.length}종목</span>
+                      </div>
                     </div>
-                    <div className="mt-1 flex items-center justify-between gap-2">
-                      <p className="truncate text-sm font-cond font-semibold text-ink-0">{s.title || "운동 프로그램"}</p>
-                      <span className="shrink-0 text-xs font-cond text-ink-3 tabular-nums">{records.length}종목</span>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => toggleExpand(s.id)}
-                      aria-label={isExpanded ? "종목 접기" : "종목 펼치기"}
-                      className="tap-haptic flex h-7 w-7 items-center justify-center rounded-lg text-ink-3 hover:bg-white/10 hover:text-ink-0"
-                    >
+                    <span className="shrink-0 mt-0.5 text-ink-3">
                       {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                    </button>
+                    </span>
+                  </button>
+
+                  <div className="flex items-center gap-3 shrink-0">
                     <button
                       type="button"
                       onClick={() => onEditSession(s)}
-                      className="tap-haptic shrink-0 rounded-lg px-2.5 py-1 text-xs font-cond font-bold text-ink-1 hover:text-volt transition-colors"
+                      className="tap-haptic shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-cond font-bold text-ink-1 hover:text-volt transition-colors"
                       style={{ background: "var(--pt-2)" }}
                     >
                       수정
@@ -426,7 +454,7 @@ export function TrainerWorkoutJournalHub({
                       type="button"
                       onClick={() => handleDeleteClick(s)}
                       aria-label="삭제"
-                      className="tap-haptic flex h-7 w-7 items-center justify-center rounded-lg text-ink-4 hover:bg-white/10 hover:text-danger"
+                      className="tap-haptic flex h-8 w-8 items-center justify-center rounded-lg text-ink-4 hover:bg-white/10 hover:text-danger"
                     >
                       <Trash2 size={13} />
                     </button>
@@ -461,22 +489,31 @@ export function TrainerWorkoutJournalHub({
                         {records.map((r, i) => {
                           const isMatchedItem = !!normalizedQuery && r.exercise_name.toLowerCase().includes(normalizedQuery);
                           const spec = r.description || formatCompactSpec({ weightKg: r.weight, reps: r.reps, sets: r.sets });
+                          const prev = findPreviousExerciseRecord(r.exercise_name, s, sessions, recordsBySession, sessionNumberMap);
+                          const prevSpec = prev
+                            ? prev.description || formatCompactSpec({ weightKg: prev.weight, reps: prev.reps, sets: prev.sets })
+                            : null;
                           return (
-                            <div key={r.id} className="flex items-center justify-between gap-2">
-                              <p
-                                className="min-w-0 flex-1 truncate text-sm font-cond font-bold"
-                                style={{ color: isMatchedItem ? "var(--volt)" : "var(--ink-1)" }}
-                              >
-                                {i + 1}. {r.exercise_name}
-                              </p>
-                              <div className="flex items-center gap-2 shrink-0">
-                                {spec && (
-                                  <span className="font-cond text-xs tabular-nums text-ink-2">{spec}</span>
-                                )}
-                                {r.score != null && (
-                                  <span className="font-mono-num text-sm font-bold tabular-nums text-volt">{r.score}점</span>
-                                )}
+                            <div key={r.id} className="flex flex-col gap-0.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <p
+                                  className="min-w-0 flex-1 truncate text-sm font-cond font-bold"
+                                  style={{ color: isMatchedItem ? "var(--volt)" : "var(--ink-1)" }}
+                                >
+                                  {i + 1}. {r.exercise_name}
+                                </p>
+                                <div className="flex items-center gap-2 shrink-0">
+                                  {spec && (
+                                    <span className="font-cond text-xs tabular-nums text-ink-2">{spec}</span>
+                                  )}
+                                  {r.score != null && (
+                                    <span className="font-mono-num text-sm font-bold tabular-nums text-volt">{r.score}점</span>
+                                  )}
+                                </div>
                               </div>
+                              {prevSpec && (
+                                <p className="pl-0 text-[10px] font-cond tabular-nums text-ink-4">직전 {prevSpec}</p>
+                              )}
                             </div>
                           );
                         })}

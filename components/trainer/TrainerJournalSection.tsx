@@ -99,7 +99,7 @@ export function TrainerJournalSection({
   };
 
   return (
-    <div className="px-6 flex flex-col gap-6">
+    <div className="px-6 flex flex-col gap-4">
       <JournalMemberSelector members={memberOptions} selectedMemberId={selectedMemberId} onSelectMember={onSelectMember} />
 
       {!selectedMember ? (
@@ -125,6 +125,8 @@ export function TrainerJournalSection({
           memberName={selectedMember.name}
           memberUsedSessions={selectedMember.used_sessions}
           memberTotalSessions={selectedMember.total_sessions}
+          memberSessions={memberSessions}
+          memberRecordsBySession={recordsBySession}
           onClose={() => setModalMode(null)}
           onSaved={onUpdate}
         />

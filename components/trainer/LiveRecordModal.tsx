@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { X, Loader2 } from "lucide-react";
+import { useState, useEffect, useMemo } from "react";
+import { X, Loader2, RotateCcw } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { ALL_EXERCISES, type Session, type ExerciseRecord } from "@/lib/types";
 import { getTodayISO } from "@/lib/utils";
@@ -25,6 +25,11 @@ interface Props {
   memberName: string;
   memberUsedSessions: number;
   memberTotalSessions: number;
+  // "새 운동일지(draft)"에서 "직전 루틴 불러오기" 버튼을 띄우기 위한 해당 회원의 전체 세션/기록 —
+  // 호출 쪽(TrainerJournalSection)이 이미 들고 있는 데이터를 그대로 넘겨받아 추가 조회 없이 계산한다.
+  // edit 모드만 쓰는 호출 쪽(회원 상세 페이지)에서는 생략 가능
+  memberSessions?: Session[];
+  memberRecordsBySession?: Record<string, ExerciseRecord[]>;
   onClose: () => void;
   onSaved: () => void;
 }
@@ -55,7 +60,10 @@ const emptyRow = (): ExerciseSetRow => ({
 /* 새 운동일지 작성/수정 — 회차·날짜·운동 프로그램 제목, 종목별 상세(중량·횟수·세트·점수),
    세션 전체 공통 피드백(공개)·특이사항(비공개, 테스트 메모 포함), 근육 케어(비공개)만 다룬다.
    초기 평가/테스트·트레이너 계획 메모·숙제 배정은 운동일지 탭/회원 상세의 다른 화면이 전담 */
-export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions, memberTotalSessions, onClose, onSaved }: Props) {
+export function LiveRecordModal({
+  mode, memberId, memberName, memberUsedSessions, memberTotalSessions,
+  memberSessions = [], memberRecordsBySession = {}, onClose, onSaved,
+}: Props) {
   const [rows, setRows] = useState<ExerciseSetRow[]>([]);
   /* 세션 전체 공통 피드백(회원 공개) / 특이사항(트레이너 비공개, 테스트 메모 포함) — 종목마다가 아니라 전체 1개씩 */
   const [feedback, setFeedback] = useState(mode.type === "edit" ? mode.session.feedback ?? "" : "");
@@ -79,6 +87,36 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
   const isFutureSession = isSessionDateTimeInFuture(draftDate, time);
   // effect 재실행 범위를 모드의 실질적인 식별값으로만 한정 — mode 객체 자체는 매 렌더마다 새로 생성돼도 무방
   const modeKey = mode.type === "edit" ? `edit:${mode.session.id}` : `draft:${mode.copyFromSessionId ?? "new"}`;
+
+  // "직전 루틴 불러오기" 대상 — 새 운동일지(draft)에서만, 실제 종목이 기록된 가장 최근 완료 회차.
+  // 이미 넘겨받은 데이터로만 계산하므로 추가 조회 없이 바로 판단 가능
+  const latestRoutineCandidate = useMemo(() => {
+    if (mode.type !== "draft") return null;
+    const completedDesc = [...memberSessions]
+      .filter((s) => s.status === "completed")
+      .sort((a, b) => b.date.localeCompare(a.date) || (b.session_number ?? 0) - (a.session_number ?? 0));
+    return completedDesc.find((s) => (memberRecordsBySession[s.id] ?? []).length > 0) ?? null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode.type, memberSessions, memberRecordsBySession]);
+
+  const handleImportLatestRoutine = () => {
+    if (!latestRoutineCandidate) return;
+    const recs = memberRecordsBySession[latestRoutineCandidate.id] ?? [];
+    setRows(
+      recs.length > 0
+        ? recs.map((r) => ({
+            id: crypto.randomUUID(),
+            name: r.exercise_name,
+            weightKg: r.weight ?? "",
+            reps: r.reps ?? "",
+            sets: r.sets ?? "",
+            score: r.score ?? "",
+            setSequenceSummary: r.description ?? "",
+          }))
+        : [emptyRow()]
+    );
+    setTitle(latestRoutineCandidate.title ?? "");
+  };
 
   useEffect(() => {
     document.body.classList.add("no-scroll");
@@ -309,6 +347,20 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
                   </Field>
                 </div>
               </div>
+
+              {/* 직전 루틴 불러오기 — 새 운동일지 작성 시 가장 최근 완료 회차의 종목·중량·
+                  횟수·세트·점수·제목을 한 번에 복사. 실제 기록이 있는 완료 회차가 있을 때만 노출 */}
+              {mode.type === "draft" && latestRoutineCandidate && (
+                <button
+                  type="button"
+                  onClick={handleImportLatestRoutine}
+                  className="tap-haptic flex items-center justify-center gap-1.5 rounded-xl text-xs font-cond font-bold"
+                  style={{ minHeight: 40, background: "var(--pt-4)", color: "var(--ink-1)" }}
+                >
+                  <RotateCcw size={13} style={{ color: "var(--volt)" }} />
+                  직전({latestRoutineCandidate.session_number ?? "?"}회차) 루틴 불러오기
+                </button>
+              )}
 
               {/* 운동 프로그램 제목 */}
               <Field label="운동 프로그램 제목">
