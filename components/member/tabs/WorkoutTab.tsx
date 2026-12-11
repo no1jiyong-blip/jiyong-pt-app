@@ -123,8 +123,10 @@ export function WorkoutTab({ member, sessions, recordsBySession, personalLogs, h
       return true;
     }).forEach(s => {
       const recs = recordsBySession[s.id] ?? [];
-      // 세션 단위 피드백은 더 이상 입력되지 않으므로, 종목별 공개 피드백을 모아 보여준다
-      const feedbackLines = recs.filter(r => r.feedback?.trim()).map(r => `${r.exercise_name}: ${r.feedback}`);
+      // 트레이너가 운동일지 작성 시 입력하는 "공개 피드백"은 세션 단위(sessions.feedback)로
+      // 저장된다 — 종목별 exercise_records.feedback은 트레이너 전용(회원 비노출) 필드라서
+      // 여기서 그걸로 대체 조합하면 항상 비어 보인다
+      const sessionFeedback = s.feedback?.trim() || null;
       items.push({
         id: `pt-${s.id}`, type: "pt", date: s.date,
         title: s.title || "PT 수업",
@@ -134,8 +136,8 @@ export function WorkoutTab({ member, sessions, recordsBySession, personalLogs, h
         tag: "PT 수업",
         totalSets: recs.reduce((a, r) => a + (r.sets ?? 0), 0),
         exercises: recs.map(r => ({ name: r.exercise_name, sets: r.sets ?? 0, reps: r.reps ?? 0, weight: r.weight })),
-        feedback: feedbackLines.length > 0 ? feedbackLines.join("\n") : null,
-        hasIssue: feedbackLines.length > 0,
+        feedback: sessionFeedback,
+        hasIssue: !!sessionFeedback,
       });
     });
 

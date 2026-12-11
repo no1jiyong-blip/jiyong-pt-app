@@ -302,6 +302,7 @@ export function LiveRecordModal({ mode, memberId, memberName, memberUsedSessions
                   <Field label="시작 시간">
                     <input
                       type="time"
+                      step={1800}
                       value={time}
                       onChange={(e) => setTime(e.target.value)}
                       className="pt-input-slim w-full min-w-0 max-w-full overflow-hidden appearance-none"
