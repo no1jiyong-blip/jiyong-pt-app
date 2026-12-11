@@ -3,17 +3,17 @@
 import { useEffect, useState, useCallback, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { LogOut, Settings, Search, Plus, Check } from "lucide-react";
-import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { getCurrentUser, logout } from "@/lib/auth";
-import type { Member, Session, Homework, PersonalLog, RegistrationEvent } from "@/lib/types";
-import { getTodayISO, getWeekStartISO, daysUntilISO, addMonthsISO } from "@/lib/utils";
+import type { Member, Session, PersonalLog, RegistrationEvent } from "@/lib/types";
+import { getTodayISO, daysUntilISO, addMonthsISO, formatShortKoreanDate } from "@/lib/utils";
 import { parseMemo } from "@/lib/workoutMemo";
 import { matchesMemberNameOrChosung } from "@/lib/koreanSearch";
 import { resolveMemberAge, resolveAgeGroupLabel } from "@/lib/trainerStatistics";
 import { Calendar } from "@/components/trainer/Calendar";
 import { RosterCard } from "@/components/trainer/RosterCard";
 import { TrainerJournalSection } from "@/components/trainer/TrainerJournalSection";
+import { SessionEditModal } from "@/components/trainer/SessionEditModal";
 import { ChangePasswordModal } from "@/components/shared/ChangePasswordModal";
 import { TrainerBottomNav, type TrainerTabKey } from "@/components/trainer/TrainerBottomNav";
 import { StatsDashboard } from "@/components/trainer/StatsDashboard";
@@ -46,7 +46,6 @@ export default function TrainerDashboard() {
   const [activeTab, setActiveTab] = useState<TrainerTabKey>("schedule");
   const [members, setMembers] = useState<Member[]>([]);
   const [sessions, setSessions] = useState<Session[]>([]);
-  const [homework, setHomework] = useState<Homework[]>([]);
   const [personalLogs, setPersonalLogs] = useState<PersonalLog[]>([]);
   const [registrationEvents, setRegistrationEvents] = useState<RegistrationEvent[]>([]);
   const [exerciseScores, setExerciseScores] = useState<{ session_id: string; score: number | null }[]>([]);
@@ -62,6 +61,8 @@ export default function TrainerDashboard() {
   // 통계 탭의 성별/나이 분포 항목을 탭하면 회원 탭으로 넘어와 해당 조건으로 바로 좁혀볼 수 있게 함
   const [genderFilter, setGenderFilter] = useState<"all" | "male" | "female" | "unknown">("all");
   const [ageGroupFilter, setAgeGroupFilter] = useState<string | null>(null);
+  // 회원 리스트에서 바로 회차 충전/재등록 처리 — 상세 페이지로 이동하지 않고도 처리 가능하게 함
+  const [chargingMember, setChargingMember] = useState<Member | null>(null);
 
   const loadData = useCallback(async () => {
     const { data: m } = await supabase
@@ -75,10 +76,6 @@ export default function TrainerDashboard() {
       .select("*")
       .order("date", { ascending: true });
     setSessions((s ?? []) as Session[]);
-
-    /* 전체 회원 리스트에서 "이번 주 숙제 완료율 · 최근 불편 부위"를 바로 보여주기 위한 보조 데이터 */
-    const { data: hw } = await supabase.from("homework").select("*");
-    setHomework((hw ?? []) as Homework[]);
 
     const { data: pl } = await supabase
       .from("personal_logs")
@@ -129,7 +126,7 @@ export default function TrainerDashboard() {
     const currentYear = new Date().getFullYear();
     return members.filter((m) => {
       if (trackFilter !== "all" && m.program_track !== trackFilter) return false;
-      if (q && !m.name.toLowerCase().includes(q)) return false;
+      if (q && !matchesMemberNameOrChosung(m.name, q)) return false;
       if (imminentOnly) {
         const remaining = m.total_sessions - m.used_sessions;
         const expSoon = m.membership_end_date ? daysUntilISO(m.membership_end_date) <= 7 : false;
@@ -148,18 +145,23 @@ export default function TrainerDashboard() {
   }, [members, memberSearch, trackFilter, imminentOnly, genderFilter, ageGroupFilter]);
 
   /* 회원별 "이번 주 숙제 완료율 · 최근 불편 부위" — 전체 회원 리스트에서 바로 확인 가능하게 */
+  /* 회원별 "최근 불편 부위 · 최근 수업 날짜" — 전체 회원 리스트에서 현장 정보를 바로 확인 가능하게
+     (숙제/자율 운동 모니터링은 배제 방향에 맞춰 다루지 않음) */
   const memberStats = useMemo(() => {
-    const weekStart = getWeekStartISO();
-    const map = new Map<string, { hwDone: number; hwTotal: number; painNote: string | null }>();
+    const map = new Map<string, { painNote: string | null; lastSessionDate: string | null }>();
     members.forEach((m) => {
-      const hw = homework.filter((h) => h.member_id === m.id && h.week_start === weekStart);
-      const hwDone = hw.filter((h) => h.is_completed).length;
       const recentLog = personalLogs.find((l) => l.member_id === m.id && l.memo);
       const painAreas = recentLog ? parseMemo(recentLog.memo).painAreas : [];
-      map.set(m.id, { hwDone, hwTotal: hw.length, painNote: painAreas.length > 0 ? painAreas.join("·") : null });
+      const lastCompleted = sessions
+        .filter((s) => s.member_id === m.id && s.status === "completed")
+        .sort((a, b) => b.date.localeCompare(a.date))[0];
+      map.set(m.id, {
+        painNote: painAreas.length > 0 ? painAreas.join("·") : null,
+        lastSessionDate: lastCompleted?.date ?? null,
+      });
     });
     return map;
-  }, [members, homework, personalLogs]);
+  }, [members, sessions, personalLogs]);
 
   const handleLogout = async () => {
     await logout();
@@ -277,19 +279,18 @@ export default function TrainerDashboard() {
           <div className="section-stack mt-12">
             <section className="px-6 flex flex-col gap-6">
               <div className="flex items-center justify-between gap-3">
-                <h2 className="section-title">
-                  <span className="section-bar-blue"></span>
+                <h2 className="flex items-baseline gap-2 font-cond font-bold leading-none text-ink-0" style={{ fontSize: 17 }}>
                   전체 회원
-                  <span className="ml-2 text-sm text-ink-2 font-cond leading-none">
+                  <span className="font-cond font-bold leading-none text-ink-3" style={{ fontSize: 17 }}>
                     {filteredMembers.length}명
                   </span>
                 </h2>
                 <button
                   onClick={() => setShowAddMember(true)}
-                  className="tap-haptic shrink-0 flex items-center gap-1 px-3 py-2 rounded-xl font-cond font-bold text-xs transition-colors"
-                  style={{ background: "rgba(211,255,82,0.1)", color: "var(--volt)", border: "1px solid var(--volt-glow-2)" }}
+                  className="tap-haptic shrink-0 flex items-center gap-1 px-3 py-1.5 rounded-full font-cond font-bold text-[11px] leading-none"
+                  style={{ background: "var(--pt-2)", color: "var(--volt)" }}
                 >
-                  <Plus size={14} />
+                  <Plus size={12} strokeWidth={3} />
                   새 회원
                 </button>
               </div>
@@ -322,7 +323,7 @@ export default function TrainerDashboard() {
                         className={`tap-haptic rounded-full px-3 py-1.5 font-cond font-bold text-[11px] leading-none transition-colors border ${active ? "" : "border-white/[0.06]"}`}
                         style={
                           active
-                            ? { background: "rgba(211,255,82,0.1)", color: "var(--volt)", borderColor: "var(--volt-glow-2)" }
+                            ? { background: "var(--ink-0)", color: "var(--pt-0)" }
                             : { background: "transparent", color: "var(--ink-3)" }
                         }
                       >
@@ -348,7 +349,7 @@ export default function TrainerDashboard() {
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <span
                       className="rounded-full px-3 py-1.5 font-cond font-bold text-[11px] leading-none"
-                      style={{ background: "rgba(211,255,82,0.1)", color: "var(--volt)" }}
+                      style={{ background: "var(--ink-0)", color: "var(--pt-0)" }}
                     >
                       {genderFilter === "male" ? "남성" : genderFilter === "female" ? "여성" : genderFilter === "unknown" ? "성별 미입력" : null}
                       {genderFilter !== "all" && ageGroupFilter ? " · " : ""}
@@ -373,12 +374,18 @@ export default function TrainerDashboard() {
                 <div className="divide-y divide-white/[0.06]">
                   {filteredMembers.map((m) => {
                     const stats = memberStats.get(m.id);
+                    const remaining = m.total_sessions - m.used_sessions;
+                    const imminent = remaining <= 2;
                     return (
-                    <Link
+                    <div
                       key={m.id}
-                      href={`/trainer/member/${m.id}`}
-                      className="tap-haptic flex items-center gap-3.5 px-4 py-3 transition-colors active:bg-white/[0.03]"
+                      className="flex items-center gap-3.5 px-4 py-3"
                     >
+                      <button
+                        type="button"
+                        onClick={() => router.push(`/trainer/member/${m.id}`)}
+                        className="tap-haptic flex items-center gap-3.5 flex-1 min-w-0 text-left transition-colors active:opacity-70"
+                      >
                       <Avatar name={m.name} size={40} />
                       <div className="flex-1 min-w-0 flex flex-col gap-1">
                         <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
@@ -389,25 +396,22 @@ export default function TrainerDashboard() {
                             className="inline-flex items-center px-1.5 py-0.5 rounded-md font-cond font-bold text-[9px] leading-none shrink-0"
                             style={
                               m.program_track === "rehab_senior"
-                                ? { background: "rgba(255,255,255,0.06)", color: "var(--ink-2)" }
-                                : { background: "rgba(211,255,82,0.1)", color: "var(--volt)" }
+                                ? { background: "rgba(255,255,255,0.05)", color: "var(--ink-3)" }
+                                : { background: "rgba(255,255,255,0.05)", color: "var(--ink-2)" }
                             }
                           >
                             {m.program_track === "rehab_senior" ? "시니어·재활" : "근력"}
                           </span>
                           <ExpiryBadge membershipEndDate={m.membership_end_date} />
                         </div>
-                        {stats && (stats.hwTotal > 0 || stats.painNote) && (
+                        {stats && (stats.lastSessionDate || stats.painNote) && (
                           <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
-                            {stats.hwTotal > 0 && (
-                              <span className="text-[10px] font-cond text-ink-3 leading-none whitespace-nowrap">
-                                숙제{" "}
-                                <span className="font-bold text-ink-1 tabular-nums">
-                                  {stats.hwDone}/{stats.hwTotal}
-                                </span>
+                            {stats.lastSessionDate && (
+                              <span className="text-[10px] font-cond text-ink-4 leading-none whitespace-nowrap tabular-nums">
+                                최근 수업 {formatShortKoreanDate(stats.lastSessionDate)}
                               </span>
                             )}
-                            {stats.hwTotal > 0 && stats.painNote && (
+                            {stats.lastSessionDate && stats.painNote && (
                               <span className="text-ink-4 text-[10px] leading-none shrink-0">·</span>
                             )}
                             {stats.painNote && (
@@ -418,19 +422,35 @@ export default function TrainerDashboard() {
                           </div>
                         )}
                       </div>
-                      {/* 잔여 횟수 + 누적 진행 횟수 — 우측 끝에 한눈에 정렬 */}
-                      <div className="shrink-0 flex flex-col items-end gap-0.5">
-                        <span className="flex items-baseline gap-1">
-                          <span className="font-display tabular-nums leading-none" style={{ fontSize: 22, color: "var(--volt)" }}>
-                            {m.total_sessions - m.used_sessions}
+                      </button>
+                      {/* 잔여 횟수 + 누적 진행 횟수 — 잔여 2회 이하는 포인트 강조로 한눈에 띄게,
+                          회차 충전 버튼은 상세 페이지로 이동하지 않고 바로 처리 가능 */}
+                      <div className="shrink-0 flex items-center gap-2">
+                        <div className="flex flex-col items-end gap-0.5">
+                          <span className="flex items-baseline gap-1">
+                            <span
+                              className="font-display tabular-nums leading-none"
+                              style={{ fontSize: 22, color: imminent ? "var(--danger)" : "var(--volt)" }}
+                            >
+                              {remaining}
+                            </span>
+                            <span className="text-xs font-cond font-semibold text-ink-3 leading-none">회 남음</span>
                           </span>
-                          <span className="text-xs font-cond font-semibold text-ink-3 leading-none">회 남음</span>
-                        </span>
-                        <span className="text-[10px] font-cond text-ink-4 tabular-nums leading-none">
-                          {m.used_sessions}회 진행 · 전체 {m.total_sessions}회
-                        </span>
+                          <span className="text-[10px] font-cond text-ink-4 tabular-nums leading-none">
+                            {m.used_sessions}회 진행 · 전체 {m.total_sessions}회
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setChargingMember(m)}
+                          aria-label="회차 충전"
+                          className="tap-haptic shrink-0 flex items-center justify-center rounded-full"
+                          style={{ width: 28, height: 28, background: "var(--pt-3)", color: "var(--volt)" }}
+                        >
+                          <Plus size={14} strokeWidth={2.5} />
+                        </button>
                       </div>
-                    </Link>
+                    </div>
                     );
                   })}
                 </div>
@@ -477,6 +497,14 @@ export default function TrainerDashboard() {
 
       {showChangePassword && (
         <ChangePasswordModal onClose={() => setShowChangePassword(false)} />
+      )}
+
+      {chargingMember && (
+        <SessionEditModal
+          member={chargingMember}
+          onClose={() => setChargingMember(null)}
+          onSaved={loadData}
+        />
       )}
     </main>
   );
