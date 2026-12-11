@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import type { Member, Session } from "@/lib/types";
-import { formatKoreanDateWithWeekday, isSessionDateTimeInFuture } from "@/lib/memberSession";
+import { formatKoreanDateWithWeekday, isSessionDateTimeInFuture, isActuallyCompletedSession } from "@/lib/memberSession";
 import { isSessionConsumingQuota } from "@/lib/sessionQuota";
 import { useTactilePress } from "@/lib/tactileFeedback";
 import { Input } from "@/components/ui/input";
@@ -62,13 +62,18 @@ export function RosterCard({
   // 먼저 ScheduleDetailModal로 날짜·상태·종목을 확인한 뒤, 모달의 CTA에서 운동일지로 이어준다
   const liveRecordPress = useTactilePress({ tier: "cta", pressScale: 0.975, onPress: () => setShowScheduleDetail(true) });
 
+  // raw status만으로 "완료"를 판단하면, 미래 날짜인데 status가 completed로 잘못 찍혀 있던
+  // 과거 데이터나 출석 처리를 깜빡한 건이 카드에 잘못 반영된다. 날짜+실제 기록 유무까지
+  // 함께 보는 isActuallyCompletedSession으로 판정해 배지·버튼이 항상 실제 상태와 일치하게 함
+  const trulyCompleted = isActuallyCompletedSession(session, recordCount > 0);
+
   const scheduleDetailItem: ScheduleSessionItem = {
     id: session.id,
     dateLabel: formatKoreanDateWithWeekday(session.date),
     isoDate: session.date,
     focusPart: session.title || "PT 수업",
     sessionNumber: session.session_number ?? 0,
-    status: session.status === "completed" ? "completed" : "planned",
+    status: trulyCompleted ? "completed" : "planned",
     hasJournal: recordCount > 0,
     exercises: exerciseNames,
   };
@@ -116,9 +121,11 @@ export function RosterCard({
     onUpdate();
   };
 
-  /* 출석 완료 ↔ 되돌리기 — 누를 때마다 잔여 세션이 자동으로 차감/복구됨 */
+  /* 출석 완료 ↔ 되돌리기 — 누를 때마다 잔여 세션이 자동으로 차감/복구됨.
+     버튼 라벨(trulyCompleted)과 실제로 토글되는 다음 상태가 항상 일치하도록
+     raw status가 아니라 trulyCompleted 기준으로 다음 상태를 정한다 */
   const toggleAttendance = () => {
-    updateStatus(session.status === "completed" ? "scheduled" : "completed");
+    updateStatus(trulyCompleted ? "scheduled" : "completed");
   };
 
   const reschedule = async () => {
@@ -158,24 +165,19 @@ export function RosterCard({
     <div className="rounded-2xl border border-white/[0.06] flex flex-col" style={{ background: "#141414" }}>
       {/* 최상단 메타 라인 — 시간·회차(좌) + 잔여 횟수(우)를 한 줄에 함께 둬서
           이름 아래에 작은 글씨가 쌓이지 않게 함(토스 스타일 낮은 위계) */}
-      <div className="px-4 pt-3 pb-1.5 flex flex-col gap-0.5">
-        <div className="flex items-center justify-between gap-2">
-          <span className="font-cond text-xs text-ink-3 tabular-nums leading-none flex items-center gap-1">
-            {session.time && (
-              <>
-                <Clock size={11} className="shrink-0" />
-                {session.time} ·{" "}
-              </>
-            )}
-            {session.session_number ?? "?"}회차
-          </span>
-          <span className="font-cond text-xs text-ink-3 leading-none">
-            잔여 <span className="font-bold tabular-nums text-ink-0">{remaining}</span>회 / 전체 {member.total_sessions}회
-          </span>
-        </div>
-        {remaining <= 2 && (
-          <p className="text-[10px] font-cond text-ink-4 leading-none text-right">재등록 안내 필요</p>
-        )}
+      <div className="px-4 pt-3 pb-1.5 flex items-center justify-between gap-2">
+        <span className="font-cond text-xs text-ink-3 tabular-nums leading-none flex items-center gap-1">
+          {session.time && (
+            <>
+              <Clock size={11} className="shrink-0" />
+              {session.time} ·{" "}
+            </>
+          )}
+          {session.session_number ?? "?"}회차
+        </span>
+        <span className="font-cond text-xs text-ink-3 leading-none">
+          잔여 <span className="font-bold tabular-nums text-ink-0">{remaining}</span>회 / 전체 {member.total_sessions}회
+        </span>
       </div>
 
       {/* 이름 — 좌측 볼트 포인트 바로 단독 하이라이트(아바타 없이 텍스트만, 컴팩트하게) */}
@@ -187,7 +189,7 @@ export function RosterCard({
           <span className="w-1 h-4 rounded-full shrink-0" style={{ background: "var(--volt)" }} />
           <span className="text-[18px] font-bold text-white truncate">{member.name}</span>
         </button>
-        {session.status === "completed" && (
+        {trulyCompleted && (
           <span
             className="px-2.5 py-1 rounded-full text-[10px] font-cond font-bold tracking-wider leading-none shrink-0"
             style={{
@@ -271,7 +273,7 @@ export function RosterCard({
           </span>
         </button>
 
-        {session.status === "completed" ? (
+        {trulyCompleted ? (
           /* 완료 취소 — 되돌리기는 자주 쓰지 않는 보조 동작이라 실시간 기록보다 가벼운 무게로 */
           <button
             onClick={toggleAttendance}

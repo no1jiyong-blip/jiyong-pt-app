@@ -4,6 +4,18 @@ import { useState } from "react";
 import { changePassword } from "@/lib/auth";
 import { Input } from "@/components/ui/input";
 
+// 토스 스타일 다크 서페이스 입력 필드 — 전역 .pt-input의 56px 높이/포커스 글로우 대신
+// 차분한 #1A1A1A 박스로 통일(새 수업 일정/운동일지 모달과 동일한 패턴)
+const FIELD_STYLE: React.CSSProperties = {
+  minHeight: 0,
+  height: 44,
+  borderRadius: 12,
+  border: "1px solid rgba(255,255,255,0.08)",
+  background: "#1A1A1A",
+  padding: "0 14px",
+  lineHeight: "44px",
+};
+
 export function ChangePasswordModal({ onClose }: { onClose: () => void }) {
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -33,15 +45,13 @@ export function ChangePasswordModal({ onClose }: { onClose: () => void }) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/85 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      style={{ background: "rgba(0,0,0,0.7)", backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)" }}
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
       <div
-        className="w-full md:max-w-md bg-pt-3 anim-fade-slide flex flex-col gap-5 p-7 safe-pb"
-        style={{
-          border: "1px solid var(--volt-glow-2)",
-          borderRadius: "24px 24px 0 0",
-        }}
+        className="w-full max-w-md rounded-2xl p-6 flex flex-col gap-5 anim-fade-slide"
+        style={{ background: "#141414", border: "1px solid rgba(255,255,255,0.08)" }}
       >
         <h3 className="font-display text-2xl text-ink-0 tracking-wider leading-none">
           비밀번호 변경
@@ -52,7 +62,11 @@ export function ChangePasswordModal({ onClose }: { onClose: () => void }) {
             <p className="text-sm text-ink-1 font-cond leading-relaxed">
               비밀번호가 변경되었습니다. 다음 로그인부터 새 비밀번호를 사용해주세요.
             </p>
-            <button onClick={onClose} className="btn-volt" style={{ minHeight: 56 }}>
+            <button
+              onClick={onClose}
+              className="tap-haptic font-cond font-bold"
+              style={{ minHeight: 44, borderRadius: 12, background: "var(--pt-5)", color: "var(--volt)" }}
+            >
               확인
             </button>
           </>
@@ -67,6 +81,8 @@ export function ChangePasswordModal({ onClose }: { onClose: () => void }) {
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 autoFocus
+                className="pt-input-slim w-full"
+                style={FIELD_STYLE}
               />
             </div>
             <div className="flex flex-col gap-2.5">
@@ -78,6 +94,8 @@ export function ChangePasswordModal({ onClose }: { onClose: () => void }) {
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && save()}
+                className="pt-input-slim w-full"
+                style={FIELD_STYLE}
               />
             </div>
 
@@ -87,16 +105,16 @@ export function ChangePasswordModal({ onClose }: { onClose: () => void }) {
               </div>
             )}
 
-            <div className="grid grid-cols-2 gap-3 pt-2">
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
               <button
                 onClick={save}
                 disabled={saving}
-                className="btn-volt"
-                style={{ minHeight: 56 }}
+                className="tap-haptic font-cond font-bold disabled:opacity-40"
+                style={{ minHeight: 44, borderRadius: 12, background: "var(--pt-5)", color: "var(--volt)" }}
               >
                 {saving ? "변경 중..." : "변경"}
               </button>
-              <button onClick={onClose} className="btn-ghost" style={{ minHeight: 56 }}>
+              <button onClick={onClose} className="btn-ghost" style={{ minHeight: 44 }}>
                 취소
               </button>
             </div>

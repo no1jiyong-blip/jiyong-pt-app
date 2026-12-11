@@ -164,9 +164,6 @@ export default function TrainerDashboard() {
         {/* Header — 대분류 카테고리 줄 없이, 설정/로그아웃만 상시 노출 */}
         <header className="px-6 pt-10 pb-2 flex items-start justify-between gap-3 safe-pt">
           <div className="flex flex-col gap-3 min-w-0">
-            <p className="font-display text-volt text-sm tracking-wide-2 leading-none">
-              TRAINER
-            </p>
             <h1 className="font-display text-3xl text-ink-0 tracking-wider leading-none">
               {activeTab === "schedule" ? "스케줄 관리"
                 : activeTab === "journal" ? "운동일지"
