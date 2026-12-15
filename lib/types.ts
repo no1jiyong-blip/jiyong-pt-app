@@ -91,13 +91,18 @@ export interface Homework {
   created_at: string;
 }
 
-/* 재등록 발생 로그 — 트레이너가 세션 수(총 등록 횟수)를 늘릴 때마다 한 줄씩 기록되어
-   통계 탭의 "재등록률" 집계에 쓰인다. 이 테이블 도입 이전 데이터는 없음(과거분 소급 불가) */
+/* 등록·결제 이력(CRM) — 트레이너가 세션 수(총 등록 횟수)를 늘릴 때마다, 또는 회원
+   상세의 "등록·결제 이력"에서 새 등록/재등록을 추가할 때마다 한 줄씩 기록된다.
+   통계 탭의 "재등록률" 집계에도 함께 쓰인다. 이 테이블 도입 이전 데이터는 없음(소급 불가) */
 export interface RegistrationEvent {
   id: string;
   member_id: string;
-  event_date: string; // 'YYYY-MM-DD'
+  event_date: string; // 'YYYY-MM-DD' — 결제일/등록일
   sessions_added: number;
+  registration_type: "new" | "renewal";
+  period_start: string | null;
+  period_end: string | null;
+  memo: string | null;
   created_at: string;
 }
 

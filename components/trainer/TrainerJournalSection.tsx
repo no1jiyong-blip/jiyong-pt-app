@@ -1,10 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { Loader2, ChevronDown, ChevronUp } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import type { Member, Session, ExerciseRecord } from "@/lib/types";
 import { buildSessionNumberMap } from "@/lib/sessionStatus";
+import { getTodayISO, addDaysISO } from "@/lib/utils";
+import { computeTrainingVolumeTons, computeOneRMProgress } from "@/lib/growth";
+import { topExerciseNames } from "@/lib/recordSearch";
 import { JournalMemberSelector, type JournalMemberOption } from "@/components/trainer/JournalMemberSelector";
 import { TrainerWorkoutJournalHub } from "@/components/trainer/TrainerWorkoutJournalHub";
 import { LiveRecordModal, type LiveRecordModalMode } from "@/components/trainer/LiveRecordModal";
@@ -102,6 +105,14 @@ export function TrainerJournalSection({
     <div className="px-6 flex flex-col gap-4">
       <JournalMemberSelector members={memberOptions} selectedMemberId={selectedMemberId} onSelectMember={onSelectMember} />
 
+      {selectedMember && (
+        <MemberStatsSummary
+          key={selectedMember.id}
+          sessions={memberSessions}
+          recordsBySession={recordsBySession}
+        />
+      )}
+
       {!selectedMember ? (
         <p className="text-ink-3 font-cond text-sm text-center py-10">회원을 선택하면 운동일지를 볼 수 있어요</p>
       ) : loadingRecords ? (
@@ -132,5 +143,90 @@ export function TrainerJournalSection({
         />
       )}
     </div>
+  );
+}
+
+/* 선택한 회원의 개인 운동통계 요약 — 일지 리스트 흐름을 해치지 않도록 기본
+   접힌 상태로 두고, 접혀 있을 때도 핵심 수치(완료 횟수·누적 볼륨)는 한 줄로
+   바로 보이게 한다. 자율 운동(personalLogs)은 숙제/모니터링 배제 방향에 맞춰
+   집계에서 제외하고 PT 기록(exercise_records)만 사용한다. */
+function MemberStatsSummary({
+  sessions, recordsBySession,
+}: {
+  sessions: Session[];
+  recordsBySession: Record<string, ExerciseRecord[]>;
+}) {
+  const [open, setOpen] = useState(false);
+
+  const completedSessions = sessions.filter((s) => s.status === "completed");
+  const volumeTons = computeTrainingVolumeTons(sessions, recordsBySession);
+
+  const todayISO = getTodayISO();
+  const fourWeeksAgo = addDaysISO(todayISO, -27);
+  const eightWeeksAgo = addDaysISO(todayISO, -55);
+  const recent4w = completedSessions.filter((s) => s.date >= fourWeeksAgo).length;
+  const prev4w = completedSessions.filter((s) => s.date >= eightWeeksAgo && s.date < fourWeeksAgo).length;
+  const trend = recent4w - prev4w;
+
+  const topNames = topExerciseNames(sessions, recordsBySession, [], 3);
+  const topExerciseSummaries = topNames.map((name) => ({
+    name,
+    ...computeOneRMProgress(name, sessions, recordsBySession),
+  }));
+
+  return (
+    <section className="flex flex-col gap-2">
+      <button
+        onClick={() => setOpen((v) => !v)}
+        className="tap-haptic w-full flex items-center justify-between gap-3 rounded-2xl px-4 py-3"
+        style={{ background: "#141414", border: "1px solid rgba(255,255,255,0.06)" }}
+      >
+        <div className="flex items-center gap-3 min-w-0 flex-wrap text-[11px] font-cond text-ink-3 leading-none">
+          <span className="font-cond font-bold text-ink-0 text-sm shrink-0">개인 운동통계</span>
+          <span>완료 <b className="text-ink-1 tabular-nums">{completedSessions.length}</b>회</span>
+          <span>누적 볼륨 <b className="text-ink-1 tabular-nums">{volumeTons}</b>톤</span>
+        </div>
+        {open ? <ChevronUp size={16} className="text-ink-3 shrink-0" /> : <ChevronDown size={16} className="text-ink-3 shrink-0" />}
+      </button>
+
+      {open && (
+        <div
+          className="rounded-2xl flex flex-col gap-3 px-4 py-3.5 anim-fade-slide"
+          style={{ background: "#141414", border: "1px solid rgba(255,255,255,0.06)" }}
+        >
+          <div className="flex items-center gap-4 text-[11px] font-cond text-ink-3 leading-none">
+            <span>최근 4주 완료 <b className="text-ink-1 tabular-nums">{recent4w}</b>회</span>
+            <span>
+              이전 4주 대비{" "}
+              <b
+                className="tabular-nums"
+                style={{ color: trend > 0 ? "var(--volt)" : trend < 0 ? "var(--danger)" : "var(--ink-1)" }}
+              >
+                {trend > 0 ? `+${trend}` : trend}
+              </b>
+              회
+            </span>
+          </div>
+
+          {topExerciseSummaries.length > 0 && (
+            <div className="flex flex-col gap-1.5">
+              <p className="text-[10px] font-cond text-ink-4 uppercase tracking-wider leading-none">주력 종목 중량 변화</p>
+              {topExerciseSummaries.map(({ name, first, latest }) => (
+                <div key={name} className="flex items-center justify-between gap-3 text-xs font-cond">
+                  <span className="text-ink-1 font-semibold truncate">{name}</span>
+                  <span className="text-ink-2 tabular-nums shrink-0">
+                    {!latest
+                      ? "기록 없음"
+                      : !first || first.weight === latest.weight
+                      ? `${latest.weight}kg`
+                      : <>{first.weight}kg → <b className="text-volt">{latest.weight}kg</b></>}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </section>
   );
 }

@@ -177,18 +177,34 @@ create table if not exists body_measurements (
 alter table body_measurements disable row level security;
 create index if not exists idx_body_measurements_member on body_measurements(member_id, measured_at desc);
 
--- ─── 10. registration_events : 재등록 발생 로그 (통계 탭 "재등록률" 집계용) ─
--- 트레이너가 세션 수정 모달에서 총 등록 횟수를 늘릴 때마다 한 줄씩 자동 기록됨.
+-- ─── 10. registration_events : 등록·결제 이력 (CRM) + 재등록률 집계 겸용 ───
+-- 트레이너가 세션 수정 모달에서 총 등록 횟수를 늘릴 때마다, 또는 회원 상세의
+-- "등록·결제 이력"에서 새 등록/재등록을 추가할 때마다 한 줄씩 기록됨.
 -- 이 테이블 도입 이전 시점의 재등록은 소급 기록되지 않음.
 create table if not exists registration_events (
-  id              uuid primary key default gen_random_uuid(),
-  member_id       uuid not null references members(id) on delete cascade,
-  event_date      date not null default current_date,
-  sessions_added  integer not null,
-  created_at      timestamptz default now()
+  id                 uuid primary key default gen_random_uuid(),
+  member_id          uuid not null references members(id) on delete cascade,
+  event_date         date not null default current_date,
+  sessions_added     integer not null,
+  -- 'new' = 신규 등록, 'renewal' = 재등록 (세션 수정 모달의 빠른 조정은 전부 재등록으로 기록)
+  registration_type  text not null default 'renewal' check (registration_type in ('new', 'renewal')),
+  -- 이 등록 건 기준 수강 기간 스냅샷 — 미입력 가능
+  period_start       date,
+  period_end         date,
+  memo               text,
+  created_at         timestamptz default now()
 );
 alter table registration_events disable row level security;
 create index if not exists idx_registration_events_member on registration_events(member_id, event_date desc);
+
+-- 기존에 이미 만들어진 테이블에도 안전하게 반영 (여러 번 실행해도 무해)
+alter table registration_events add column if not exists registration_type text not null default 'renewal';
+alter table registration_events drop constraint if exists registration_events_registration_type_check;
+alter table registration_events add constraint registration_events_registration_type_check
+  check (registration_type in ('new', 'renewal'));
+alter table registration_events add column if not exists period_start date;
+alter table registration_events add column if not exists period_end date;
+alter table registration_events add column if not exists memo text;
 
 -- ════════════════════════════════════════════════════════════════
 -- 11. ACSM 벤치마크 기준값 시딩 (실제 서비스 로직에 필요한 참조 데이터,
