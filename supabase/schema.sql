@@ -192,6 +192,10 @@ create table if not exists registration_events (
   period_start       date,
   period_end         date,
   memo               text,
+  -- 이 행의 sessions_added가 members.total_sessions에 실제 반영되었는지 —
+  -- true면 수정 시 차이만큼 total_sessions을 함께 조정하고 삭제 시 되돌림,
+  -- false(순수 과거 이력 보완용 기록)면 total_sessions을 절대 건드리지 않음
+  reflects_total     boolean not null default true,
   created_at         timestamptz default now()
 );
 alter table registration_events disable row level security;
@@ -205,6 +209,7 @@ alter table registration_events add constraint registration_events_registration_
 alter table registration_events add column if not exists period_start date;
 alter table registration_events add column if not exists period_end date;
 alter table registration_events add column if not exists memo text;
+alter table registration_events add column if not exists reflects_total boolean not null default true;
 
 -- ════════════════════════════════════════════════════════════════
 -- 11. ACSM 벤치마크 기준값 시딩 (실제 서비스 로직에 필요한 참조 데이터,

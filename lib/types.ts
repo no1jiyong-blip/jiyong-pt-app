@@ -103,6 +103,10 @@ export interface RegistrationEvent {
   period_start: string | null;
   period_end: string | null;
   memo: string | null;
+  // true면 sessions_added가 members.total_sessions에 실제 반영된 상태 —
+  // 수정 시 차이만큼 total_sessions을 함께 조정하고 삭제 시 되돌린다.
+  // false는 과거 이력만 보완 기록한 행(total_sessions 영향 없음)
+  reflects_total: boolean;
   created_at: string;
 }
 
