@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import {
   ArrowLeft, Plus, Save, CheckCircle2, Check,
   Loader2, KeyRound, X as XIcon, ChevronLeft, ChevronRight,
-  Pencil, Trash2, Pause, Copy, Camera,
+  Pencil, Trash2, Pause, Copy, Camera, ImagePlus,
   Phone, MessageCircle, AlertTriangle,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
@@ -1778,8 +1778,13 @@ function StatusImageSection({
   images: MemberStatusImage[];
   onUpdate: () => void;
 }) {
-  const inputRef = useRef<HTMLInputElement>(null);
-  const replaceInputRef = useRef<HTMLInputElement>(null);
+  // 앨범 선택/직접 촬영을 각각 별도 input으로 둔다 — 하나의 input에
+  // capture 속성을 넣으면(특히 iOS에서) 앨범 선택지가 사라지고 카메라만
+  // 바로 열리는 문제가 있어, 두 input을 분리해 각 버튼에 연결한다
+  const galleryInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
+  const replaceGalleryInputRef = useRef<HTMLInputElement>(null);
+  const replaceCameraInputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [replacing, setReplacing] = useState(false);
   const [settingPrimary, setSettingPrimary] = useState(false);
@@ -1905,7 +1910,18 @@ function StatusImageSection({
       </div>
 
       <input
-        ref={inputRef}
+        ref={galleryInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) handleFile(file);
+          e.target.value = "";
+        }}
+      />
+      <input
+        ref={cameraInputRef}
         type="file"
         accept="image/*"
         capture="environment"
@@ -1917,21 +1933,31 @@ function StatusImageSection({
         }}
       />
 
-      {/* 빈 업로드 슬롯(+ 추가 버튼)을 첫 칸에 항상 두고, 그 뒤로 등록된 사진을 나열 —
-          회원을 처음 등록했을 때는 이 슬롯 하나만 보인다 */}
-      <div className="grid grid-cols-3 gap-2">
+      {/* 업로드 칸 — 앨범 선택/직접 촬영을 분리된 버튼으로 명확히 구분.
+          회원을 처음 등록했을 때는 아래 썸네일 그리드 없이 이 두 버튼만 보인다 */}
+      <div className="grid grid-cols-2 gap-2">
         <button
-          onClick={() => inputRef.current?.click()}
+          onClick={() => galleryInputRef.current?.click()}
           disabled={uploading}
-          className="tap-haptic relative aspect-square rounded-xl flex flex-col items-center justify-center gap-1.5"
-          style={{ border: "1.5px dashed var(--pt-6)", background: "rgba(255,255,255,0.02)" }}
+          className="tap-haptic flex items-center justify-center gap-1.5 py-3 rounded-xl font-cond font-bold text-xs"
+          style={{ border: "1.5px dashed var(--pt-6)", background: "rgba(255,255,255,0.02)", color: "var(--ink-2)" }}
         >
-          {uploading ? <Loader2 size={18} className="animate-spin text-ink-3" /> : <Camera size={18} className="text-ink-3" />}
-          <span className="text-[10px] font-cond font-bold text-ink-3 leading-none">
-            {uploading ? "업로드 중..." : "사진 추가"}
-          </span>
+          {uploading ? <Loader2 size={15} className="animate-spin" /> : <ImagePlus size={15} />}
+          앨범에서 선택
         </button>
+        <button
+          onClick={() => cameraInputRef.current?.click()}
+          disabled={uploading}
+          className="tap-haptic flex items-center justify-center gap-1.5 py-3 rounded-xl font-cond font-bold text-xs"
+          style={{ border: "1.5px dashed var(--pt-6)", background: "rgba(255,255,255,0.02)", color: "var(--ink-2)" }}
+        >
+          {uploading ? <Loader2 size={15} className="animate-spin" /> : <Camera size={15} />}
+          직접 촬영
+        </button>
+      </div>
 
+      {sorted.length > 0 && (
+      <div className="grid grid-cols-3 gap-2">
         {sorted.map((img) => (
           <button
             key={img.id}
@@ -1964,6 +1990,7 @@ function StatusImageSection({
           </button>
         ))}
       </div>
+      )}
 
       {openImage && (
         <div
@@ -2006,7 +2033,18 @@ function StatusImageSection({
             )}
 
             <input
-              ref={replaceInputRef}
+              ref={replaceGalleryInputRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) handleReplace(file);
+                e.target.value = "";
+              }}
+            />
+            <input
+              ref={replaceCameraInputRef}
               type="file"
               accept="image/*"
               capture="environment"
@@ -2019,27 +2057,36 @@ function StatusImageSection({
             />
             <div className="flex gap-2">
               <button
-                onClick={() => replaceInputRef.current?.click()}
+                onClick={() => replaceGalleryInputRef.current?.click()}
                 disabled={replacing}
                 className="tap-haptic flex-1 flex items-center justify-center gap-1.5 py-2 rounded-xl font-cond font-bold text-xs"
                 style={{ background: "rgba(255,255,255,0.06)", color: "var(--ink-1)" }}
               >
-                {replacing ? <Loader2 size={13} className="animate-spin" /> : <Camera size={13} />}
-                {replacing ? "교체 중..." : "사진 교체"}
+                {replacing ? <Loader2 size={13} className="animate-spin" /> : <ImagePlus size={13} />}
+                {replacing ? "교체 중..." : "앨범으로 교체"}
               </button>
               <button
-                onClick={togglePrimary}
-                disabled={settingPrimary}
-                className="tap-haptic flex-1 py-2 rounded-xl font-cond font-bold text-xs"
-                style={
-                  openImage.is_primary
-                    ? { background: "rgba(211,255,82,0.12)", color: "var(--volt)", border: "1px solid var(--volt-glow-2)" }
-                    : { background: "rgba(255,255,255,0.06)", color: "var(--ink-1)" }
-                }
+                onClick={() => replaceCameraInputRef.current?.click()}
+                disabled={replacing}
+                className="tap-haptic w-11 flex items-center justify-center shrink-0 rounded-xl"
+                style={{ background: "rgba(255,255,255,0.06)", color: "var(--ink-1)" }}
+                title="촬영으로 교체"
               >
-                {settingPrimary ? "변경 중..." : openImage.is_primary ? "대표 해제" : "대표로 지정"}
+                <Camera size={14} />
               </button>
             </div>
+            <button
+              onClick={togglePrimary}
+              disabled={settingPrimary}
+              className="tap-haptic py-2 rounded-xl font-cond font-bold text-xs"
+              style={
+                openImage.is_primary
+                  ? { background: "rgba(211,255,82,0.12)", color: "var(--volt)", border: "1px solid var(--volt-glow-2)" }
+                  : { background: "rgba(255,255,255,0.06)", color: "var(--ink-1)" }
+              }
+            >
+              {settingPrimary ? "변경 중..." : openImage.is_primary ? "대표 해제" : "대표로 지정"}
+            </button>
 
             <div className="flex flex-col gap-2">
               <label className="text-[9px] font-cond text-ink-3 uppercase leading-none">촬영일</label>
