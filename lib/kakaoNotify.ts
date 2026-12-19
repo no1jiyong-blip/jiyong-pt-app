@@ -6,6 +6,8 @@
    채우면 된다 — 이 함수를 호출하는 쪽(UI)은 바꿀 필요 없음.
    ════════════════════════════════════════════════════════════ */
 
+import { supabase } from "@/lib/supabase";
+
 export type KakaoNotifyType = "day_before" | "same_day_complete";
 
 export interface KakaoMessageParams {
@@ -49,4 +51,24 @@ export async function sendKakaoNotification(
   _memberId: string
 ): Promise<{ ok: boolean; error?: string }> {
   return { ok: false, error: "알림톡 발송 API가 아직 연동되지 않았습니다" };
+}
+
+/**
+ * "문구 복사" 버튼을 눌렀을 때 notification_logs에 status='copied'로 한 줄
+ * 남긴다. 나중에 실제 발송 API를 연동하면 sendKakaoNotification() 안에서
+ * 같은 테이블에 status='sent'|'failed'로 기록하면 되므로, 조회 화면은
+ * 이 테이블 하나만 보면 된다.
+ */
+export async function recordCopiedNotification(
+  memberId: string,
+  type: KakaoNotifyType,
+  message: string
+): Promise<void> {
+  await supabase.from("notification_logs").insert({
+    member_id: memberId,
+    notify_type: type,
+    channel: "kakao",
+    status: "copied",
+    message,
+  });
 }

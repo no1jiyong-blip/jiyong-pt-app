@@ -11,11 +11,12 @@
 2. `schema.sql` 전체 내용을 붙여넣고 **Run**
 3. 여러 번 실행해도 안전합니다 (전부 `IF NOT EXISTS` 처리됨 — 데이터 삭제 없음)
 
-## 포함된 테이블 (12개)
+## 포함된 테이블 (13개)
 
 `members`, `users`, `sessions`, `exercise_records`, `homework`,
 `personal_logs`, `benchmark_data`, `session_quality`, `body_measurements`,
-`registration_events`, `member_adjustment_logs`, `member_status_images`
+`registration_events`, `member_adjustment_logs`, `member_status_images`,
+`notification_logs`
 
 `member_status_images`는 실제 이미지 파일을 담지 않고 Supabase Storage의
 `member-status-images` 버킷(비공개) 경로만 저장합니다 — 이 버킷도

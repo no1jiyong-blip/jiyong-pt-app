@@ -29,8 +29,9 @@ export interface Member {
   program_track: "rehab_senior" | "strength";
   // 수강 만료일 — 미설정(null) 가능, 설정 시 D-day/임박 표시에 사용
   membership_end_date: string | null;
-  // 운동 목표 및 방향성 — 한 줄 goal과 별개의 여러 줄 메모
+  // 운동 목표 및 방향성 — 한 줄 goal과 별개의 여러 줄 메모 (단기/장기 구분)
   goal_direction: string | null;
+  goal_direction_long: string | null;
   // 카톡 알림 설정 — 실제 발송 API 연동 전까지는 켜져 있어도 전송되지 않음
   notify_day_before: boolean;
   notify_same_day_complete: boolean;
@@ -139,6 +140,19 @@ export interface MemberStatusImage {
   storage_path: string;
   captured_at: string;
   memo: string | null;
+  created_at: string;
+}
+
+/* 카톡 알림 문구 발송/복사 로그 — 1단계(현재)는 "문구 복사" 버튼을 누를 때마다
+   status='copied'로 기록된다. 알림톡 API/웹훅을 연동하면 같은 테이블에
+   status='sent'|'failed'로 실제 발송 결과를 남기면 된다 */
+export interface NotificationLog {
+  id: string;
+  member_id: string;
+  notify_type: "day_before" | "same_day_complete";
+  channel: string;
+  status: "copied" | "pending" | "sent" | "failed";
+  message: string;
   created_at: string;
 }
 

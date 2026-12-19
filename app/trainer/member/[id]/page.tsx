@@ -6,6 +6,7 @@ import {
   ArrowLeft, Plus, Save, CheckCircle2, Check,
   Loader2, KeyRound, X as XIcon, ChevronLeft, ChevronRight,
   Pencil, Trash2, Pause, Copy, Camera, Image as ImageIcon,
+  Phone, MessageCircle,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { getCurrentUser } from "@/lib/auth";
@@ -16,7 +17,7 @@ import type {
 import { getAge } from "@/lib/types";
 import { formatKoreanDate, getTodayISO, daysUntilISO, addDaysISO } from "@/lib/utils";
 import { parseMemo } from "@/lib/workoutMemo";
-import { buildKakaoMessage, type KakaoNotifyType } from "@/lib/kakaoNotify";
+import { buildKakaoMessage, recordCopiedNotification, type KakaoNotifyType } from "@/lib/kakaoNotify";
 import { uploadMemberStatusImage, getMemberStatusImageUrl, deleteMemberStatusImage } from "@/lib/statusImageStorage";
 import { Input } from "@/components/ui/input";
 import { ResetMemberPasswordModal } from "@/components/trainer/ResetMemberPasswordModal";
@@ -27,6 +28,13 @@ const FEELING_LABEL: Record<string, string> = {
   light: "가볍게 풀음",
   barely: "겨우 해냄",
 };
+
+type Segment = "calendar" | "crm" | "info";
+const SEGMENTS: { key: Segment; label: string }[] = [
+  { key: "calendar", label: "캘린더·출석" },
+  { key: "crm", label: "등록·정산" },
+  { key: "info", label: "정보·CS" },
+];
 
 export default function TrainerMemberDetailPage({
   params,
@@ -45,6 +53,8 @@ export default function TrainerMemberDetailPage({
   const [adjustmentLogs, setAdjustmentLogs] = useState<MemberAdjustmentLog[]>([]);
   const [statusImages, setStatusImages] = useState<MemberStatusImage[]>([]);
   const [showSessionEdit, setShowSessionEdit] = useState(false);
+  const [showResetPassword, setShowResetPassword] = useState(false);
+  const [segment, setSegment] = useState<Segment>("calendar");
 
   const loadData = useCallback(async () => {
     const [{ data: m }, { data: s }, { data: pl }, { data: re }, { data: al }, { data: si }] =
@@ -102,83 +112,70 @@ export default function TrainerMemberDetailPage({
   }
 
   // 진행/잔여는 member.used_sessions(수동 조정 가능한 저장값)가 아니라 실제
-  // sessions 레코드(완료 처리된 건수)로 통일 계산 — 세션 관리와 캘린더 출석
-  // 요약이 서로 다른 모수를 참조해 숫자가 어긋나는 문제를 구조적으로 막는다.
+  // sessions 레코드(완료 처리된 건수)로 통일 계산 — 세그먼트가 나뉘어도
+  // 상단 헤더·등록·정산·캘린더 세 곳이 전부 같은 숫자를 참조하게 한다.
   const completedSessionsCount = sessions.filter((s) => s.status === "completed").length;
   const remaining = Math.max(member.total_sessions - completedSessionsCount, 0);
 
   return (
     <main className="min-h-screen bg-pt-0 pb-24">
-      <div className="pt-container">
-        {/* 상단 헤더 */}
-        <header className="px-5 pt-10 pb-2 flex items-center gap-3 safe-pt">
-          <button
-            onClick={() => router.back()}
-            className="tap-haptic w-11 h-11 rounded-full bg-pt-3 flex items-center justify-center text-ink-1 hover:bg-pt-4 shrink-0"
-          >
-            <ArrowLeft size={18} />
-          </button>
-          <div className="flex-1 min-w-0">
-            <h1 className="font-display text-2xl text-ink-0 tracking-wider leading-none truncate">
-              {member.name}
-            </h1>
-          </div>
-          {/* 잔여 세션 배지 — 탭하면 세션 수정 모달. 평소엔 절제된 중립 톤,
-              임박(3회 이하)일 때만 경고색으로 눈에 띄게 */}
-          <button
-            onClick={() => setShowSessionEdit(true)}
-            className="tap-haptic flex flex-col items-center gap-0.5 shrink-0 px-3 py-2 rounded-xl"
-            style={{
-              background: remaining <= 3 ? "rgba(255,59,59,0.10)" : "var(--pt-3)",
-              border: `1px solid ${remaining <= 3 ? "rgba(255,59,59,0.4)" : "var(--pt-5)"}`,
-            }}
-          >
-            <p
-              className="font-display leading-none tabular-nums"
-              style={{
-                fontSize: 22,
-                color: remaining <= 3 ? "var(--danger)" : "var(--ink-0)",
-              }}
-            >
-              {remaining}
-            </p>
-            <p className="text-[9px] font-cond text-ink-3 leading-none">잔여</p>
-          </button>
-        </header>
+      <MemberHeader
+        member={member}
+        remaining={remaining}
+        segment={segment}
+        onChangeSegment={setSegment}
+        onBack={() => router.back()}
+        onOpenSessionEdit={() => setShowSessionEdit(true)}
+        onUpdate={loadData}
+      />
 
-        {/* CRM(등록·결제 이력) → 세션 관리 → 홀딩·회차 조정 이력 → 캘린더(출석 요약·기록)
-            → 카톡 알림 설정 → 회원 정보·CS → 상태 이미지 */}
-        <div className="mt-6 flex flex-col gap-9">
-          <RegistrationHistorySection
-            memberId={id}
-            member={member}
-            registrationEvents={registrationEvents}
-            onUpdate={loadData}
-          />
-          <SessionSection
-            member={member}
-            completedSessionsCount={completedSessionsCount}
-            personalLogs={personalLogs}
-            onUpdate={loadData}
-            onOpenSessionEdit={() => setShowSessionEdit(true)}
-          />
-          <AdjustmentLogSection
-            memberId={id}
-            member={member}
-            logs={adjustmentLogs}
-            onUpdate={loadData}
-          />
-          <MemberCalendarSection
-            memberId={id}
-            member={member}
-            completedSessionsCount={completedSessionsCount}
-            sessions={sessions}
-            recordsBySession={recordsBySession}
-            onUpdate={loadData}
-          />
-          <NotificationSection member={member} sessions={sessions} onUpdate={loadData} />
-          <ProfileSection member={member} onUpdate={loadData} />
-          <StatusImageSection memberId={id} images={statusImages} onUpdate={loadData} />
+      <div className="pt-container">
+        <div className="mt-5 flex flex-col gap-9">
+          {segment === "calendar" && (
+            <MemberCalendarSection
+              memberId={id}
+              member={member}
+              completedSessionsCount={completedSessionsCount}
+              sessions={sessions}
+              recordsBySession={recordsBySession}
+              onUpdate={loadData}
+            />
+          )}
+
+          {segment === "crm" && (
+            <>
+              <RegistrationHistorySection
+                memberId={id}
+                member={member}
+                completedSessionsCount={completedSessionsCount}
+                registrationEvents={registrationEvents}
+                onUpdate={loadData}
+              />
+              <AdjustmentLogSection
+                memberId={id}
+                member={member}
+                logs={adjustmentLogs}
+                onUpdate={loadData}
+              />
+            </>
+          )}
+
+          {segment === "info" && (
+            <>
+              <ProfileSection member={member} personalLogs={personalLogs} onUpdate={loadData} />
+              <StatusImageSection memberId={id} images={statusImages} onUpdate={loadData} />
+
+              <section className="px-5">
+                <button
+                  onClick={() => setShowResetPassword(true)}
+                  className="tap-haptic w-full flex items-center justify-center gap-1.5 py-3 text-xs font-cond font-semibold text-ink-3 hover:text-ink-1 transition-colors"
+                >
+                  <KeyRound size={12} />
+                  비밀번호 재설정
+                </button>
+              </section>
+            </>
+          )}
         </div>
       </div>
 
@@ -191,7 +188,131 @@ export default function TrainerMemberDetailPage({
           onSaved={loadData}
         />
       )}
+
+      {showResetPassword && (
+        <ResetMemberPasswordModal
+          memberId={member.id}
+          memberName={member.name}
+          onClose={() => setShowResetPassword(false)}
+        />
+      )}
     </main>
+  );
+}
+
+/* ════════════════════════════════════════════════════════════════
+   상단 고정 헤더 — 이름/트랙, 잔여+회차 충전·조정, 수강기간(읽기 전용,
+   비어 있으면 "미설정"), 3개 세그먼트 탭. 스크롤해도 항상 보인다.
+   ════════════════════════════════════════════════════════════════ */
+function MemberHeader({
+  member, remaining, segment, onChangeSegment, onBack, onOpenSessionEdit, onUpdate,
+}: {
+  member: Member;
+  remaining: number;
+  segment: Segment;
+  onChangeSegment: (s: Segment) => void;
+  onBack: () => void;
+  onOpenSessionEdit: () => void;
+  onUpdate: () => void;
+}) {
+  const [savingTrack, setSavingTrack] = useState(false);
+
+  const toggleTrack = async () => {
+    if (savingTrack) return;
+    const next: Member["program_track"] = member.program_track === "rehab_senior" ? "strength" : "rehab_senior";
+    setSavingTrack(true);
+    const { error } = await supabase.from("members").update({ program_track: next }).eq("id", member.id);
+    setSavingTrack(false);
+    if (error) { alert(`변경 실패: ${error.message}`); return; }
+    onUpdate();
+  };
+
+  const dLeft = member.membership_end_date ? daysUntilISO(member.membership_end_date) : null;
+  const expiryLabel =
+    dLeft === null ? null
+    : dLeft < 0 ? `만료 ${Math.abs(dLeft)}일 지남`
+    : dLeft === 0 ? "오늘 만료"
+    : `D-${dLeft}`;
+  const expiryImminent = dLeft !== null && dLeft <= 7;
+
+  return (
+    <header
+      className="sticky top-0 z-30"
+      style={{ background: "rgba(5,5,5,0.92)", backdropFilter: "blur(16px)", borderBottom: "1px solid rgba(255,255,255,0.06)" }}
+    >
+      <div className="pt-container">
+        <div className="px-5 pt-10 pb-2 flex items-center gap-3 safe-pt">
+          <button
+            onClick={onBack}
+            className="tap-haptic w-10 h-10 rounded-full bg-pt-3 flex items-center justify-center text-ink-1 hover:bg-pt-4 shrink-0"
+          >
+            <ArrowLeft size={17} />
+          </button>
+          <div className="flex-1 min-w-0 flex items-center gap-2">
+            <h1 className="font-display text-xl text-ink-0 tracking-wider leading-none truncate">
+              {member.name}
+            </h1>
+            <button
+              onClick={toggleTrack}
+              disabled={savingTrack}
+              className="tap-haptic shrink-0 px-2 py-1 rounded-md font-cond font-bold text-[10px] leading-none"
+              style={
+                member.program_track === "rehab_senior"
+                  ? { background: "rgba(255,255,255,0.06)", color: "var(--ink-2)" }
+                  : { background: "rgba(211,255,82,0.1)", color: "var(--volt)" }
+              }
+            >
+              {member.program_track === "rehab_senior" ? "시니어·재활" : "근력"}
+            </button>
+          </div>
+          <button
+            onClick={onOpenSessionEdit}
+            className="tap-haptic flex items-center gap-2 pl-3 pr-2.5 py-1.5 rounded-full shrink-0"
+            style={{
+              background: remaining <= 3 ? "rgba(255,59,59,0.10)" : "var(--pt-3)",
+              border: `1px solid ${remaining <= 3 ? "rgba(255,59,59,0.4)" : "var(--pt-5)"}`,
+            }}
+          >
+            <span
+              className="font-cond font-bold text-sm tabular-nums leading-none"
+              style={{ color: remaining <= 3 ? "var(--danger)" : "var(--ink-0)" }}
+            >
+              {remaining}회 남음
+            </span>
+            <span className="text-[10px] font-cond text-ink-3 leading-none">충전·조정</span>
+          </button>
+        </div>
+
+        <div className="px-5 pb-3 flex items-center justify-between gap-3">
+          <p className="text-[11px] font-cond text-ink-3 tabular-nums leading-none">
+            {member.start_date ?? "시작일 미설정"} ~ {member.membership_end_date ?? "만료일 미설정"}
+          </p>
+          {expiryLabel && (
+            <span
+              className="font-cond font-bold text-[11px] leading-none shrink-0"
+              style={{ color: expiryImminent ? "var(--danger)" : "var(--ink-3)" }}
+            >
+              {expiryLabel}
+            </span>
+          )}
+        </div>
+
+        <div className="px-5 pb-3">
+          <div className="flex p-1 gap-1 rounded-xl" style={{ background: "var(--pt-2)" }}>
+            {SEGMENTS.map((s) => (
+              <button
+                key={s.key}
+                onClick={() => onChangeSegment(s.key)}
+                className="tap-haptic flex-1 py-2 rounded-lg font-cond font-bold text-xs leading-none transition-colors"
+                style={segment === s.key ? { background: "var(--ink-0)", color: "var(--pt-0)" } : { color: "var(--ink-3)" }}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+    </header>
   );
 }
 
@@ -230,15 +351,16 @@ const SETTLEMENT_STATUS_LABEL: Record<RegistrationEvent["settlement_status"], st
 };
 
 /* ════════════════════════════════════════════════════════════════
-   CRM — 등록·결제 이력: 결제일/등록 회차/수강기간/신규·재등록 구분/결제
-   금액·수단/정산 상태/메모를 이력으로 보고, 새 등록·재등록을 추가하면
-   총 등록 회차·수강기간에도 반영
+   [등록·정산] CRM — 등록·결제 이력: 결제일/등록 회차/수강기간/신규·재등록
+   구분/결제 금액·수단/정산 상태/메모를 이력으로 보고, 새 등록·재등록을
+   추가하면 총 등록 회차·수강기간에도 반영
    ════════════════════════════════════════════════════════════════ */
 function RegistrationHistorySection({
-  memberId, member, registrationEvents, onUpdate,
+  memberId, member, completedSessionsCount, registrationEvents, onUpdate,
 }: {
   memberId: string;
   member: Member;
+  completedSessionsCount: number;
   registrationEvents: RegistrationEvent[];
   onUpdate: () => void;
 }) {
@@ -263,6 +385,11 @@ function RegistrationHistorySection({
   const unpaidAmount = sorted
     .filter((ev) => ev.settlement_status === "unpaid")
     .reduce((sum, ev) => sum + (ev.amount ?? 0), 0);
+
+  const remaining = Math.max(member.total_sessions - completedSessionsCount, 0);
+  const progressPct = member.total_sessions > 0
+    ? Math.min(100, Math.max(0, Math.round((completedSessionsCount / member.total_sessions) * 100)))
+    : 0;
 
   const resetForm = () => {
     setEditingEvent(null);
@@ -428,6 +555,15 @@ function RegistrationHistorySection({
         </button>
       </div>
 
+      {/* 세션 현황 — 헤더 "잔여"·수강기간과 동일한 모수(completedSessionsCount)를
+          그대로 써서 등록 이력과 절대 어긋나지 않게 한다 */}
+      <div className="flex items-center justify-between gap-3 text-[11px] font-cond text-ink-3 leading-none">
+        <span>진행 <b className="text-ink-1 tabular-nums">{completedSessionsCount}</b>회</span>
+        <span>전체 <b className="text-ink-1 tabular-nums">{member.total_sessions}</b>회</span>
+        <span>잔여 <b className="text-ink-1 tabular-nums">{remaining}</b>회</span>
+        <span>진행률 <b className="text-ink-1 tabular-nums">{progressPct}%</b></span>
+      </div>
+
       {/* 누적 등록·결제 요약 */}
       <div className="grid grid-cols-2 gap-2">
         <div className="rounded-xl flex items-center justify-between px-3.5 py-3" style={{ background: "#141414", border: "1px solid rgba(255,255,255,0.06)" }}>
@@ -571,7 +707,7 @@ function RegistrationHistorySection({
           </div>
           {editingEvent && (
             <p className="text-[10px] font-cond text-ink-4 leading-relaxed -mt-2">
-              수정 시 수강기간은 현재 회원 정보에 자동 반영되지 않습니다 — 필요하면 세션 관리에서 직접 저장해 주세요.
+              수정 시 수강기간은 현재 회원 정보에 자동 반영되지 않습니다 — 필요하면 아래 "홀딩·기간 변경"에서 직접 고쳐 주세요.
             </p>
           )}
 
@@ -662,188 +798,15 @@ function RegistrationHistorySection({
   );
 }
 
-/* ════════════════════════════════════════════════════════════════
-   세션 관리 — 잔여/진행/전체/진행률(음수·100% 초과 없이 안전하게 분리 표기),
-   수강기간, 트랙
-   ════════════════════════════════════════════════════════════════ */
-function SessionSection({
-  member, completedSessionsCount, personalLogs, onUpdate, onOpenSessionEdit,
-}: {
-  member: Member;
-  completedSessionsCount: number;
-  personalLogs: PersonalLog[];
-  onUpdate: () => void;
-  onOpenSessionEdit: () => void;
-}) {
-  const [programTrack, setProgramTrack] = useState(member.program_track);
-  const [savingTrack, setSavingTrack] = useState(false);
-  const [startDate, setStartDate] = useState(member.start_date ?? "");
-  const [endDate, setEndDate] = useState(member.membership_end_date ?? "");
-  const [savingPeriod, setSavingPeriod] = useState(false);
-
-  // member prop이 바뀌면 (onUpdate 후) local state 동기화
-  useEffect(() => {
-    setProgramTrack(member.program_track);
-    setStartDate(member.start_date ?? "");
-    setEndDate(member.membership_end_date ?? "");
-  }, [member.program_track, member.start_date, member.membership_end_date]);
-
-  const changeProgramTrack = async () => {
-    if (savingTrack) return;
-    const next: Member["program_track"] = programTrack === "rehab_senior" ? "strength" : "rehab_senior";
-    setSavingTrack(true);
-    const { error } = await supabase
-      .from("members")
-      .update({ program_track: next })
-      .eq("id", member.id);
-    setSavingTrack(false);
-    if (error) { alert(`변경 실패: ${error.message}`); return; }
-    setProgramTrack(next);
-    onUpdate();
-  };
-
-  const savePeriod = async () => {
-    setSavingPeriod(true);
-    const { error } = await supabase
-      .from("members")
-      .update({ start_date: startDate || null, membership_end_date: endDate || null })
-      .eq("id", member.id);
-    setSavingPeriod(false);
-    if (error) { alert(`저장 실패: ${error.message}`); return; }
-    onUpdate();
-  };
-  const periodChanged = startDate !== (member.start_date ?? "") || endDate !== (member.membership_end_date ?? "");
-
-  const dLeft = member.membership_end_date ? daysUntilISO(member.membership_end_date) : null;
-  const expiryLabel =
-    dLeft === null ? null
-    : dLeft < 0 ? `만료 ${Math.abs(dLeft)}일 지남`
-    : dLeft === 0 ? "오늘 만료"
-    : `D-${dLeft}`;
-  const expiryImminent = dLeft !== null && dLeft <= 7;
-
-  // 진행 = 실제 완료 세션 수(completedSessionsCount, 캘린더 출석 요약과 동일한
-  // 값을 그대로 전달받아 사용 — 두 섹션의 숫자가 서로 어긋나지 않는다).
-  // 잔여/진행률은 0~100 범위로 클램프해 음수·100% 초과 표기가 나지 않도록 방어.
-  const remaining = Math.max(member.total_sessions - completedSessionsCount, 0);
-  const progressPct = member.total_sessions > 0
-    ? Math.min(100, Math.max(0, Math.round((completedSessionsCount / member.total_sessions) * 100)))
-    : 0;
-
-  const recentConditionLog = personalLogs.find((l) => l.memo);
-  const recentCondition = recentConditionLog ? parseMemo(recentConditionLog.memo) : null;
-
-  return (
-    <section className="px-5 flex flex-col gap-4">
-      <h2 className="font-cond font-bold text-ink-0" style={{ fontSize: 17 }}>
-        세션 관리
-      </h2>
-
-      <div className="flex flex-col gap-5">
-        {/* 잔여 — 가장 크게, 진행/전체/진행률은 각각 명확히 분리 표기 */}
-        <div className="flex flex-col gap-3">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-baseline gap-1.5">
-              <span className="font-display text-ink-0 tabular-nums leading-none" style={{ fontSize: 30 }}>
-                {remaining}
-              </span>
-              <span className="text-ink-3 font-cond text-sm">회 남음</span>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                onClick={changeProgramTrack}
-                disabled={savingTrack}
-                className="tap-haptic inline-flex items-center gap-1 px-2 py-1 rounded-md font-cond font-bold text-[10px] leading-none"
-                style={
-                  programTrack === "rehab_senior"
-                    ? { background: "rgba(255,255,255,0.06)", color: "var(--ink-2)" }
-                    : { background: "rgba(211,255,82,0.1)", color: "var(--volt)" }
-                }
-              >
-                {programTrack === "rehab_senior" ? "시니어·재활" : "근력·퍼포먼스"}
-              </button>
-              <button
-                onClick={onOpenSessionEdit}
-                className="tap-haptic px-3 py-1.5 rounded-lg font-cond font-bold text-[11px] leading-none"
-                style={{ background: "var(--pt-3)", color: "var(--ink-1)" }}
-              >
-                회차 충전·조정
-              </button>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-4 text-[11px] font-cond text-ink-3 leading-none">
-            <span>진행 <b className="text-ink-1 tabular-nums">{completedSessionsCount}</b>회</span>
-            <span>전체 <b className="text-ink-1 tabular-nums">{member.total_sessions}</b>회</span>
-            <span>진행률 <b className="text-ink-1 tabular-nums">{progressPct}%</b></span>
-          </div>
-          <div className="progress-track" style={{ height: 5 }}>
-            <div className="progress-fill" style={{ width: `${progressPct}%` }} />
-          </div>
-
-          {recentCondition && (recentCondition.feeling || recentCondition.painAreas.length > 0) && (
-            <div className="flex items-center gap-3 flex-wrap text-[11px] font-cond text-ink-3 leading-none">
-              {recentCondition.feeling && (
-                <span>
-                  최근 컨디션 <b className="text-ink-1">{FEELING_LABEL[recentCondition.feeling] ?? recentCondition.feeling}</b>
-                </span>
-              )}
-              {recentCondition.painAreas.length > 0 && (
-                <span style={{ color: "var(--warn)" }}>불편: {recentCondition.painAreas.join("·")}</span>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* 수강 기간 — 시작일·만료일 함께 수정, 만료일엔 D-day/임박 표시 */}
-        <div className="flex flex-col gap-2">
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-ink-3 font-cond text-sm shrink-0">수강 기간</span>
-            {expiryLabel && (
-              <span
-                className="font-cond font-bold text-[11px] leading-none"
-                style={{ color: expiryImminent ? "var(--danger)" : "var(--ink-3)" }}
-              >
-                {expiryLabel}
-              </span>
-            )}
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <div className="flex flex-col gap-1 min-w-0">
-              <label className="text-[9px] font-cond text-ink-4 uppercase leading-none">시작일</label>
-              <DateField value={startDate} onChange={setStartDate} placeholder="시작일 선택" />
-            </div>
-            <div className="flex flex-col gap-1 min-w-0">
-              <label className="text-[9px] font-cond text-ink-4 uppercase leading-none">만료일</label>
-              <DateField value={endDate} onChange={setEndDate} placeholder="만료일 선택" />
-            </div>
-          </div>
-          {periodChanged && (
-            <button
-              onClick={savePeriod}
-              disabled={savingPeriod}
-              className="tap-haptic px-3 py-2.5 rounded-xl font-cond font-bold text-xs disabled:opacity-40"
-              style={{ background: "rgba(211,255,82,0.1)", color: "var(--volt)", border: "1px solid var(--volt-glow-2)" }}
-            >
-              {savingPeriod ? "저장 중..." : "저장"}
-            </button>
-          )}
-        </div>
-      </div>
-    </section>
-  );
-}
-
 const ADJUSTMENT_KIND_LABEL: Record<MemberAdjustmentLog["kind"], string> = {
   hold: "홀딩",
   session_adjust: "회차 조정",
 };
 
 /* ════════════════════════════════════════════════════════════════
-   홀딩 · 회차 조정 이력 — "회차 충전·조정"(SessionEditModal)에서의 수동
-   조정과, 여기서 등록하는 홀딩(수강기간 연장)을 변경일·유형·변경값·사유로
-   기록해 조회만 하는 감사 로그 (수정 가능한 쪽은 세션 관리/CRM 쪽 값들이고,
-   이 로그 자체는 "무슨 일이 있었는지"를 남기는 용도라 추가만 가능)
+   [등록·정산] 홀딩 · 회차 조정 이력 — "회차 충전·조정"(헤더→SessionEditModal)
+   에서의 수동 조정과, 여기서 모달로 등록하는 홀딩/기간 변경을 변경일·유형·
+   변경값·사유로 기록해 조회만 하는 감사 로그
    ════════════════════════════════════════════════════════════════ */
 function AdjustmentLogSection({
   memberId, member, logs, onUpdate,
@@ -854,43 +817,7 @@ function AdjustmentLogSection({
   onUpdate: () => void;
 }) {
   const [showHold, setShowHold] = useState(false);
-  const [holdDays, setHoldDays] = useState("7");
-  const [holdReason, setHoldReason] = useState("");
-  const [saving, setSaving] = useState(false);
-
   const sorted = [...logs].sort((a, b) => b.log_date.localeCompare(a.log_date));
-
-  const registerHold = async () => {
-    const days = Number(holdDays);
-    if (!days || days <= 0) { alert("연장할 일수를 입력해 주세요."); return; }
-    setSaving(true);
-
-    const oldEnd = member.membership_end_date;
-    const newEnd = addDaysISO(oldEnd ?? getTodayISO(), days);
-
-    const { error: memberError } = await supabase
-      .from("members")
-      .update({ membership_end_date: newEnd })
-      .eq("id", memberId);
-    if (memberError) {
-      setSaving(false);
-      alert(`저장 실패: ${memberError.message}`);
-      return;
-    }
-
-    await supabase.from("member_adjustment_logs").insert({
-      member_id: memberId,
-      kind: "hold",
-      change_value: `만료일 ${oldEnd ?? "미설정"} → ${newEnd} (+${days}일 홀딩)`,
-      reason: holdReason.trim() || null,
-    });
-
-    setSaving(false);
-    setShowHold(false);
-    setHoldDays("7");
-    setHoldReason("");
-    onUpdate();
-  };
 
   return (
     <section className="px-5 flex flex-col gap-4">
@@ -899,44 +826,14 @@ function AdjustmentLogSection({
           홀딩 · 회차 조정 이력
         </h2>
         <button
-          onClick={() => setShowHold((v) => !v)}
+          onClick={() => setShowHold(true)}
           className="tap-haptic flex items-center gap-1 px-3 py-1.5 rounded-full font-cond font-bold text-[11px] leading-none shrink-0"
           style={{ background: "rgba(255,255,255,0.06)", color: "var(--ink-1)" }}
         >
           <Pause size={12} />
-          {showHold ? "취소" : "홀딩 등록"}
+          홀딩·기간 변경
         </button>
       </div>
-
-      {showHold && (
-        <div className="pt-card flex flex-col gap-4 anim-fade-slide" style={{ padding: 20 }}>
-          <p className="text-[10px] font-cond text-ink-3 leading-relaxed">
-            현재 만료일({member.membership_end_date ?? "미설정"})에서 입력한 일수만큼 뒤로 연장합니다.
-          </p>
-          <div className="flex flex-col gap-2">
-            <label className="text-[9px] font-cond text-ink-3 uppercase leading-none">연장 일수</label>
-            <input
-              type="number"
-              inputMode="numeric"
-              value={holdDays}
-              onChange={(e) => setHoldDays(e.target.value)}
-              className="pt-input text-center"
-              style={{ fontSize: 18 }}
-            />
-          </div>
-          <div className="flex flex-col gap-2">
-            <label className="text-[9px] font-cond text-ink-3 uppercase leading-none">사유</label>
-            <Input
-              placeholder="예: 부상으로 2주 홀딩"
-              value={holdReason}
-              onChange={(e) => setHoldReason(e.target.value)}
-            />
-          </div>
-          <button onClick={registerHold} disabled={saving} className="btn-volt" style={{ minHeight: 48 }}>
-            {saving ? "저장 중..." : "홀딩 등록"}
-          </button>
-        </div>
-      )}
 
       {sorted.length === 0 ? (
         <p className="text-ink-3 text-sm font-cond text-center py-4">홀딩·회차 조정 이력이 없습니다</p>
@@ -965,12 +862,169 @@ function AdjustmentLogSection({
           </div>
         </div>
       )}
+
+      {showHold && (
+        <HoldModal
+          memberId={memberId}
+          member={member}
+          onClose={() => setShowHold(false)}
+          onSaved={onUpdate}
+        />
+      )}
     </section>
   );
 }
 
+/* 홀딩(만료일을 N일 연장) 또는 수강기간 직접 수정을 한 바텀시트에서 처리.
+   둘 중 하나만 쓰면 되고, 저장하면 member_adjustment_logs에 기록이 남는다 */
+function HoldModal({
+  memberId, member, onClose, onSaved,
+}: {
+  memberId: string;
+  member: Member;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [mode, setMode] = useState<"extend" | "direct">("extend");
+  const [extendDays, setExtendDays] = useState("7");
+  const [directStart, setDirectStart] = useState(member.start_date ?? "");
+  const [directEnd, setDirectEnd] = useState(member.membership_end_date ?? "");
+  const [reason, setReason] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const save = async () => {
+    setSaving(true);
+
+    if (mode === "extend") {
+      const days = Number(extendDays);
+      if (!days || days <= 0) { setSaving(false); alert("연장할 일수를 입력해 주세요."); return; }
+      const oldEnd = member.membership_end_date;
+      const newEnd = addDaysISO(oldEnd ?? getTodayISO(), days);
+
+      const { error } = await supabase.from("members").update({ membership_end_date: newEnd }).eq("id", memberId);
+      if (error) { setSaving(false); alert(`저장 실패: ${error.message}`); return; }
+
+      await supabase.from("member_adjustment_logs").insert({
+        member_id: memberId,
+        kind: "hold",
+        change_value: `만료일 ${oldEnd ?? "미설정"} → ${newEnd} (+${days}일 홀딩)`,
+        reason: reason.trim() || null,
+      });
+    } else {
+      const startChanged = directStart !== (member.start_date ?? "");
+      const endChanged = directEnd !== (member.membership_end_date ?? "");
+      if (!startChanged && !endChanged) { setSaving(false); alert("바뀐 날짜가 없습니다."); return; }
+
+      const { error } = await supabase
+        .from("members")
+        .update({ start_date: directStart || null, membership_end_date: directEnd || null })
+        .eq("id", memberId);
+      if (error) { setSaving(false); alert(`저장 실패: ${error.message}`); return; }
+
+      const parts: string[] = [];
+      if (startChanged) parts.push(`시작일 ${member.start_date ?? "미설정"} → ${directStart || "미설정"}`);
+      if (endChanged) parts.push(`만료일 ${member.membership_end_date ?? "미설정"} → ${directEnd || "미설정"}`);
+      await supabase.from("member_adjustment_logs").insert({
+        member_id: memberId,
+        kind: "hold",
+        change_value: parts.join(", "),
+        reason: reason.trim() || null,
+      });
+    }
+
+    setSaving(false);
+    onSaved();
+    onClose();
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/85 backdrop-blur-sm"
+      onClick={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <div
+        className="w-full md:max-w-md bg-pt-3 anim-fade-slide flex flex-col gap-5 p-7 safe-pb"
+        style={{ border: "1px solid var(--volt-glow-2)", borderRadius: "24px 24px 0 0" }}
+      >
+        <div className="flex items-center justify-between gap-3">
+          <h3 className="font-display text-2xl text-ink-0 tracking-wider leading-none">홀딩 · 기간 변경</h3>
+          <button
+            onClick={onClose}
+            className="tap-haptic w-9 h-9 rounded-full flex items-center justify-center text-ink-3 hover:text-ink-0 hover:bg-pt-4"
+          >
+            <XIcon size={16} />
+          </button>
+        </div>
+
+        <div className="flex gap-2">
+          {([
+            { key: "extend" as const, label: "연장 일수로" },
+            { key: "direct" as const, label: "날짜 직접 입력" },
+          ]).map((m) => (
+            <button
+              key={m.key}
+              onClick={() => setMode(m.key)}
+              className="tap-haptic flex-1 py-2 rounded-xl font-cond font-bold text-xs"
+              style={
+                mode === m.key
+                  ? { background: "var(--volt)", color: "#000" }
+                  : { background: "var(--pt-4)", border: "1px solid var(--pt-5)", color: "var(--ink-2)" }
+              }
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+
+        {mode === "extend" ? (
+          <div className="flex flex-col gap-2">
+            <p className="text-[10px] font-cond text-ink-3 leading-relaxed">
+              현재 만료일({member.membership_end_date ?? "미설정"})에서 입력한 일수만큼 뒤로 연장합니다.
+            </p>
+            <label className="text-[10px] font-cond text-ink-3 uppercase tracking-wider leading-none">연장 일수</label>
+            <input
+              type="number"
+              inputMode="numeric"
+              value={extendDays}
+              onChange={(e) => setExtendDays(e.target.value)}
+              className="pt-input text-center font-display"
+              style={{ fontSize: 24 }}
+            />
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 gap-3">
+            <div className="flex flex-col gap-2 min-w-0">
+              <label className="text-[9px] font-cond text-ink-3 uppercase leading-none">시작일</label>
+              <DateField value={directStart} onChange={setDirectStart} placeholder="시작일 선택" />
+            </div>
+            <div className="flex flex-col gap-2 min-w-0">
+              <label className="text-[9px] font-cond text-ink-3 uppercase leading-none">만료일</label>
+              <DateField value={directEnd} onChange={setDirectEnd} placeholder="만료일 선택" />
+            </div>
+          </div>
+        )}
+
+        <div className="flex flex-col gap-2">
+          <label className="text-[10px] font-cond text-ink-3 uppercase tracking-wider leading-none">사유</label>
+          <Input
+            placeholder="예: 부상으로 2주 홀딩, 시작일 입력 실수 정정"
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+          />
+        </div>
+
+        <button onClick={save} disabled={saving} className="btn-volt" style={{ minHeight: 48 }}>
+          <Save size={14} />
+          {saving ? "저장 중..." : "저장"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /* ════════════════════════════════════════════════════════════════
-   캘린더 — 월별 출석/결석/취소/기록 현황 + 날짜 선택 시 상세 확인·관리
+   [캘린더·출석] 월별 출석/결석/취소/기록 현황 + 날짜 선택 시 상세 확인·관리
+   + 선택 날짜 카드 안의 카톡 알림(1단계) 토글·미리보기·복사
    ════════════════════════════════════════════════════════════════ */
 type DayStatus = "logged" | "unlogged" | "cancelled" | "scheduled";
 
@@ -1006,6 +1060,15 @@ function MemberCalendarSection({
   const [newTitle, setNewTitle] = useState("");
   const [savingSession, setSavingSession] = useState(false);
   const [completingId, setCompletingId] = useState<string | null>(null);
+
+  const [dayBefore, setDayBefore] = useState(member.notify_day_before);
+  const [sameDayComplete, setSameDayComplete] = useState(member.notify_same_day_complete);
+  const [copiedType, setCopiedType] = useState<KakaoNotifyType | null>(null);
+
+  useEffect(() => {
+    setDayBefore(member.notify_day_before);
+    setSameDayComplete(member.notify_same_day_complete);
+  }, [member.notify_day_before, member.notify_same_day_complete]);
 
   const year = current.getFullYear();
   const month = current.getMonth();
@@ -1043,11 +1106,12 @@ function MemberCalendarSection({
   const selectedList = (sessionsByDate.get(selectedDate) ?? [])
     .slice()
     .sort((a, b) => (a.time ?? "").localeCompare(b.time ?? ""));
+  const selectedSession = selectedList[0] ?? null;
 
   const isCurrentMonth = year === new Date().getFullYear() && month === new Date().getMonth();
 
-  // 개인 출석 요약 — 완료는 세션 관리와 동일한 completedSessionsCount를 그대로
-  // 사용해 두 섹션의 숫자가 항상 같은 모수로 일치하게 한다
+  // 개인 출석 요약 — 완료는 다른 세그먼트와 동일한 completedSessionsCount를
+  // 그대로 사용해 두 곳의 숫자가 항상 같은 모수로 일치하게 한다
   const cancelledCount = sessions.filter((s) => s.status === "cancelled").length;
   const decidedCount = completedSessionsCount + cancelledCount;
   const attendanceRate = decidedCount > 0 ? Math.round((completedSessionsCount / decidedCount) * 100) : null;
@@ -1086,6 +1150,44 @@ function MemberCalendarSection({
     }
     setCompletingId(null);
     onUpdate();
+  };
+
+  const toggleNotify = async (key: "notify_day_before" | "notify_same_day_complete", next: boolean) => {
+    if (key === "notify_day_before") setDayBefore(next); else setSameDayComplete(next);
+    const { error } = await supabase.from("members").update({ [key]: next }).eq("id", member.id);
+    if (error) {
+      alert(`저장 실패: ${error.message}`);
+      if (key === "notify_day_before") setDayBefore(!next); else setSameDayComplete(!next);
+      return;
+    }
+    onUpdate();
+  };
+
+  const remaining = Math.max(member.total_sessions - completedSessionsCount, 0);
+  const dayBeforeMessage = buildKakaoMessage("day_before", {
+    memberName: member.name,
+    sessionDate: selectedDate,
+    sessionTime: selectedSession?.time ?? null,
+    sessionNumber: selectedSession?.session_number ?? null,
+    remainingSessions: null,
+  });
+  const sameDayMessage = buildKakaoMessage("same_day_complete", {
+    memberName: member.name,
+    sessionDate: selectedDate,
+    sessionTime: selectedSession?.time ?? null,
+    sessionNumber: selectedSession?.session_number ?? null,
+    remainingSessions: remaining,
+  });
+
+  const copyMessage = async (type: KakaoNotifyType, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedType(type);
+      setTimeout(() => setCopiedType((v) => (v === type ? null : v)), 1800);
+      await recordCopiedNotification(memberId, type, text);
+    } catch {
+      alert("복사에 실패했습니다. 직접 선택해 복사해 주세요.");
+    }
   };
 
   return (
@@ -1211,7 +1313,8 @@ function MemberCalendarSection({
           </div>
         </div>
 
-        {/* 선택된 날짜 상세 — 출결 상태 + 운동 기록 요약 확인, 수업 추가·출석 처리 */}
+        {/* 선택된 날짜 상세 — 출결 상태 + 운동 기록 요약 확인, 수업 추가·출석 처리,
+            카톡 알림(하루 전/당일 완료) 토글·미리보기·복사 */}
         <div className="px-5 py-4 flex flex-col gap-3" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
           <div className="flex items-center justify-between gap-3">
             <p className="font-cond font-bold text-ink-0 text-sm leading-tight">{formatKoreanDate(selectedDate)}</p>
@@ -1314,6 +1417,43 @@ function MemberCalendarSection({
               </div>
             );
           })}
+
+          {/* 카톡 알림(1단계) — 토글은 회원 전체 설정, 문구는 선택한 날짜 기준으로 미리보기 */}
+          <div className="flex flex-col gap-2 pt-1" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+            <p className="text-[10px] font-cond text-ink-4 uppercase tracking-wider leading-none pt-2">카톡 알림</p>
+            {([
+              { key: "notify_day_before" as const, label: "하루 전 수업 알림", on: dayBefore, type: "day_before" as const, message: dayBeforeMessage },
+              { key: "notify_same_day_complete" as const, label: "당일 수업 완료 알림", on: sameDayComplete, type: "same_day_complete" as const, message: sameDayMessage },
+            ]).map((row) => (
+              <div key={row.key} className="rounded-xl flex flex-col gap-2 p-3" style={{ background: "rgba(255,255,255,0.03)" }}>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="font-cond font-semibold text-ink-1 text-xs">{row.label}</span>
+                  <button
+                    onClick={() => toggleNotify(row.key, !row.on)}
+                    className="tap-haptic relative shrink-0"
+                    style={{ width: 40, height: 23, borderRadius: 999, background: row.on ? "var(--volt)" : "var(--pt-5)", transition: "background 0.15s" }}
+                  >
+                    <span
+                      className="absolute top-1 rounded-full bg-white"
+                      style={{ width: 15, height: 15, left: row.on ? 21 : 4, transition: "left 0.15s" }}
+                    />
+                  </button>
+                </div>
+                <p className="text-[11px] font-cond text-ink-3 leading-relaxed whitespace-pre-line">{row.message}</p>
+                <button
+                  onClick={() => copyMessage(row.type, row.message)}
+                  className="tap-haptic self-start flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg font-cond font-bold text-[10px] leading-none"
+                  style={{ background: "rgba(255,255,255,0.06)", color: "var(--ink-1)" }}
+                >
+                  <Copy size={10} />
+                  {copiedType === row.type ? "복사됨!" : "문구 복사"}
+                </button>
+              </div>
+            ))}
+            <p className="text-[9px] font-cond text-ink-4 leading-relaxed">
+              토글은 설정만 저장되며, 실제 발송 API 연동 전까지는 전송되지 않습니다.
+            </p>
+          </div>
         </div>
       </div>
     </section>
@@ -1321,140 +1461,32 @@ function MemberCalendarSection({
 }
 
 /* ════════════════════════════════════════════════════════════════
-   카톡 알림 설정 — 하루 전/당일 완료 토글 + 문구 미리보기·복사.
-   실제 발송 API는 아직 연동 전이라 토글은 켜 둬도 전송되지 않는다
-   (lib/kakaoNotify.ts의 sendKakaoNotification이 연동 지점)
-   ════════════════════════════════════════════════════════════════ */
-function NotificationSection({
-  member, sessions, onUpdate,
-}: {
-  member: Member;
-  sessions: Session[];
-  onUpdate: () => void;
-}) {
-  const [dayBefore, setDayBefore] = useState(member.notify_day_before);
-  const [sameDayComplete, setSameDayComplete] = useState(member.notify_same_day_complete);
-  const [copiedType, setCopiedType] = useState<KakaoNotifyType | null>(null);
-
-  useEffect(() => {
-    setDayBefore(member.notify_day_before);
-    setSameDayComplete(member.notify_same_day_complete);
-  }, [member.notify_day_before, member.notify_same_day_complete]);
-
-  const toggle = async (key: "notify_day_before" | "notify_same_day_complete", next: boolean) => {
-    if (key === "notify_day_before") setDayBefore(next); else setSameDayComplete(next);
-    const { error } = await supabase.from("members").update({ [key]: next }).eq("id", member.id);
-    if (error) {
-      alert(`저장 실패: ${error.message}`);
-      if (key === "notify_day_before") setDayBefore(!next); else setSameDayComplete(!next);
-      return;
-    }
-    onUpdate();
-  };
-
-  const today = getTodayISO();
-  const nextSession = [...sessions]
-    .filter((s) => s.status === "scheduled" && s.date >= today)
-    .sort((a, b) => a.date.localeCompare(b.date))[0] ?? null;
-  const lastCompleted = sessions
-    .filter((s) => s.status === "completed")
-    .sort((a, b) => b.date.localeCompare(a.date))[0] ?? null;
-  const remaining = Math.max(member.total_sessions - sessions.filter((s) => s.status === "completed").length, 0);
-
-  const dayBeforeMessage = buildKakaoMessage("day_before", {
-    memberName: member.name,
-    sessionDate: nextSession?.date ?? addDaysISO(today, 1),
-    sessionTime: nextSession?.time ?? "10:00",
-    sessionNumber: nextSession?.session_number ?? null,
-    remainingSessions: null,
-  });
-  const sameDayMessage = buildKakaoMessage("same_day_complete", {
-    memberName: member.name,
-    sessionDate: lastCompleted?.date ?? today,
-    sessionTime: lastCompleted?.time ?? null,
-    sessionNumber: lastCompleted?.session_number ?? null,
-    remainingSessions: remaining,
-  });
-
-  const copy = async (type: KakaoNotifyType, text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedType(type);
-      setTimeout(() => setCopiedType((v) => (v === type ? null : v)), 1800);
-    } catch {
-      alert("복사에 실패했습니다. 직접 선택해 복사해 주세요.");
-    }
-  };
-
-  return (
-    <section className="px-5 flex flex-col gap-4">
-      <h2 className="font-cond font-bold text-ink-0" style={{ fontSize: 17 }}>
-        카톡 알림 설정
-      </h2>
-      <p className="text-[10px] font-cond text-ink-4 -mt-2 leading-relaxed">
-        토글은 설정만 저장되며, 실제 발송 API 연동 전까지는 전송되지 않습니다.
-      </p>
-
-      {([
-        { key: "notify_day_before" as const, label: "하루 전 수업 알림", on: dayBefore, type: "day_before" as const, message: dayBeforeMessage },
-        { key: "notify_same_day_complete" as const, label: "당일 수업 완료 알림", on: sameDayComplete, type: "same_day_complete" as const, message: sameDayMessage },
-      ]).map((row) => (
-        <div key={row.key} className="pt-card flex flex-col gap-3" style={{ padding: 18 }}>
-          <div className="flex items-center justify-between gap-3">
-            <span className="font-cond font-semibold text-ink-0 text-sm">{row.label}</span>
-            <button
-              onClick={() => toggle(row.key, !row.on)}
-              className="tap-haptic relative shrink-0"
-              style={{ width: 44, height: 26, borderRadius: 999, background: row.on ? "var(--volt)" : "var(--pt-5)", transition: "background 0.15s" }}
-            >
-              <span
-                className="absolute top-1 rounded-full bg-white"
-                style={{ width: 18, height: 18, left: row.on ? 22 : 4, transition: "left 0.15s" }}
-              />
-            </button>
-          </div>
-
-          <div className="rounded-xl p-3 flex flex-col gap-2" style={{ background: "rgba(255,255,255,0.03)" }}>
-            <p className="text-xs font-cond text-ink-2 leading-relaxed whitespace-pre-line">{row.message}</p>
-            <button
-              onClick={() => copy(row.type, row.message)}
-              className="tap-haptic self-start flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg font-cond font-bold text-[11px] leading-none"
-              style={{ background: "rgba(255,255,255,0.06)", color: "var(--ink-1)" }}
-            >
-              <Copy size={11} />
-              {copiedType === row.type ? "복사됨!" : "문구 복사"}
-            </button>
-          </div>
-        </div>
-      ))}
-    </section>
-  );
-}
-
-/* ════════════════════════════════════════════════════════════════
-   회원 정보 · CS — 생년월일/성별/목표(조회) + 불편·주의 부위/코칭·CS 메모(수정)
-   + 비밀번호 재설정
+   [정보·CS] 생년월일/성별/트랙(조회) + 연락처(전화·문자·복사) +
+   운동 목표 및 방향성(단기/장기) + 불편·주의 부위 + 코칭·CS 메모
    ════════════════════════════════════════════════════════════════ */
 function ProfileSection({
-  member, onUpdate,
+  member, personalLogs, onUpdate,
 }: {
   member: Member;
+  personalLogs: PersonalLog[];
   onUpdate: () => void;
 }) {
   const [phone, setPhone] = useState(member.phone ?? "");
-  const [goalDirection, setGoalDirection] = useState(member.goal_direction ?? "");
+  const [goalShort, setGoalShort] = useState(member.goal_direction ?? "");
+  const [goalLong, setGoalLong] = useState(member.goal_direction_long ?? "");
   const [notes, setNotes] = useState(member.notes ?? "");
   const [assessment, setAssessment] = useState(member.trainer_assessment ?? "");
   const [saving, setSaving] = useState(false);
   const [savedFlash, setSavedFlash] = useState(false);
-  const [showResetPassword, setShowResetPassword] = useState(false);
+  const [phoneCopied, setPhoneCopied] = useState(false);
 
   useEffect(() => {
     setPhone(member.phone ?? "");
-    setGoalDirection(member.goal_direction ?? "");
+    setGoalShort(member.goal_direction ?? "");
+    setGoalLong(member.goal_direction_long ?? "");
     setNotes(member.notes ?? "");
     setAssessment(member.trainer_assessment ?? "");
-  }, [member.phone, member.goal_direction, member.notes, member.trainer_assessment]);
+  }, [member.phone, member.goal_direction, member.goal_direction_long, member.notes, member.trainer_assessment]);
 
   const save = async () => {
     setSaving(true);
@@ -1462,7 +1494,8 @@ function ProfileSection({
       .from("members")
       .update({
         phone: phone.trim() || null,
-        goal_direction: goalDirection.trim() || null,
+        goal_direction: goalShort.trim() || null,
+        goal_direction_long: goalLong.trim() || null,
         notes: notes.trim() || null,
         trainer_assessment: assessment.trim() || null,
       })
@@ -1473,6 +1506,21 @@ function ProfileSection({
     setTimeout(() => setSavedFlash(false), 2500);
     onUpdate();
   };
+
+  const copyPhone = async () => {
+    if (!phone.trim()) return;
+    try {
+      await navigator.clipboard.writeText(phone.trim());
+      setPhoneCopied(true);
+      setTimeout(() => setPhoneCopied(false), 1500);
+    } catch {
+      alert("복사에 실패했습니다.");
+    }
+  };
+
+  // CS 참고용 — 회원이 스스로 남긴 최근 컨디션/불편 메모
+  const recentConditionLog = personalLogs.find((l) => l.memo);
+  const recentCondition = recentConditionLog ? parseMemo(recentConditionLog.memo) : null;
 
   return (
     <section className="px-5 flex flex-col gap-5">
@@ -1495,27 +1543,83 @@ function ProfileSection({
       </div>
 
       <div className="flex flex-col gap-2">
-        <label className="text-[9px] font-cond text-ink-3 uppercase tracking-wider leading-none">운동 목표 및 방향성</label>
-        <p className="text-[10px] font-cond text-ink-4 leading-relaxed">
-          한 줄 목표와 별개로, 프로그램 설계 방향을 자유롭게 여러 줄로 적어두는 공간입니다.
-        </p>
-        <textarea
-          value={goalDirection}
-          onChange={(e) => setGoalDirection(e.target.value)}
-          placeholder="예: 체지방 감량보다 전신 근력·가동성 확보가 우선. 무릎 부담 적은 하체 운동 위주로 점진적 중량 증가."
-          className="pt-input"
-          style={{ minHeight: 90, resize: "vertical", lineHeight: 1.7, paddingTop: 14 }}
-        />
-      </div>
-
-      <div className="flex flex-col gap-2">
-        <label className="text-[9px] font-cond text-ink-3 uppercase tracking-wider leading-none">연락처</label>
+        <div className="flex items-center justify-between gap-3">
+          <label className="text-[9px] font-cond text-ink-3 uppercase tracking-wider leading-none">연락처</label>
+          {phone.trim() && (
+            <div className="flex items-center gap-1.5">
+              <a
+                href={`tel:${phone.trim()}`}
+                className="tap-haptic w-7 h-7 rounded-lg flex items-center justify-center"
+                style={{ background: "rgba(211,255,82,0.1)", color: "var(--volt)" }}
+              >
+                <Phone size={12} />
+              </a>
+              <a
+                href={`sms:${phone.trim()}`}
+                className="tap-haptic w-7 h-7 rounded-lg flex items-center justify-center"
+                style={{ background: "rgba(68,136,255,0.1)", color: "#4488ff" }}
+              >
+                <MessageCircle size={12} />
+              </a>
+              <button
+                onClick={copyPhone}
+                className="tap-haptic w-7 h-7 rounded-lg flex items-center justify-center text-ink-3"
+                style={{ background: "rgba(255,255,255,0.06)" }}
+              >
+                <Copy size={12} />
+              </button>
+              {phoneCopied && <span className="text-[9px] font-cond text-volt">복사됨</span>}
+            </div>
+          )}
+        </div>
         <Input
           type="tel"
           value={phone}
           onChange={(e) => setPhone(e.target.value)}
           placeholder="010-0000-0000"
         />
+      </div>
+
+      {recentCondition && (recentCondition.feeling || recentCondition.painAreas.length > 0) && (
+        <div className="flex items-center gap-3 flex-wrap text-[11px] font-cond text-ink-3 leading-none">
+          {recentCondition.feeling && (
+            <span>
+              최근 컨디션 <b className="text-ink-1">{FEELING_LABEL[recentCondition.feeling] ?? recentCondition.feeling}</b>
+            </span>
+          )}
+          {recentCondition.painAreas.length > 0 && (
+            <span style={{ color: "var(--warn)" }}>불편: {recentCondition.painAreas.join("·")}</span>
+          )}
+        </div>
+      )}
+
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-1">
+          <label className="text-[9px] font-cond text-ink-3 uppercase tracking-wider leading-none">운동 목표 및 방향성</label>
+          <p className="text-[10px] font-cond text-ink-4 leading-relaxed">
+            한 줄 목표와 별개로, 단기·장기 프로그램 설계 방향을 자유롭게 적어두는 공간입니다.
+          </p>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <label className="text-[9px] font-cond text-ink-4 uppercase leading-none">단기 목표</label>
+          <textarea
+            value={goalShort}
+            onChange={(e) => setGoalShort(e.target.value)}
+            placeholder="예: 8주 내 스쿼트 자세 안정화, 무릎 통증 없이 60kg"
+            className="pt-input"
+            style={{ minHeight: 70, resize: "vertical", lineHeight: 1.7, paddingTop: 14 }}
+          />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <label className="text-[9px] font-cond text-ink-4 uppercase leading-none">장기 목표</label>
+          <textarea
+            value={goalLong}
+            onChange={(e) => setGoalLong(e.target.value)}
+            placeholder="예: 1년 내 체지방 20% 이하, 3대 300kg 달성"
+            className="pt-input"
+            style={{ minHeight: 70, resize: "vertical", lineHeight: 1.7, paddingTop: 14 }}
+          />
+        </div>
       </div>
 
       <div className="flex flex-col gap-2">
@@ -1559,30 +1663,14 @@ function ProfileSection({
         {saving ? <Loader2 size={16} className="animate-spin" /> : savedFlash ? <CheckCircle2 size={16} /> : <Save size={16} />}
         {saving ? "저장 중..." : savedFlash ? "✓ 저장됨" : "정보 저장"}
       </button>
-
-      <button
-        onClick={() => setShowResetPassword(true)}
-        className="tap-haptic flex items-center justify-center gap-1.5 py-2 text-xs font-cond font-semibold text-ink-3 hover:text-ink-1 transition-colors"
-      >
-        <KeyRound size={12} />
-        비밀번호 재설정
-      </button>
-
-      {showResetPassword && (
-        <ResetMemberPasswordModal
-          memberId={member.id}
-          memberName={member.name}
-          onClose={() => setShowResetPassword(false)}
-        />
-      )}
     </section>
   );
 }
 
 /* ════════════════════════════════════════════════════════════════
-   상태 이미지 (트레이너 전용) — 회원 화면에는 이 데이터를 쓰는 코드 자체가
-   없어 노출 경로가 없다. 파일은 비공개 Storage 버킷에 저장되고 화면에는
-   매번 새로 발급받는 임시 서명 URL로만 보여준다.
+   [정보·CS] 상태 이미지 (트레이너 전용) — 회원 화면에는 이 데이터를 쓰는
+   코드 자체가 없어 노출 경로가 없다. 파일은 비공개 Storage 버킷에 저장되고
+   화면에는 매번 새로 발급받는 임시 서명 URL로만 보여준다.
    ════════════════════════════════════════════════════════════════ */
 function StatusImageSection({
   memberId, images, onUpdate,

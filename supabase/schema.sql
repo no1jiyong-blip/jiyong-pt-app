@@ -40,7 +40,9 @@ alter table members add column if not exists program_track text not null default
 -- 수강 만료일 — 미설정 가능, 회원 상세 "정보·만료" 세그먼트의 D-day/임박 표시용
 alter table members add column if not exists membership_end_date date;
 -- 운동 목표 및 방향성 — 한 줄 goal과 별개로, 트레이너가 자유롭게 적는 여러 줄 메모
+-- (goal_direction = 단기 목표, goal_direction_long = 장기 목표)
 alter table members add column if not exists goal_direction text;
+alter table members add column if not exists goal_direction_long text;
 -- 카톡 알림 설정 — 실제 발송 API 연동 전까지는 켜져 있어도 전송되지 않음(lib/kakaoNotify.ts 참고)
 alter table members add column if not exists notify_day_before boolean not null default false;
 alter table members add column if not exists notify_same_day_complete boolean not null default false;
@@ -264,8 +266,25 @@ insert into storage.buckets (id, name, public)
 values ('member-status-images', 'member-status-images', false)
 on conflict (id) do nothing;
 
+-- ─── 13. notification_logs : 카톡 알림 문구 발송/복사 로그 ───
+-- 1단계(현재)는 실제 발송 API가 없어 "문구 복사" 버튼을 누를 때마다
+-- status='copied'로 한 줄 기록된다. 나중에 알림톡 API/웹훅을 연동하면
+-- 같은 테이블에 status='sent'|'failed'로 실제 발송 결과를 남기면 된다
+-- (lib/kakaoNotify.ts가 그 연동 지점).
+create table if not exists notification_logs (
+  id           uuid primary key default gen_random_uuid(),
+  member_id    uuid not null references members(id) on delete cascade,
+  notify_type  text not null check (notify_type in ('day_before', 'same_day_complete')),
+  channel      text not null default 'kakao',
+  status       text not null default 'copied' check (status in ('copied', 'pending', 'sent', 'failed')),
+  message      text not null,
+  created_at   timestamptz default now()
+);
+alter table notification_logs disable row level security;
+create index if not exists idx_notification_logs_member on notification_logs(member_id, created_at desc);
+
 -- ════════════════════════════════════════════════════════════════
--- 13. ACSM 벤치마크 기준값 시딩 (실제 서비스 로직에 필요한 참조 데이터,
+-- 14. ACSM 벤치마크 기준값 시딩 (실제 서비스 로직에 필요한 참조 데이터,
 --     회원 더미 데이터 아님 — 근력 비교 차트가 이 값을 기준으로 동작합니다)
 -- ════════════════════════════════════════════════════════════════
 insert into benchmark_data (gender, age_group, exercise_name, beginner_kg, intermediate_kg, advanced_kg, elite_kg) values
@@ -339,7 +358,7 @@ values ('admin', 'trainer')
 on conflict (username) do nothing;
 
 -- ════════════════════════════════════════════════════════════════
--- 14. FK CASCADE 보정
+-- 15. FK CASCADE 보정
 --     "create table if not exists"는 이미 존재하는 테이블에는 영향을
 --     주지 않기 때문에, 이 파일에 on delete cascade를 나중에 추가해도
 --     예전에 이미 만들어진 운영 DB 테이블에는 반영되지 않았음.
@@ -387,14 +406,19 @@ alter table member_status_images drop constraint if exists member_status_images_
 alter table member_status_images add constraint member_status_images_member_id_fkey
   foreign key (member_id) references members(id) on delete cascade;
 
--- ─── 15. 검증 ──────────────────────────────────────────────────
+alter table notification_logs drop constraint if exists notification_logs_member_id_fkey;
+alter table notification_logs add constraint notification_logs_member_id_fkey
+  foreign key (member_id) references members(id) on delete cascade;
+
+-- ─── 16. 검증 ──────────────────────────────────────────────────
 select table_name
 from information_schema.tables
 where table_schema = 'public'
   and table_name in (
     'members','users','sessions','exercise_records','homework',
     'personal_logs','benchmark_data','session_quality','body_measurements',
-    'registration_events','member_adjustment_logs','member_status_images'
+    'registration_events','member_adjustment_logs','member_status_images',
+    'notification_logs'
   )
 order by table_name;
--- ✅ 위 11개 테이블이 전부 나오면 정상입니다.
+-- ✅ 위 12개 테이블이 전부 나오면 정상입니다.
