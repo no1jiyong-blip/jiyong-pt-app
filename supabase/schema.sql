@@ -39,6 +39,11 @@ alter table members add column if not exists program_track text not null default
   check (program_track in ('rehab_senior', 'strength'));
 -- 수강 만료일 — 미설정 가능, 회원 상세 "정보·만료" 세그먼트의 D-day/임박 표시용
 alter table members add column if not exists membership_end_date date;
+-- 운동 목표 및 방향성 — 한 줄 goal과 별개로, 트레이너가 자유롭게 적는 여러 줄 메모
+alter table members add column if not exists goal_direction text;
+-- 카톡 알림 설정 — 실제 발송 API 연동 전까지는 켜져 있어도 전송되지 않음(lib/kakaoNotify.ts 참고)
+alter table members add column if not exists notify_day_before boolean not null default false;
+alter table members add column if not exists notify_same_day_complete boolean not null default false;
 alter table members disable row level security;
 
 -- ─── 2. users : 로그인 계정 ────────────────────────────────────
@@ -196,6 +201,10 @@ create table if not exists registration_events (
   -- true면 수정 시 차이만큼 total_sessions을 함께 조정하고 삭제 시 되돌림,
   -- false(순수 과거 이력 보완용 기록)면 total_sessions을 절대 건드리지 않음
   reflects_total     boolean not null default true,
+  -- 결제·정산 정보 — 전부 미입력 가능(과거 이력 보완 시 모를 수 있음)
+  amount             numeric,
+  payment_method     text check (payment_method in ('card', 'transfer', 'cash', 'other')),
+  settlement_status  text not null default 'paid' check (settlement_status in ('paid', 'unpaid', 'refunded')),
   created_at         timestamptz default now()
 );
 alter table registration_events disable row level security;
@@ -210,9 +219,53 @@ alter table registration_events add column if not exists period_start date;
 alter table registration_events add column if not exists period_end date;
 alter table registration_events add column if not exists memo text;
 alter table registration_events add column if not exists reflects_total boolean not null default true;
+alter table registration_events add column if not exists amount numeric;
+alter table registration_events add column if not exists payment_method text;
+alter table registration_events drop constraint if exists registration_events_payment_method_check;
+alter table registration_events add constraint registration_events_payment_method_check
+  check (payment_method is null or payment_method in ('card', 'transfer', 'cash', 'other'));
+alter table registration_events add column if not exists settlement_status text not null default 'paid';
+alter table registration_events drop constraint if exists registration_events_settlement_status_check;
+alter table registration_events add constraint registration_events_settlement_status_check
+  check (settlement_status in ('paid', 'unpaid', 'refunded'));
+
+-- ─── 11. member_adjustment_logs : 홀딩(일시정지/기간연장) · 수동 회차 조정 이력 ───
+-- "회차 충전·조정"에서 총/사용 횟수를 직접 바꾸거나, 회원 상세의 "홀딩 등록"으로
+-- 수강 기간을 연장할 때마다 한 줄씩 기록되는 감사 로그(조회 전용)
+create table if not exists member_adjustment_logs (
+  id            uuid primary key default gen_random_uuid(),
+  member_id     uuid not null references members(id) on delete cascade,
+  log_date      date not null default current_date,
+  kind          text not null check (kind in ('hold', 'session_adjust')),
+  change_value  text not null,
+  reason        text,
+  created_at    timestamptz default now()
+);
+alter table member_adjustment_logs disable row level security;
+create index if not exists idx_member_adjustment_logs_member on member_adjustment_logs(member_id, log_date desc);
+
+-- ─── 12. member_status_images : 회원 상태 이미지(트레이너 전용) ───
+-- 실제 파일은 Supabase Storage의 member-status-images 버킷에 저장되고,
+-- 이 테이블은 날짜·메모와 함께 그 경로(storage_path)만 들고 있다
+create table if not exists member_status_images (
+  id            uuid primary key default gen_random_uuid(),
+  member_id     uuid not null references members(id) on delete cascade,
+  storage_path  text not null,
+  captured_at   date not null default current_date,
+  memo          text,
+  created_at    timestamptz default now()
+);
+alter table member_status_images disable row level security;
+create index if not exists idx_member_status_images_member on member_status_images(member_id, captured_at desc);
+
+-- 상태 이미지 전용 비공개 스토리지 버킷 — 트레이너만 업로드/조회/삭제 가능하도록
+-- rls-policies.sql에서 storage.objects에 정책을 건다 (반드시 그 스크립트까지 실행할 것)
+insert into storage.buckets (id, name, public)
+values ('member-status-images', 'member-status-images', false)
+on conflict (id) do nothing;
 
 -- ════════════════════════════════════════════════════════════════
--- 11. ACSM 벤치마크 기준값 시딩 (실제 서비스 로직에 필요한 참조 데이터,
+-- 13. ACSM 벤치마크 기준값 시딩 (실제 서비스 로직에 필요한 참조 데이터,
 --     회원 더미 데이터 아님 — 근력 비교 차트가 이 값을 기준으로 동작합니다)
 -- ════════════════════════════════════════════════════════════════
 insert into benchmark_data (gender, age_group, exercise_name, beginner_kg, intermediate_kg, advanced_kg, elite_kg) values
@@ -286,7 +339,7 @@ values ('admin', 'trainer')
 on conflict (username) do nothing;
 
 -- ════════════════════════════════════════════════════════════════
--- 13. FK CASCADE 보정
+-- 14. FK CASCADE 보정
 --     "create table if not exists"는 이미 존재하는 테이블에는 영향을
 --     주지 않기 때문에, 이 파일에 on delete cascade를 나중에 추가해도
 --     예전에 이미 만들어진 운영 DB 테이블에는 반영되지 않았음.
@@ -326,14 +379,22 @@ alter table registration_events drop constraint if exists registration_events_me
 alter table registration_events add constraint registration_events_member_id_fkey
   foreign key (member_id) references members(id) on delete cascade;
 
--- ─── 14. 검증 ──────────────────────────────────────────────────
+alter table member_adjustment_logs drop constraint if exists member_adjustment_logs_member_id_fkey;
+alter table member_adjustment_logs add constraint member_adjustment_logs_member_id_fkey
+  foreign key (member_id) references members(id) on delete cascade;
+
+alter table member_status_images drop constraint if exists member_status_images_member_id_fkey;
+alter table member_status_images add constraint member_status_images_member_id_fkey
+  foreign key (member_id) references members(id) on delete cascade;
+
+-- ─── 15. 검증 ──────────────────────────────────────────────────
 select table_name
 from information_schema.tables
 where table_schema = 'public'
   and table_name in (
     'members','users','sessions','exercise_records','homework',
     'personal_logs','benchmark_data','session_quality','body_measurements',
-    'registration_events'
+    'registration_events','member_adjustment_logs','member_status_images'
   )
 order by table_name;
--- ✅ 위 9개 테이블이 전부 나오면 정상입니다.
+-- ✅ 위 11개 테이블이 전부 나오면 정상입니다.

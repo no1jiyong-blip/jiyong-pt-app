@@ -16,6 +16,7 @@ interface Props {
 export function SessionEditModal({ member, onClose, onSaved }: Props) {
   const [totalSessions, setTotalSessions] = useState(member.total_sessions);
   const [usedSessions, setUsedSessions] = useState(member.used_sessions);
+  const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
   const [deducting, setDeducting] = useState(false);
   const [savedFlash, setSavedFlash] = useState(false);
@@ -61,9 +62,25 @@ export function SessionEditModal({ member, onClose, onSaved }: Props) {
       });
     }
 
+    // 실제로 숫자가 바뀐 경우에만 "홀딩·회차 조정 이력"에 감사 로그를 남김
+    const totalChanged = totalSessions !== member.total_sessions;
+    const usedChanged = usedSessions !== member.used_sessions;
+    if (totalChanged || usedChanged) {
+      const parts: string[] = [];
+      if (totalChanged) parts.push(`총 횟수 ${member.total_sessions} → ${totalSessions}`);
+      if (usedChanged) parts.push(`사용 횟수 ${member.used_sessions} → ${usedSessions}`);
+      await supabase.from("member_adjustment_logs").insert({
+        member_id: member.id,
+        kind: "session_adjust",
+        change_value: parts.join(", "),
+        reason: reason.trim() || null,
+      });
+    }
+
     setSaving(false);
     setSavedFlash(true);
     setTimeout(() => setSavedFlash(false), 2000);
+    setReason("");
     onSaved();
   };
 
@@ -154,6 +171,19 @@ export function SessionEditModal({ member, onClose, onSaved }: Props) {
             <div className="progress-track">
               <div className="progress-fill" style={{ width: `${pct}%` }} />
             </div>
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <label className="text-[10px] font-cond text-ink-3 uppercase tracking-wider leading-none">
+              사유 (선택 — 홀딩·회차 조정 이력에 함께 기록됩니다)
+            </label>
+            <input
+              type="text"
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="예: 입력 실수 정정, 이벤트 보너스 1회 지급"
+              className="pt-input"
+            />
           </div>
 
           <button

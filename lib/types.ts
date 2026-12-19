@@ -29,6 +29,11 @@ export interface Member {
   program_track: "rehab_senior" | "strength";
   // 수강 만료일 — 미설정(null) 가능, 설정 시 D-day/임박 표시에 사용
   membership_end_date: string | null;
+  // 운동 목표 및 방향성 — 한 줄 goal과 별개의 여러 줄 메모
+  goal_direction: string | null;
+  // 카톡 알림 설정 — 실제 발송 API 연동 전까지는 켜져 있어도 전송되지 않음
+  notify_day_before: boolean;
+  notify_same_day_complete: boolean;
   created_at: string;
 }
 
@@ -107,6 +112,33 @@ export interface RegistrationEvent {
   // 수정 시 차이만큼 total_sessions을 함께 조정하고 삭제 시 되돌린다.
   // false는 과거 이력만 보완 기록한 행(total_sessions 영향 없음)
   reflects_total: boolean;
+  amount: number | null;
+  payment_method: "card" | "transfer" | "cash" | "other" | null;
+  settlement_status: "paid" | "unpaid" | "refunded";
+  created_at: string;
+}
+
+/* 홀딩(일시정지/기간연장)·수동 회차 조정 감사 로그 — 조회 전용.
+   "회차 충전·조정"에서 총/사용 횟수를 바꾸거나 "홀딩 등록"으로 수강기간을
+   연장할 때마다 한 줄씩 쌓인다 */
+export interface MemberAdjustmentLog {
+  id: string;
+  member_id: string;
+  log_date: string;
+  kind: "hold" | "session_adjust";
+  change_value: string;
+  reason: string | null;
+  created_at: string;
+}
+
+/* 회원 상태 이미지(트레이너 전용) — 실제 파일은 Supabase Storage의
+   member-status-images 버킷(비공개)에 있고, storage_path는 그 경로 */
+export interface MemberStatusImage {
+  id: string;
+  member_id: string;
+  storage_path: string;
+  captured_at: string;
+  memo: string | null;
   created_at: string;
 }
 
