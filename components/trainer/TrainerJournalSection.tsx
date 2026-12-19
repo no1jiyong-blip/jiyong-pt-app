@@ -3,11 +3,12 @@
 import { useEffect, useState } from "react";
 import { Loader2, ChevronDown, ChevronUp } from "lucide-react";
 import { supabase } from "@/lib/supabase";
-import type { Member, Session, ExerciseRecord } from "@/lib/types";
+import type { Member, Session, ExerciseRecord, MemberStatusImage } from "@/lib/types";
 import { buildSessionNumberMap } from "@/lib/sessionStatus";
 import { getTodayISO, addDaysISO } from "@/lib/utils";
 import { computeTrainingVolumeTons, computeOneRMProgress } from "@/lib/growth";
 import { topExerciseNames } from "@/lib/recordSearch";
+import { getMemberStatusImageUrl } from "@/lib/statusImageStorage";
 import { JournalMemberSelector, type JournalMemberOption } from "@/components/trainer/JournalMemberSelector";
 import { TrainerWorkoutJournalHub } from "@/components/trainer/TrainerWorkoutJournalHub";
 import { LiveRecordModal, type LiveRecordModalMode } from "@/components/trainer/LiveRecordModal";
@@ -106,11 +107,16 @@ export function TrainerJournalSection({
       <JournalMemberSelector members={memberOptions} selectedMemberId={selectedMemberId} onSelectMember={onSelectMember} />
 
       {selectedMember && (
-        <MemberStatsSummary
-          key={selectedMember.id}
-          sessions={memberSessions}
-          recordsBySession={recordsBySession}
-        />
+        <div className="flex items-start gap-3">
+          <StatusImageThumbnail key={`img-${selectedMember.id}`} memberId={selectedMember.id} />
+          <div className="flex-1 min-w-0">
+            <MemberStatsSummary
+              key={selectedMember.id}
+              sessions={memberSessions}
+              recordsBySession={recordsBySession}
+            />
+          </div>
+        </div>
       )}
 
       {!selectedMember ? (
@@ -228,5 +234,70 @@ function MemberStatsSummary({
         </div>
       )}
     </section>
+  );
+}
+
+/* 선택한 회원의 대표 상태 이미지를 운동일지 탭 상단에 작게 보여주는 썸네일 —
+   정보·CS에서 지정한 "대표" 이미지를 우선 쓰고, 지정된 게 없으면 최근 사진으로
+   자연스럽게 대체한다. 등록된 이미지가 아예 없으면 아무것도 렌더링하지 않고
+   조용히 숨긴다 — 이 탭에는 업로드 폼을 두지 않는다(정보·CS 전담) */
+function StatusImageThumbnail({ memberId }: { memberId: string }) {
+  const [image, setImage] = useState<MemberStatusImage | null>(null);
+  const [url, setUrl] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setImage(null);
+    setUrl(null);
+    (async () => {
+      const { data } = await supabase
+        .from("member_status_images")
+        .select("*")
+        .eq("member_id", memberId)
+        .order("is_primary", { ascending: false })
+        .order("captured_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (cancelled) return;
+      const img = (data as MemberStatusImage | null) ?? null;
+      setImage(img);
+      if (img) {
+        const signed = await getMemberStatusImageUrl(img.storage_path);
+        if (!cancelled) setUrl(signed);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [memberId]);
+
+  if (!image) return null;
+
+  return (
+    <>
+      <button
+        onClick={() => setOpen(true)}
+        className="tap-haptic shrink-0 rounded-xl overflow-hidden"
+        style={{ width: 56, height: 56, background: "var(--pt-3)", border: "1px solid rgba(255,255,255,0.08)" }}
+      >
+        {url ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={url} alt="" className="w-full h-full object-cover" />
+        ) : (
+          <div className="w-full h-full flex items-center justify-center">
+            <Loader2 size={14} className="animate-spin text-ink-4" />
+          </div>
+        )}
+      </button>
+
+      {open && url && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 backdrop-blur-sm p-4"
+          onClick={() => setOpen(false)}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={url} alt="" className="max-w-full rounded-2xl object-contain" style={{ maxHeight: "80vh" }} />
+        </div>
+      )}
+    </>
   );
 }

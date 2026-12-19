@@ -261,10 +261,18 @@ create table if not exists member_status_images (
   storage_path  text not null,
   captured_at   date not null default current_date,
   memo          text,
+  -- 회원당 최대 1장만 true — 운동일지 탭 상단 썸네일에 쓰이는 "대표" 지정
+  is_primary    boolean not null default false,
   created_at    timestamptz default now()
 );
 alter table member_status_images disable row level security;
 create index if not exists idx_member_status_images_member on member_status_images(member_id, captured_at desc);
+
+-- 기존에 이미 만들어진 테이블에도 안전하게 반영 (여러 번 실행해도 무해)
+alter table member_status_images add column if not exists is_primary boolean not null default false;
+-- 회원당 대표 이미지는 최대 1장만 허용 (부분 유니크 인덱스)
+drop index if exists idx_member_status_images_one_primary;
+create unique index idx_member_status_images_one_primary on member_status_images(member_id) where is_primary;
 
 -- 상태 이미지 전용 비공개 스토리지 버킷 — 트레이너만 업로드/조회/삭제 가능하도록
 -- rls-policies.sql에서 storage.objects에 정책을 건다 (반드시 그 스크립트까지 실행할 것)

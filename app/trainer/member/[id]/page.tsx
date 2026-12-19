@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import {
   ArrowLeft, Plus, Save, CheckCircle2, Check,
   Loader2, KeyRound, X as XIcon, ChevronLeft, ChevronRight,
-  Pencil, Trash2, Pause, Copy, Camera, Image as ImageIcon,
+  Pencil, Trash2, Pause, Copy, Camera,
   Phone, MessageCircle, AlertTriangle,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
@@ -1779,7 +1779,10 @@ function StatusImageSection({
   onUpdate: () => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const replaceInputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
+  const [replacing, setReplacing] = useState(false);
+  const [settingPrimary, setSettingPrimary] = useState(false);
   const [urls, setUrls] = useState<Record<string, string>>({});
   const [openImage, setOpenImage] = useState<MemberStatusImage | null>(null);
   const [editDate, setEditDate] = useState("");
@@ -1803,6 +1806,15 @@ function StatusImageSection({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [images]);
 
+  // openImage는 열었을 당시의 스냅샷이라, 대표 지정/교체 등으로 데이터가
+  // 바뀌면 images prop이 갱신된 뒤 같은 id의 최신 값으로 다시 맞춰 준다
+  useEffect(() => {
+    if (!openImage) return;
+    const updated = images.find((img) => img.id === openImage.id);
+    if (updated) setOpenImage(updated);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [images]);
+
   const handleFile = async (file: File) => {
     setUploading(true);
     const result = await uploadMemberStatusImage(memberId, file);
@@ -1811,10 +1823,12 @@ function StatusImageSection({
       alert(`업로드 실패: ${result.error}`);
       return;
     }
+    // 첫 장이면 자동으로 대표 지정 — 대표 없는 상태를 피한다
     const { error } = await supabase.from("member_status_images").insert({
       member_id: memberId,
       storage_path: result.path,
       captured_at: getTodayISO(),
+      is_primary: images.length === 0,
     });
     setUploading(false);
     if (error) { alert(`저장 실패: ${error.message}`); return; }
@@ -1849,72 +1863,107 @@ function StatusImageSection({
     onUpdate();
   };
 
+  // 대표 지정 — 회원당 1장만 유지되도록 지정 전에 기존 대표를 먼저 해제
+  const togglePrimary = async () => {
+    if (!openImage) return;
+    setSettingPrimary(true);
+    if (!openImage.is_primary) {
+      await supabase.from("member_status_images").update({ is_primary: false }).eq("member_id", memberId).eq("is_primary", true);
+      const { error } = await supabase.from("member_status_images").update({ is_primary: true }).eq("id", openImage.id);
+      if (error) { setSettingPrimary(false); alert(`저장 실패: ${error.message}`); return; }
+    } else {
+      const { error } = await supabase.from("member_status_images").update({ is_primary: false }).eq("id", openImage.id);
+      if (error) { setSettingPrimary(false); alert(`저장 실패: ${error.message}`); return; }
+    }
+    setSettingPrimary(false);
+    onUpdate();
+  };
+
+  // 교체 — 같은 카드(날짜·메모·대표 여부)는 유지한 채 사진 파일만 바꾼다
+  const handleReplace = async (file: File) => {
+    if (!openImage) return;
+    setReplacing(true);
+    const result = await uploadMemberStatusImage(memberId, file);
+    if ("error" in result) { setReplacing(false); alert(`업로드 실패: ${result.error}`); return; }
+    const oldPath = openImage.storage_path;
+    const { error } = await supabase.from("member_status_images").update({ storage_path: result.path }).eq("id", openImage.id);
+    if (error) { setReplacing(false); alert(`저장 실패: ${error.message}`); return; }
+    await deleteMemberStatusImage(oldPath);
+    setReplacing(false);
+    onUpdate();
+  };
+
   return (
     <section className="px-5 flex flex-col gap-4">
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex flex-col gap-1">
-          <h2 className="font-cond font-bold text-ink-0" style={{ fontSize: 17 }}>
-            상태 이미지
-          </h2>
-          <p className="text-[10px] font-cond text-ink-4 leading-relaxed">
-            트레이너 전용 — 회원 화면에는 노출되지 않습니다.
-          </p>
-        </div>
+      <div className="flex flex-col gap-1">
+        <h2 className="font-cond font-bold text-ink-0" style={{ fontSize: 17 }}>
+          상태 이미지
+        </h2>
+        <p className="text-[10px] font-cond text-ink-4 leading-relaxed">
+          트레이너 전용 — 회원 화면에는 노출되지 않습니다. 대표로 지정한 1장은 운동일지 탭 상단에도 작게 보입니다.
+        </p>
+      </div>
+
+      <input
+        ref={inputRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) handleFile(file);
+          e.target.value = "";
+        }}
+      />
+
+      {/* 빈 업로드 슬롯(+ 추가 버튼)을 첫 칸에 항상 두고, 그 뒤로 등록된 사진을 나열 —
+          회원을 처음 등록했을 때는 이 슬롯 하나만 보인다 */}
+      <div className="grid grid-cols-3 gap-2">
         <button
           onClick={() => inputRef.current?.click()}
           disabled={uploading}
-          className="tap-haptic flex items-center gap-1 px-3 py-1.5 rounded-full font-cond font-bold text-[11px] leading-none shrink-0"
-          style={{ background: "rgba(211,255,82,0.1)", color: "var(--volt)", border: "1px solid var(--volt-glow-2)" }}
+          className="tap-haptic relative aspect-square rounded-xl flex flex-col items-center justify-center gap-1.5"
+          style={{ border: "1.5px dashed var(--pt-6)", background: "rgba(255,255,255,0.02)" }}
         >
-          {uploading ? <Loader2 size={13} className="animate-spin" /> : <Camera size={13} />}
-          {uploading ? "업로드 중..." : "사진 추가"}
+          {uploading ? <Loader2 size={18} className="animate-spin text-ink-3" /> : <Camera size={18} className="text-ink-3" />}
+          <span className="text-[10px] font-cond font-bold text-ink-3 leading-none">
+            {uploading ? "업로드 중..." : "사진 추가"}
+          </span>
         </button>
-        <input
-          ref={inputRef}
-          type="file"
-          accept="image/*"
-          capture="environment"
-          className="hidden"
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            if (file) handleFile(file);
-            e.target.value = "";
-          }}
-        />
-      </div>
 
-      {sorted.length === 0 ? (
-        <div className="pt-card flex flex-col items-center gap-2" style={{ padding: 32 }}>
-          <ImageIcon size={22} className="text-ink-4" />
-          <p className="text-ink-3 text-sm font-cond">등록된 상태 이미지가 없습니다</p>
-        </div>
-      ) : (
-        <div className="grid grid-cols-3 gap-2">
-          {sorted.map((img) => (
-            <button
-              key={img.id}
-              onClick={() => openDetail(img)}
-              className="tap-haptic relative aspect-square rounded-xl overflow-hidden"
-              style={{ background: "var(--pt-3)" }}
-            >
-              {urls[img.id] ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={urls[img.id]} alt="" className="w-full h-full object-cover" />
-              ) : (
-                <div className="w-full h-full flex items-center justify-center">
-                  <Loader2 size={16} className="animate-spin text-ink-4" />
-                </div>
-              )}
+        {sorted.map((img) => (
+          <button
+            key={img.id}
+            onClick={() => openDetail(img)}
+            className="tap-haptic relative aspect-square rounded-xl overflow-hidden"
+            style={{ background: "var(--pt-3)" }}
+          >
+            {urls[img.id] ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={urls[img.id]} alt="" className="w-full h-full object-cover" />
+            ) : (
+              <div className="w-full h-full flex items-center justify-center">
+                <Loader2 size={16} className="animate-spin text-ink-4" />
+              </div>
+            )}
+            {img.is_primary && (
               <span
-                className="absolute bottom-0 inset-x-0 px-1.5 py-1 text-[9px] font-cond font-bold text-white tabular-nums"
-                style={{ background: "linear-gradient(0deg, rgba(0,0,0,0.65), transparent)" }}
+                className="absolute top-1 left-1 px-1.5 py-0.5 rounded-md font-cond font-bold text-[8px] leading-none"
+                style={{ background: "var(--volt)", color: "#000" }}
               >
-                {img.captured_at}
+                대표
               </span>
-            </button>
-          ))}
-        </div>
-      )}
+            )}
+            <span
+              className="absolute bottom-0 inset-x-0 px-1.5 py-1 text-[9px] font-cond font-bold text-white tabular-nums"
+              style={{ background: "linear-gradient(0deg, rgba(0,0,0,0.65), transparent)" }}
+            >
+              {img.captured_at}
+            </span>
+          </button>
+        ))}
+      </div>
 
       {openImage && (
         <div
@@ -1926,7 +1975,14 @@ function StatusImageSection({
             style={{ border: "1px solid rgba(255,255,255,0.08)", maxHeight: "90vh" }}
           >
             <div className="flex items-center justify-between">
-              <p className="font-display text-lg text-ink-0">상태 이미지</p>
+              <div className="flex items-center gap-2">
+                <p className="font-display text-lg text-ink-0">상태 이미지</p>
+                {openImage.is_primary && (
+                  <span className="px-1.5 py-0.5 rounded-md font-cond font-bold text-[9px] leading-none" style={{ background: "var(--volt)", color: "#000" }}>
+                    대표
+                  </span>
+                )}
+              </div>
               <button
                 onClick={() => setOpenImage(null)}
                 className="tap-haptic w-8 h-8 rounded-full flex items-center justify-center text-ink-3 hover:text-ink-0"
@@ -1948,6 +2004,42 @@ function StatusImageSection({
                 <Loader2 className="animate-spin text-ink-4" />
               </div>
             )}
+
+            <input
+              ref={replaceInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) handleReplace(file);
+                e.target.value = "";
+              }}
+            />
+            <div className="flex gap-2">
+              <button
+                onClick={() => replaceInputRef.current?.click()}
+                disabled={replacing}
+                className="tap-haptic flex-1 flex items-center justify-center gap-1.5 py-2 rounded-xl font-cond font-bold text-xs"
+                style={{ background: "rgba(255,255,255,0.06)", color: "var(--ink-1)" }}
+              >
+                {replacing ? <Loader2 size={13} className="animate-spin" /> : <Camera size={13} />}
+                {replacing ? "교체 중..." : "사진 교체"}
+              </button>
+              <button
+                onClick={togglePrimary}
+                disabled={settingPrimary}
+                className="tap-haptic flex-1 py-2 rounded-xl font-cond font-bold text-xs"
+                style={
+                  openImage.is_primary
+                    ? { background: "rgba(211,255,82,0.12)", color: "var(--volt)", border: "1px solid var(--volt-glow-2)" }
+                    : { background: "rgba(255,255,255,0.06)", color: "var(--ink-1)" }
+                }
+              >
+                {settingPrimary ? "변경 중..." : openImage.is_primary ? "대표 해제" : "대표로 지정"}
+              </button>
+            </div>
 
             <div className="flex flex-col gap-2">
               <label className="text-[9px] font-cond text-ink-3 uppercase leading-none">촬영일</label>

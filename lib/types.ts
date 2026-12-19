@@ -142,6 +142,8 @@ export interface MemberStatusImage {
   storage_path: string;
   captured_at: string;
   memo: string | null;
+  // 회원당 최대 1장만 true — 운동일지 탭 상단 썸네일에 쓰이는 "대표" 지정
+  is_primary: boolean;
   created_at: string;
 }
 
