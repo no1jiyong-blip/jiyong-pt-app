@@ -35,6 +35,8 @@ export interface Member {
   // 카톡 알림 설정 — 실제 발송 API 연동 전까지는 켜져 있어도 전송되지 않음
   notify_day_before: boolean;
   notify_same_day_complete: boolean;
+  // 재등록 상담 상태(CS) — 세션/수강기간의 "홀딩"과는 별개 개념
+  renewal_status: "not_contacted" | "in_discussion" | "confirmed" | "on_hold";
   created_at: string;
 }
 

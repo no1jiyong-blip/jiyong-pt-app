@@ -6,7 +6,7 @@ import {
   ArrowLeft, Plus, Save, CheckCircle2, Check,
   Loader2, KeyRound, X as XIcon, ChevronLeft, ChevronRight,
   Pencil, Trash2, Pause, Copy, Camera, Image as ImageIcon,
-  Phone, MessageCircle,
+  Phone, MessageCircle, AlertTriangle,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { getCurrentUser } from "@/lib/auth";
@@ -273,11 +273,12 @@ function MemberHeader({
               border: `1px solid ${remaining <= 3 ? "rgba(255,59,59,0.4)" : "var(--pt-5)"}`,
             }}
           >
+            {remaining === 0 && <AlertTriangle size={12} className="text-danger shrink-0" />}
             <span
               className="font-cond font-bold text-sm tabular-nums leading-none"
               style={{ color: remaining <= 3 ? "var(--danger)" : "var(--ink-0)" }}
             >
-              {remaining}회 남음
+              {remaining === 0 ? "재등록 필요" : `${remaining}회 남음`}
             </span>
             <span className="text-[10px] font-cond text-ink-3 leading-none">충전·조정</span>
           </button>
@@ -349,6 +350,9 @@ const PAYMENT_METHOD_LABEL: Record<NonNullable<RegistrationEvent["payment_method
 const SETTLEMENT_STATUS_LABEL: Record<RegistrationEvent["settlement_status"], string> = {
   paid: "완료", unpaid: "미수", refunded: "환불",
 };
+const RENEWAL_STATUS_LABEL: Record<Member["renewal_status"], string> = {
+  not_contacted: "안내 전", in_discussion: "상담 중", confirmed: "확정", on_hold: "홀딩",
+};
 
 /* ════════════════════════════════════════════════════════════════
    [등록·정산] CRM — 등록·결제 이력: 결제일/등록 회차/수강기간/신규·재등록
@@ -408,6 +412,24 @@ function RegistrationHistorySection({
   const openAdd = () => {
     resetForm();
     setShowAdd((v) => !v);
+  };
+
+  // 등록 이력이 아예 없는 회원(기존 세션만 있던 레거시 데이터)을 위해, 현재
+  // total_sessions/수강기간 그대로 "초기 등록 기록"을 미리 채워 준다.
+  // reflectsTotal은 끈 채로 열어서 — 이미 반영돼 있는 숫자를 또 더하지 않는다.
+  const openInitialBackfill = () => {
+    setEditingEvent(null);
+    setPaymentDate(member.start_date || getTodayISO());
+    setSessionsAdded(String(member.total_sessions || 1));
+    setKind("new");
+    setPeriodStart(member.start_date ?? "");
+    setPeriodEnd(member.membership_end_date ?? "");
+    setAmount("");
+    setPaymentMethod("card");
+    setSettlementStatus("paid");
+    setMemo("기존 세션 기준 초기 등록 기록 보완");
+    setReflectsTotal(false);
+    setShowAdd(true);
   };
 
   const openEdit = (ev: RegistrationEvent) => {
@@ -560,9 +582,21 @@ function RegistrationHistorySection({
       <div className="flex items-center justify-between gap-3 text-[11px] font-cond text-ink-3 leading-none">
         <span>진행 <b className="text-ink-1 tabular-nums">{completedSessionsCount}</b>회</span>
         <span>전체 <b className="text-ink-1 tabular-nums">{member.total_sessions}</b>회</span>
-        <span>잔여 <b className="text-ink-1 tabular-nums">{remaining}</b>회</span>
+        <span>
+          잔여{" "}
+          <b className="tabular-nums" style={{ color: remaining === 0 ? "var(--danger)" : "var(--ink-1)" }}>
+            {remaining}
+          </b>회
+        </span>
         <span>진행률 <b className="text-ink-1 tabular-nums">{progressPct}%</b></span>
       </div>
+
+      {remaining === 0 && (
+        <div className="rounded-xl flex items-center gap-2 px-3.5 py-2.5" style={{ background: "rgba(255,59,59,0.08)", border: "1px solid rgba(255,59,59,0.3)" }}>
+          <AlertTriangle size={14} className="text-danger shrink-0" />
+          <p className="text-xs font-cond text-danger leading-relaxed">잔여 회차가 모두 소진됐습니다 — 재등록 안내가 필요합니다.</p>
+        </div>
+      )}
 
       {/* 누적 등록·결제 요약 */}
       <div className="grid grid-cols-2 gap-2">
@@ -729,7 +763,18 @@ function RegistrationHistorySection({
       )}
 
       {sorted.length === 0 ? (
-        <p className="text-ink-3 text-sm font-cond text-center py-4">등록·결제 이력이 없습니다</p>
+        <div className="pt-card flex flex-col items-center gap-3 text-center" style={{ padding: 24 }}>
+          <p className="text-ink-3 text-sm font-cond">등록·결제 이력이 없습니다</p>
+          {member.total_sessions > 0 && !showAdd && (
+            <button
+              onClick={openInitialBackfill}
+              className="tap-haptic px-4 py-2 rounded-xl font-cond font-bold text-xs"
+              style={{ background: "rgba(255,255,255,0.06)", color: "var(--ink-1)" }}
+            >
+              현재 등록 정보로 초기 등록 기록 생성
+            </button>
+          )}
+        </div>
       ) : (
         <div className="rounded-2xl overflow-hidden border border-white/[0.06]" style={{ background: "#141414" }}>
           <div className="divide-y divide-white/[0.06]">
@@ -758,17 +803,17 @@ function RegistrationHistorySection({
                   <p className="text-[11px] font-cond text-ink-3 leading-none">
                     수강기간 {ev.period_start || "—"} ~ {ev.period_end || "—"}
                   </p>
-                  {ev.amount !== null && (
-                    <p className="text-[11px] font-cond text-ink-2 leading-none flex items-center gap-1.5">
-                      <span className="tabular-nums font-semibold text-ink-0">{ev.amount.toLocaleString()}원</span>
-                      <span className="text-ink-4">·</span>
-                      <span>{ev.payment_method ? PAYMENT_METHOD_LABEL[ev.payment_method] : "—"}</span>
-                      <span className="text-ink-4">·</span>
-                      <span style={{ color: ev.settlement_status === "paid" ? "var(--ink-2)" : ev.settlement_status === "unpaid" ? "var(--warn)" : "var(--danger)" }}>
-                        정산 {SETTLEMENT_STATUS_LABEL[ev.settlement_status]}
-                      </span>
-                    </p>
-                  )}
+                  <p className="text-[11px] font-cond text-ink-2 leading-none flex items-center gap-1.5">
+                    <span className="tabular-nums font-semibold text-ink-0">
+                      {ev.amount !== null ? `${ev.amount.toLocaleString()}원` : "금액 미입력"}
+                    </span>
+                    <span className="text-ink-4">·</span>
+                    <span>{ev.payment_method ? PAYMENT_METHOD_LABEL[ev.payment_method] : "결제수단 미입력"}</span>
+                    <span className="text-ink-4">·</span>
+                    <span style={{ color: ev.settlement_status === "paid" ? "var(--ink-2)" : ev.settlement_status === "unpaid" ? "var(--warn)" : "var(--danger)" }}>
+                      정산 {SETTLEMENT_STATUS_LABEL[ev.settlement_status]}
+                    </span>
+                  </p>
                   {ev.memo && <p className="text-[11px] font-cond text-ink-4 italic leading-relaxed">{ev.memo}</p>}
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
@@ -1313,8 +1358,8 @@ function MemberCalendarSection({
           </div>
         </div>
 
-        {/* 선택된 날짜 상세 — 출결 상태 + 운동 기록 요약 확인, 수업 추가·출석 처리,
-            카톡 알림(하루 전/당일 완료) 토글·미리보기·복사 */}
+        {/* 선택된 날짜 상세 — 출결 상태 + 운동 기록 요약 확인, 수업 추가·출석 처리.
+            카톡 알림 카드는 바로 아래 별도 카드로 분리돼 있다 */}
         <div className="px-5 py-4 flex flex-col gap-3" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
           <div className="flex items-center justify-between gap-3">
             <p className="font-cond font-bold text-ink-0 text-sm leading-tight">{formatKoreanDate(selectedDate)}</p>
@@ -1417,44 +1462,51 @@ function MemberCalendarSection({
               </div>
             );
           })}
-
-          {/* 카톡 알림(1단계) — 토글은 회원 전체 설정, 문구는 선택한 날짜 기준으로 미리보기 */}
-          <div className="flex flex-col gap-2 pt-1" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
-            <p className="text-[10px] font-cond text-ink-4 uppercase tracking-wider leading-none pt-2">카톡 알림</p>
-            {([
-              { key: "notify_day_before" as const, label: "하루 전 수업 알림", on: dayBefore, type: "day_before" as const, message: dayBeforeMessage },
-              { key: "notify_same_day_complete" as const, label: "당일 수업 완료 알림", on: sameDayComplete, type: "same_day_complete" as const, message: sameDayMessage },
-            ]).map((row) => (
-              <div key={row.key} className="rounded-xl flex flex-col gap-2 p-3" style={{ background: "rgba(255,255,255,0.03)" }}>
-                <div className="flex items-center justify-between gap-3">
-                  <span className="font-cond font-semibold text-ink-1 text-xs">{row.label}</span>
-                  <button
-                    onClick={() => toggleNotify(row.key, !row.on)}
-                    className="tap-haptic relative shrink-0"
-                    style={{ width: 40, height: 23, borderRadius: 999, background: row.on ? "var(--volt)" : "var(--pt-5)", transition: "background 0.15s" }}
-                  >
-                    <span
-                      className="absolute top-1 rounded-full bg-white"
-                      style={{ width: 15, height: 15, left: row.on ? 21 : 4, transition: "left 0.15s" }}
-                    />
-                  </button>
-                </div>
-                <p className="text-[11px] font-cond text-ink-3 leading-relaxed whitespace-pre-line">{row.message}</p>
-                <button
-                  onClick={() => copyMessage(row.type, row.message)}
-                  className="tap-haptic self-start flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg font-cond font-bold text-[10px] leading-none"
-                  style={{ background: "rgba(255,255,255,0.06)", color: "var(--ink-1)" }}
-                >
-                  <Copy size={10} />
-                  {copiedType === row.type ? "복사됨!" : "문구 복사"}
-                </button>
-              </div>
-            ))}
-            <p className="text-[9px] font-cond text-ink-4 leading-relaxed">
-              토글은 설정만 저장되며, 실제 발송 API 연동 전까지는 전송되지 않습니다.
-            </p>
-          </div>
         </div>
+      </div>
+
+      {/* 카톡 알림(1단계) — 캘린더 카드와 분리된 별도 카드로 둬서 하단이 눌려
+          잘려 보이지 않게 하고, 모든 패딩을 독립적으로 확보한다.
+          토글은 회원 전체 설정, 문구는 선택한 날짜 기준으로 미리보기 */}
+      <div className="rounded-2xl flex flex-col gap-3" style={{ background: "#141414", border: "1px solid rgba(255,255,255,0.06)", padding: 20 }}>
+        <div className="flex flex-col gap-0.5">
+          <h3 className="font-cond font-bold text-ink-0 text-sm leading-none">카톡 알림</h3>
+          <p className="text-[10px] font-cond text-ink-4 leading-relaxed">
+            {formatKoreanDate(selectedDate)} 기준 미리보기
+          </p>
+        </div>
+        {([
+          { key: "notify_day_before" as const, label: "하루 전 수업 알림", on: dayBefore, type: "day_before" as const, message: dayBeforeMessage },
+          { key: "notify_same_day_complete" as const, label: "당일 수업 완료 알림", on: sameDayComplete, type: "same_day_complete" as const, message: sameDayMessage },
+        ]).map((row) => (
+          <div key={row.key} className="rounded-xl flex flex-col gap-2 p-3" style={{ background: "rgba(255,255,255,0.03)" }}>
+            <div className="flex items-center justify-between gap-3">
+              <span className="font-cond font-semibold text-ink-1 text-xs">{row.label}</span>
+              <button
+                onClick={() => toggleNotify(row.key, !row.on)}
+                className="tap-haptic relative shrink-0"
+                style={{ width: 40, height: 23, borderRadius: 999, background: row.on ? "var(--volt)" : "var(--pt-5)", transition: "background 0.15s" }}
+              >
+                <span
+                  className="absolute top-1 rounded-full bg-white"
+                  style={{ width: 15, height: 15, left: row.on ? 21 : 4, transition: "left 0.15s" }}
+                />
+              </button>
+            </div>
+            <p className="text-[11px] font-cond text-ink-3 leading-relaxed whitespace-pre-line">{row.message}</p>
+            <button
+              onClick={() => copyMessage(row.type, row.message)}
+              className="tap-haptic self-start flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg font-cond font-bold text-[10px] leading-none"
+              style={{ background: "rgba(255,255,255,0.06)", color: "var(--ink-1)" }}
+            >
+              <Copy size={10} />
+              {copiedType === row.type ? "복사됨!" : "문구 복사"}
+            </button>
+          </div>
+        ))}
+        <p className="text-[9px] font-cond text-ink-4 leading-relaxed">
+          토글은 설정만 저장되며, 실제 발송 API 연동 전까지는 전송되지 않습니다.
+        </p>
       </div>
     </section>
   );
@@ -1479,6 +1531,7 @@ function ProfileSection({
   const [saving, setSaving] = useState(false);
   const [savedFlash, setSavedFlash] = useState(false);
   const [phoneCopied, setPhoneCopied] = useState(false);
+  const [savingRenewal, setSavingRenewal] = useState(false);
 
   useEffect(() => {
     setPhone(member.phone ?? "");
@@ -1504,6 +1557,15 @@ function ProfileSection({
     if (error) { alert(`저장 실패: ${error.message}`); return; }
     setSavedFlash(true);
     setTimeout(() => setSavedFlash(false), 2500);
+    onUpdate();
+  };
+
+  const setRenewalStatus = async (next: Member["renewal_status"]) => {
+    if (savingRenewal || next === member.renewal_status) return;
+    setSavingRenewal(true);
+    const { error } = await supabase.from("members").update({ renewal_status: next }).eq("id", member.id);
+    setSavingRenewal(false);
+    if (error) { alert(`저장 실패: ${error.message}`); return; }
     onUpdate();
   };
 
@@ -1580,6 +1642,36 @@ function ProfileSection({
         />
       </div>
 
+      {/* 재등록 상담 상태 — 세션/수강기간의 "홀딩"과는 별개로, CS 대화가 어느
+          단계인지만 표시. 탭하면 바로 저장되는 즉시 반영 칩 */}
+      <div className="flex flex-col gap-2">
+        <label className="text-[9px] font-cond text-ink-3 uppercase tracking-wider leading-none">재등록 상담 상태</label>
+        <div className="grid grid-cols-4 gap-1.5">
+          {(Object.keys(RENEWAL_STATUS_LABEL) as Member["renewal_status"][]).map((s) => {
+            const active = member.renewal_status === s;
+            return (
+              <button
+                key={s}
+                onClick={() => setRenewalStatus(s)}
+                disabled={savingRenewal}
+                className="tap-haptic py-2 rounded-lg font-cond font-bold text-[11px] leading-none"
+                style={
+                  active
+                    ? s === "confirmed"
+                      ? { background: "var(--volt)", color: "#000" }
+                      : s === "on_hold"
+                      ? { background: "rgba(68,136,255,0.16)", color: "#4488ff" }
+                      : { background: "var(--ink-0)", color: "var(--pt-0)" }
+                    : { background: "var(--pt-3)", border: "1px solid var(--pt-5)", color: "var(--ink-2)" }
+                }
+              >
+                {RENEWAL_STATUS_LABEL[s]}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {recentCondition && (recentCondition.feeling || recentCondition.painAreas.length > 0) && (
         <div className="flex items-center gap-3 flex-wrap text-[11px] font-cond text-ink-3 leading-none">
           {recentCondition.feeling && (
@@ -1623,13 +1715,20 @@ function ProfileSection({
       </div>
 
       <div className="flex flex-col gap-2">
-        <label className="text-[9px] font-cond text-ink-3 uppercase tracking-wider leading-none">불편·주의 부위</label>
+        <label className="flex items-center gap-1.5 text-[9px] font-cond uppercase tracking-wider leading-none" style={{ color: "var(--warn)" }}>
+          <AlertTriangle size={11} />
+          불편·주의 부위
+        </label>
         <textarea
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
           placeholder="예: 오른쪽 무릎 통증 있음, 과도한 굴곡 주의"
           className="pt-input"
-          style={{ minHeight: 70, resize: "vertical", lineHeight: 1.7, paddingTop: 14 }}
+          style={{
+            minHeight: 70, resize: "vertical", lineHeight: 1.7, paddingTop: 14,
+            background: notes.trim() ? "rgba(255,140,0,0.06)" : undefined,
+            border: notes.trim() ? "1px solid rgba(255,140,0,0.3)" : undefined,
+          }}
         />
       </div>
 

@@ -46,6 +46,12 @@ alter table members add column if not exists goal_direction_long text;
 -- 카톡 알림 설정 — 실제 발송 API 연동 전까지는 켜져 있어도 전송되지 않음(lib/kakaoNotify.ts 참고)
 alter table members add column if not exists notify_day_before boolean not null default false;
 alter table members add column if not exists notify_same_day_complete boolean not null default false;
+-- 재등록 상담 상태(CS) — 세션/수강기간의 "홀딩"과는 별개로, 재등록 안내 대화가
+-- 어느 단계인지만 표시하는 상담용 플래그
+alter table members add column if not exists renewal_status text not null default 'not_contacted';
+alter table members drop constraint if exists members_renewal_status_check;
+alter table members add constraint members_renewal_status_check
+  check (renewal_status in ('not_contacted', 'in_discussion', 'confirmed', 'on_hold'));
 alter table members disable row level security;
 
 -- ─── 2. users : 로그인 계정 ────────────────────────────────────
