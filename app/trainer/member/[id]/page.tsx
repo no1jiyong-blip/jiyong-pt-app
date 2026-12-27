@@ -20,6 +20,7 @@ import { parseMemo } from "@/lib/workoutMemo";
 import { calculateRemainingSessions, isSessionConsumingQuota } from "@/lib/sessionQuota";
 import { buildKakaoMessage, recordCopiedNotification, type KakaoNotifyType } from "@/lib/kakaoNotify";
 import { uploadMemberStatusImage, getMemberStatusImageUrl, deleteMemberStatusImage } from "@/lib/statusImageStorage";
+import { toKoreanErrorMessage } from "@/lib/errorMessages";
 import { Input } from "@/components/ui/input";
 import { ResetMemberPasswordModal } from "@/components/trainer/ResetMemberPasswordModal";
 import { SessionEditModal } from "@/components/trainer/SessionEditModal";
@@ -226,10 +227,13 @@ function MemberHeader({
     if (savingTrack) return;
     const next: Member["program_track"] = member.program_track === "rehab_senior" ? "strength" : "rehab_senior";
     setSavingTrack(true);
-    const { error } = await supabase.from("members").update({ program_track: next }).eq("id", member.id);
-    setSavingTrack(false);
-    if (error) { alert(`변경 실패: ${error.message}`); return; }
-    onUpdate();
+    try {
+      const { error } = await supabase.from("members").update({ program_track: next }).eq("id", member.id);
+      if (error) { alert(`변경 실패: ${toKoreanErrorMessage(error)}`); return; }
+      onUpdate();
+    } finally {
+      setSavingTrack(false);
+    }
   };
 
   const dLeft = member.membership_end_date ? daysUntilISO(member.membership_end_date) : null;
@@ -456,59 +460,9 @@ function RegistrationHistorySection({
     const added = Number(sessionsAdded);
     if (!added || added <= 0) { alert("추가 회차를 입력해 주세요."); return; }
     setSaving(true);
-
-    const { error: evError } = await supabase.from("registration_events").insert({
-      member_id: memberId,
-      event_date: paymentDate,
-      sessions_added: added,
-      registration_type: kind,
-      period_start: periodStart || null,
-      period_end: periodEnd || null,
-      amount: amount ? Number(amount) : null,
-      payment_method: paymentMethod,
-      settlement_status: settlementStatus,
-      memo: memo.trim() || null,
-      reflects_total: reflectsTotal,
-    });
-    if (evError) {
-      setSaving(false);
-      alert(`저장 실패: ${evError.message}`);
-      return;
-    }
-
-    // 체크를 끄면(과거 이력 보완용) 현재 회원 데이터는 건드리지 않고 기록만 남긴다
-    if (reflectsTotal) {
-      const memberUpdate: { total_sessions: number; start_date?: string; membership_end_date?: string } = {
-        total_sessions: member.total_sessions + added,
-      };
-      if (periodStart) memberUpdate.start_date = periodStart;
-      if (periodEnd) memberUpdate.membership_end_date = periodEnd;
-      const { error: memberError } = await supabase.from("members").update(memberUpdate).eq("id", memberId);
-      if (memberError) {
-        setSaving(false);
-        alert(`회원 정보 반영 실패: ${memberError.message}`);
-        return;
-      }
-    }
-
-    setSaving(false);
-    setShowAdd(false);
-    resetForm();
-    onUpdate();
-  };
-
-  // 이력 수정 — 회차 반영분이 있던 행이면 "이전 반영분 vs 새 반영분" 차이만큼만
-  // total_sessions을 조정해 중복 반영 없이 정확히 맞춘다. 수강기간은 과거 이력을
-  // 고치는 동작이 현재 회원 정보를 덮어쓰지 않도록 수정 시에는 반영하지 않는다
-  const saveEdit = async () => {
-    if (!editingEvent) return;
-    const added = Number(sessionsAdded);
-    if (!added || added <= 0) { alert("추가 회차를 입력해 주세요."); return; }
-    setSaving(true);
-
-    const { error: evError } = await supabase
-      .from("registration_events")
-      .update({
+    try {
+      const { error: evError } = await supabase.from("registration_events").insert({
+        member_id: memberId,
         event_date: paymentDate,
         sessions_added: added,
         registration_type: kind,
@@ -519,33 +473,83 @@ function RegistrationHistorySection({
         settlement_status: settlementStatus,
         memo: memo.trim() || null,
         reflects_total: reflectsTotal,
-      })
-      .eq("id", editingEvent.id);
-    if (evError) {
-      setSaving(false);
-      alert(`수정 실패: ${evError.message}`);
-      return;
-    }
-
-    const before = editingEvent.reflects_total ? editingEvent.sessions_added : 0;
-    const after = reflectsTotal ? added : 0;
-    const delta = after - before;
-    if (delta !== 0) {
-      const { error: memberError } = await supabase
-        .from("members")
-        .update({ total_sessions: Math.max(0, member.total_sessions + delta) })
-        .eq("id", memberId);
-      if (memberError) {
-        setSaving(false);
-        alert(`회원 정보 반영 실패: ${memberError.message}`);
+      });
+      if (evError) {
+        alert(`저장 실패: ${toKoreanErrorMessage(evError)}`);
         return;
       }
-    }
 
-    setSaving(false);
-    setShowAdd(false);
-    resetForm();
-    onUpdate();
+      // 체크를 끄면(과거 이력 보완용) 현재 회원 데이터는 건드리지 않고 기록만 남긴다
+      if (reflectsTotal) {
+        const memberUpdate: { total_sessions: number; start_date?: string; membership_end_date?: string } = {
+          total_sessions: member.total_sessions + added,
+        };
+        if (periodStart) memberUpdate.start_date = periodStart;
+        if (periodEnd) memberUpdate.membership_end_date = periodEnd;
+        const { error: memberError } = await supabase.from("members").update(memberUpdate).eq("id", memberId);
+        if (memberError) {
+          alert(`회원 정보 반영 실패: ${toKoreanErrorMessage(memberError)}`);
+          return;
+        }
+      }
+
+      setShowAdd(false);
+      resetForm();
+      onUpdate();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // 이력 수정 — 회차 반영분이 있던 행이면 "이전 반영분 vs 새 반영분" 차이만큼만
+  // total_sessions을 조정해 중복 반영 없이 정확히 맞춘다. 수강기간은 과거 이력을
+  // 고치는 동작이 현재 회원 정보를 덮어쓰지 않도록 수정 시에는 반영하지 않는다
+  const saveEdit = async () => {
+    if (!editingEvent) return;
+    const added = Number(sessionsAdded);
+    if (!added || added <= 0) { alert("추가 회차를 입력해 주세요."); return; }
+    setSaving(true);
+    try {
+      const { error: evError } = await supabase
+        .from("registration_events")
+        .update({
+          event_date: paymentDate,
+          sessions_added: added,
+          registration_type: kind,
+          period_start: periodStart || null,
+          period_end: periodEnd || null,
+          amount: amount ? Number(amount) : null,
+          payment_method: paymentMethod,
+          settlement_status: settlementStatus,
+          memo: memo.trim() || null,
+          reflects_total: reflectsTotal,
+        })
+        .eq("id", editingEvent.id);
+      if (evError) {
+        alert(`수정 실패: ${toKoreanErrorMessage(evError)}`);
+        return;
+      }
+
+      const before = editingEvent.reflects_total ? editingEvent.sessions_added : 0;
+      const after = reflectsTotal ? added : 0;
+      const delta = after - before;
+      if (delta !== 0) {
+        const { error: memberError } = await supabase
+          .from("members")
+          .update({ total_sessions: Math.max(0, member.total_sessions + delta) })
+          .eq("id", memberId);
+        if (memberError) {
+          alert(`회원 정보 반영 실패: ${toKoreanErrorMessage(memberError)}`);
+          return;
+        }
+      }
+
+      setShowAdd(false);
+      resetForm();
+      onUpdate();
+    } finally {
+      setSaving(false);
+    }
   };
 
   const deleteRegistration = async (ev: RegistrationEvent) => {
@@ -555,7 +559,7 @@ function RegistrationHistorySection({
     if (!confirm(confirmMsg)) return;
 
     const { error: evError } = await supabase.from("registration_events").delete().eq("id", ev.id);
-    if (evError) { alert(`삭제 실패: ${evError.message}`); return; }
+    if (evError) { alert(`삭제 실패: ${toKoreanErrorMessage(evError)}`); return; }
 
     if (ev.reflects_total) {
       await supabase
@@ -948,47 +952,49 @@ function HoldModal({
 
   const save = async () => {
     setSaving(true);
+    try {
+      if (mode === "extend") {
+        const days = Number(extendDays);
+        if (!days || days <= 0) { alert("연장할 일수를 입력해 주세요."); return; }
+        const oldEnd = member.membership_end_date;
+        const newEnd = addDaysISO(oldEnd ?? getTodayISO(), days);
 
-    if (mode === "extend") {
-      const days = Number(extendDays);
-      if (!days || days <= 0) { setSaving(false); alert("연장할 일수를 입력해 주세요."); return; }
-      const oldEnd = member.membership_end_date;
-      const newEnd = addDaysISO(oldEnd ?? getTodayISO(), days);
+        const { error } = await supabase.from("members").update({ membership_end_date: newEnd }).eq("id", memberId);
+        if (error) { alert(`저장 실패: ${toKoreanErrorMessage(error)}`); return; }
 
-      const { error } = await supabase.from("members").update({ membership_end_date: newEnd }).eq("id", memberId);
-      if (error) { setSaving(false); alert(`저장 실패: ${error.message}`); return; }
+        await supabase.from("member_adjustment_logs").insert({
+          member_id: memberId,
+          kind: "hold",
+          change_value: `만료일 ${oldEnd ?? "미설정"} → ${newEnd} (+${days}일 홀딩)`,
+          reason: reason.trim() || null,
+        });
+      } else {
+        const startChanged = directStart !== (member.start_date ?? "");
+        const endChanged = directEnd !== (member.membership_end_date ?? "");
+        if (!startChanged && !endChanged) { alert("바뀐 날짜가 없습니다."); return; }
 
-      await supabase.from("member_adjustment_logs").insert({
-        member_id: memberId,
-        kind: "hold",
-        change_value: `만료일 ${oldEnd ?? "미설정"} → ${newEnd} (+${days}일 홀딩)`,
-        reason: reason.trim() || null,
-      });
-    } else {
-      const startChanged = directStart !== (member.start_date ?? "");
-      const endChanged = directEnd !== (member.membership_end_date ?? "");
-      if (!startChanged && !endChanged) { setSaving(false); alert("바뀐 날짜가 없습니다."); return; }
+        const { error } = await supabase
+          .from("members")
+          .update({ start_date: directStart || null, membership_end_date: directEnd || null })
+          .eq("id", memberId);
+        if (error) { alert(`저장 실패: ${toKoreanErrorMessage(error)}`); return; }
 
-      const { error } = await supabase
-        .from("members")
-        .update({ start_date: directStart || null, membership_end_date: directEnd || null })
-        .eq("id", memberId);
-      if (error) { setSaving(false); alert(`저장 실패: ${error.message}`); return; }
+        const parts: string[] = [];
+        if (startChanged) parts.push(`시작일 ${member.start_date ?? "미설정"} → ${directStart || "미설정"}`);
+        if (endChanged) parts.push(`만료일 ${member.membership_end_date ?? "미설정"} → ${directEnd || "미설정"}`);
+        await supabase.from("member_adjustment_logs").insert({
+          member_id: memberId,
+          kind: "hold",
+          change_value: parts.join(", "),
+          reason: reason.trim() || null,
+        });
+      }
 
-      const parts: string[] = [];
-      if (startChanged) parts.push(`시작일 ${member.start_date ?? "미설정"} → ${directStart || "미설정"}`);
-      if (endChanged) parts.push(`만료일 ${member.membership_end_date ?? "미설정"} → ${directEnd || "미설정"}`);
-      await supabase.from("member_adjustment_logs").insert({
-        member_id: memberId,
-        kind: "hold",
-        change_value: parts.join(", "),
-        reason: reason.trim() || null,
-      });
+      onSaved();
+      onClose();
+    } finally {
+      setSaving(false);
     }
-
-    setSaving(false);
-    onSaved();
-    onClose();
   };
 
   return (
@@ -1177,18 +1183,22 @@ function MemberCalendarSection({
 
   const addSession = async () => {
     setSavingSession(true);
-    const { data: existing } = await supabase
-      .from("sessions").select("session_number").eq("member_id", memberId)
-      .order("session_number", { ascending: false }).limit(1);
-    const nextNum = existing && existing.length > 0 ? (existing[0].session_number ?? 0) + 1 : 1;
-    await supabase.from("sessions").insert({
-      member_id: memberId, date: selectedDate, time: newTime,
-      title: newTitle.trim() || null, status: "scheduled", session_number: nextNum,
-    });
-    setSavingSession(false);
-    setShowAdd(false);
-    setNewTitle("");
-    onUpdate();
+    try {
+      const { data: existing } = await supabase
+        .from("sessions").select("session_number").eq("member_id", memberId)
+        .order("session_number", { ascending: false }).limit(1);
+      const nextNum = existing && existing.length > 0 ? (existing[0].session_number ?? 0) + 1 : 1;
+      const { error } = await supabase.from("sessions").insert({
+        member_id: memberId, date: selectedDate, time: newTime,
+        title: newTitle.trim() || null, status: "scheduled", session_number: nextNum,
+      });
+      if (error) { alert(`저장 실패: ${toKoreanErrorMessage(error)}`); return; }
+      setShowAdd(false);
+      setNewTitle("");
+      onUpdate();
+    } finally {
+      setSavingSession(false);
+    }
   };
 
   /* 출석 상태 변경(예정→완료/결석, 완료→되돌리기) — 스케줄 탭(RosterCard)과
@@ -1205,12 +1215,17 @@ function MemberCalendarSection({
       if (!confirm(msg)) return;
     }
     setCompletingId(session.id);
-    await supabase.from("sessions").update({ status: newStatus }).eq("id", session.id);
-    const updatedSessions = sessions.map((s) => (s.id === session.id ? { ...s, status: newStatus } : s));
-    const { usedCount } = calculateRemainingSessions(member.total_sessions, updatedSessions);
-    await supabase.from("members").update({ used_sessions: usedCount }).eq("id", member.id);
-    setCompletingId(null);
-    onUpdate();
+    try {
+      const { error: sessionError } = await supabase.from("sessions").update({ status: newStatus }).eq("id", session.id);
+      if (sessionError) { alert(`저장 실패: ${toKoreanErrorMessage(sessionError)}`); return; }
+      const updatedSessions = sessions.map((s) => (s.id === session.id ? { ...s, status: newStatus } : s));
+      const { usedCount } = calculateRemainingSessions(member.total_sessions, updatedSessions);
+      const { error: memberError } = await supabase.from("members").update({ used_sessions: usedCount }).eq("id", member.id);
+      if (memberError) { alert(`회원 정보 반영 실패: ${toKoreanErrorMessage(memberError)}`); return; }
+      onUpdate();
+    } finally {
+      setCompletingId(null);
+    }
   };
 
   // 운동일지 탭에서 이 회차를 바로 이어서 기록할 수 있도록 딥링크 —
@@ -1223,7 +1238,7 @@ function MemberCalendarSection({
     if (key === "notify_day_before") setDayBefore(next); else setSameDayComplete(next);
     const { error } = await supabase.from("members").update({ [key]: next }).eq("id", member.id);
     if (error) {
-      alert(`저장 실패: ${error.message}`);
+      alert(`저장 실패: ${toKoreanErrorMessage(error)}`);
       if (key === "notify_day_before") setDayBefore(!next); else setSameDayComplete(!next);
       return;
     }
@@ -1599,30 +1614,36 @@ function ProfileSection({
 
   const save = async () => {
     setSaving(true);
-    const { error } = await supabase
-      .from("members")
-      .update({
-        phone: phone.trim() || null,
-        goal_direction: goalShort.trim() || null,
-        goal_direction_long: goalLong.trim() || null,
-        notes: notes.trim() || null,
-        trainer_assessment: assessment.trim() || null,
-      })
-      .eq("id", member.id);
-    setSaving(false);
-    if (error) { alert(`저장 실패: ${error.message}`); return; }
-    setSavedFlash(true);
-    setTimeout(() => setSavedFlash(false), 2500);
-    onUpdate();
+    try {
+      const { error } = await supabase
+        .from("members")
+        .update({
+          phone: phone.trim() || null,
+          goal_direction: goalShort.trim() || null,
+          goal_direction_long: goalLong.trim() || null,
+          notes: notes.trim() || null,
+          trainer_assessment: assessment.trim() || null,
+        })
+        .eq("id", member.id);
+      if (error) { alert(`저장 실패: ${toKoreanErrorMessage(error)}`); return; }
+      setSavedFlash(true);
+      setTimeout(() => setSavedFlash(false), 2500);
+      onUpdate();
+    } finally {
+      setSaving(false);
+    }
   };
 
   const setRenewalStatus = async (next: Member["renewal_status"]) => {
     if (savingRenewal || next === member.renewal_status) return;
     setSavingRenewal(true);
-    const { error } = await supabase.from("members").update({ renewal_status: next }).eq("id", member.id);
-    setSavingRenewal(false);
-    if (error) { alert(`저장 실패: ${error.message}`); return; }
-    onUpdate();
+    try {
+      const { error } = await supabase.from("members").update({ renewal_status: next }).eq("id", member.id);
+      if (error) { alert(`저장 실패: ${toKoreanErrorMessage(error)}`); return; }
+      onUpdate();
+    } finally {
+      setSavingRenewal(false);
+    }
   };
 
   const copyPhone = async () => {
@@ -1841,8 +1862,10 @@ function StatusImageSection({
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const replaceGalleryInputRef = useRef<HTMLInputElement>(null);
   const replaceCameraInputRef = useRef<HTMLInputElement>(null);
-  const [uploading, setUploading] = useState(false);
-  const [replacing, setReplacing] = useState(false);
+  // 앨범/촬영 버튼이 하나의 로딩 상태를 공유하면 누르지 않은 버튼까지 스피너가
+  // 돌아 혼동을 준다 — 실제로 누른 쪽(source)만 개별로 로딩을 표시한다
+  const [uploadSource, setUploadSource] = useState<"gallery" | "camera" | null>(null);
+  const [replaceSource, setReplaceSource] = useState<"gallery" | "camera" | null>(null);
   const [settingPrimary, setSettingPrimary] = useState(false);
   const [urls, setUrls] = useState<Record<string, string>>({});
   const [openImage, setOpenImage] = useState<MemberStatusImage | null>(null);
@@ -1876,24 +1899,26 @@ function StatusImageSection({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [images]);
 
-  const handleFile = async (file: File) => {
-    setUploading(true);
-    const result = await uploadMemberStatusImage(memberId, file);
-    if ("error" in result) {
-      setUploading(false);
-      alert(`업로드 실패: ${result.error}`);
-      return;
+  const handleFile = async (file: File, source: "gallery" | "camera") => {
+    setUploadSource(source);
+    try {
+      const result = await uploadMemberStatusImage(memberId, file);
+      if ("error" in result) {
+        alert(`업로드 실패: ${toKoreanErrorMessage(result.error)}`);
+        return;
+      }
+      // 첫 장이면 자동으로 대표 지정 — 대표 없는 상태를 피한다
+      const { error } = await supabase.from("member_status_images").insert({
+        member_id: memberId,
+        storage_path: result.path,
+        captured_at: getTodayISO(),
+        is_primary: images.length === 0,
+      });
+      if (error) { alert(`저장 실패: ${toKoreanErrorMessage(error)}`); return; }
+      onUpdate();
+    } finally {
+      setUploadSource(null);
     }
-    // 첫 장이면 자동으로 대표 지정 — 대표 없는 상태를 피한다
-    const { error } = await supabase.from("member_status_images").insert({
-      member_id: memberId,
-      storage_path: result.path,
-      captured_at: getTodayISO(),
-      is_primary: images.length === 0,
-    });
-    setUploading(false);
-    if (error) { alert(`저장 실패: ${error.message}`); return; }
-    onUpdate();
   };
 
   const openDetail = (img: MemberStatusImage) => {
@@ -1905,53 +1930,67 @@ function StatusImageSection({
   const saveDetail = async () => {
     if (!openImage) return;
     setSavingDetail(true);
-    const { error } = await supabase
-      .from("member_status_images")
-      .update({ captured_at: editDate, memo: editMemo.trim() || null })
-      .eq("id", openImage.id);
-    setSavingDetail(false);
-    if (error) { alert(`저장 실패: ${error.message}`); return; }
-    setOpenImage(null);
-    onUpdate();
+    try {
+      const { error } = await supabase
+        .from("member_status_images")
+        .update({ captured_at: editDate, memo: editMemo.trim() || null })
+        .eq("id", openImage.id);
+      if (error) { alert(`저장 실패: ${toKoreanErrorMessage(error)}`); return; }
+      setOpenImage(null);
+      onUpdate();
+    } finally {
+      setSavingDetail(false);
+    }
   };
 
   const deleteImage = async () => {
     if (!openImage) return;
     if (!confirm("이 이미지를 삭제할까요?")) return;
-    await deleteMemberStatusImage(openImage.storage_path);
-    await supabase.from("member_status_images").delete().eq("id", openImage.id);
-    setOpenImage(null);
-    onUpdate();
+    try {
+      await deleteMemberStatusImage(openImage.storage_path);
+      const { error } = await supabase.from("member_status_images").delete().eq("id", openImage.id);
+      if (error) { alert(`삭제 실패: ${toKoreanErrorMessage(error)}`); return; }
+      setOpenImage(null);
+      onUpdate();
+    } catch (e) {
+      alert(`삭제 실패: ${toKoreanErrorMessage(e)}`);
+    }
   };
 
   // 대표 지정 — 회원당 1장만 유지되도록 지정 전에 기존 대표를 먼저 해제
   const togglePrimary = async () => {
     if (!openImage) return;
     setSettingPrimary(true);
-    if (!openImage.is_primary) {
-      await supabase.from("member_status_images").update({ is_primary: false }).eq("member_id", memberId).eq("is_primary", true);
-      const { error } = await supabase.from("member_status_images").update({ is_primary: true }).eq("id", openImage.id);
-      if (error) { setSettingPrimary(false); alert(`저장 실패: ${error.message}`); return; }
-    } else {
-      const { error } = await supabase.from("member_status_images").update({ is_primary: false }).eq("id", openImage.id);
-      if (error) { setSettingPrimary(false); alert(`저장 실패: ${error.message}`); return; }
+    try {
+      if (!openImage.is_primary) {
+        await supabase.from("member_status_images").update({ is_primary: false }).eq("member_id", memberId).eq("is_primary", true);
+        const { error } = await supabase.from("member_status_images").update({ is_primary: true }).eq("id", openImage.id);
+        if (error) { alert(`저장 실패: ${toKoreanErrorMessage(error)}`); return; }
+      } else {
+        const { error } = await supabase.from("member_status_images").update({ is_primary: false }).eq("id", openImage.id);
+        if (error) { alert(`저장 실패: ${toKoreanErrorMessage(error)}`); return; }
+      }
+      onUpdate();
+    } finally {
+      setSettingPrimary(false);
     }
-    setSettingPrimary(false);
-    onUpdate();
   };
 
   // 교체 — 같은 카드(날짜·메모·대표 여부)는 유지한 채 사진 파일만 바꾼다
-  const handleReplace = async (file: File) => {
+  const handleReplace = async (file: File, source: "gallery" | "camera") => {
     if (!openImage) return;
-    setReplacing(true);
-    const result = await uploadMemberStatusImage(memberId, file);
-    if ("error" in result) { setReplacing(false); alert(`업로드 실패: ${result.error}`); return; }
-    const oldPath = openImage.storage_path;
-    const { error } = await supabase.from("member_status_images").update({ storage_path: result.path }).eq("id", openImage.id);
-    if (error) { setReplacing(false); alert(`저장 실패: ${error.message}`); return; }
-    await deleteMemberStatusImage(oldPath);
-    setReplacing(false);
-    onUpdate();
+    setReplaceSource(source);
+    try {
+      const result = await uploadMemberStatusImage(memberId, file);
+      if ("error" in result) { alert(`업로드 실패: ${toKoreanErrorMessage(result.error)}`); return; }
+      const oldPath = openImage.storage_path;
+      const { error } = await supabase.from("member_status_images").update({ storage_path: result.path }).eq("id", openImage.id);
+      if (error) { alert(`저장 실패: ${toKoreanErrorMessage(error)}`); return; }
+      await deleteMemberStatusImage(oldPath);
+      onUpdate();
+    } finally {
+      setReplaceSource(null);
+    }
   };
 
   return (
@@ -1972,7 +2011,7 @@ function StatusImageSection({
         className="hidden"
         onChange={(e) => {
           const file = e.target.files?.[0];
-          if (file) handleFile(file);
+          if (file) handleFile(file, "gallery");
           e.target.value = "";
         }}
       />
@@ -1984,30 +2023,31 @@ function StatusImageSection({
         className="hidden"
         onChange={(e) => {
           const file = e.target.files?.[0];
-          if (file) handleFile(file);
+          if (file) handleFile(file, "camera");
           e.target.value = "";
         }}
       />
 
       {/* 업로드 칸 — 앨범 선택/직접 촬영을 분리된 버튼으로 명확히 구분.
-          회원을 처음 등록했을 때는 아래 썸네일 그리드 없이 이 두 버튼만 보인다 */}
+          회원을 처음 등록했을 때는 아래 썸네일 그리드 없이 이 두 버튼만 보인다.
+          로딩 스피너는 실제로 누른 버튼에만 뜨도록 uploadSource로 개별 표시 */}
       <div className="grid grid-cols-2 gap-2">
         <button
           onClick={() => galleryInputRef.current?.click()}
-          disabled={uploading}
+          disabled={uploadSource !== null}
           className="tap-haptic flex items-center justify-center gap-1.5 py-3 rounded-xl font-cond font-bold text-xs"
           style={{ border: "1.5px dashed var(--pt-6)", background: "rgba(255,255,255,0.02)", color: "var(--ink-2)" }}
         >
-          {uploading ? <Loader2 size={15} className="animate-spin" /> : <ImagePlus size={15} />}
+          {uploadSource === "gallery" ? <Loader2 size={15} className="animate-spin" /> : <ImagePlus size={15} />}
           앨범에서 선택
         </button>
         <button
           onClick={() => cameraInputRef.current?.click()}
-          disabled={uploading}
+          disabled={uploadSource !== null}
           className="tap-haptic flex items-center justify-center gap-1.5 py-3 rounded-xl font-cond font-bold text-xs"
           style={{ border: "1.5px dashed var(--pt-6)", background: "rgba(255,255,255,0.02)", color: "var(--ink-2)" }}
         >
-          {uploading ? <Loader2 size={15} className="animate-spin" /> : <Camera size={15} />}
+          {uploadSource === "camera" ? <Loader2 size={15} className="animate-spin" /> : <Camera size={15} />}
           직접 촬영
         </button>
       </div>
@@ -2095,7 +2135,7 @@ function StatusImageSection({
               className="hidden"
               onChange={(e) => {
                 const file = e.target.files?.[0];
-                if (file) handleReplace(file);
+                if (file) handleReplace(file, "gallery");
                 e.target.value = "";
               }}
             />
@@ -2107,28 +2147,28 @@ function StatusImageSection({
               className="hidden"
               onChange={(e) => {
                 const file = e.target.files?.[0];
-                if (file) handleReplace(file);
+                if (file) handleReplace(file, "camera");
                 e.target.value = "";
               }}
             />
             <div className="flex gap-2">
               <button
                 onClick={() => replaceGalleryInputRef.current?.click()}
-                disabled={replacing}
+                disabled={replaceSource !== null}
                 className="tap-haptic flex-1 flex items-center justify-center gap-1.5 py-2 rounded-xl font-cond font-bold text-xs"
                 style={{ background: "rgba(255,255,255,0.06)", color: "var(--ink-1)" }}
               >
-                {replacing ? <Loader2 size={13} className="animate-spin" /> : <ImagePlus size={13} />}
-                {replacing ? "교체 중..." : "앨범으로 교체"}
+                {replaceSource === "gallery" ? <Loader2 size={13} className="animate-spin" /> : <ImagePlus size={13} />}
+                {replaceSource === "gallery" ? "교체 중..." : "앨범으로 교체"}
               </button>
               <button
                 onClick={() => replaceCameraInputRef.current?.click()}
-                disabled={replacing}
+                disabled={replaceSource !== null}
                 className="tap-haptic w-11 flex items-center justify-center shrink-0 rounded-xl"
                 style={{ background: "rgba(255,255,255,0.06)", color: "var(--ink-1)" }}
                 title="촬영으로 교체"
               >
-                <Camera size={14} />
+                {replaceSource === "camera" ? <Loader2 size={13} className="animate-spin" /> : <Camera size={14} />}
               </button>
             </div>
             <button

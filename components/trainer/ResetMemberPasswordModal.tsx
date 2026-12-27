@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Shuffle } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { Input } from "@/components/ui/input";
+import { toKoreanErrorMessage } from "@/lib/errorMessages";
 
 export function ResetMemberPasswordModal({
   memberId,
@@ -32,31 +33,34 @@ export function ResetMemberPasswordModal({
     }
     setSaving(true);
     setError("");
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (!token) {
+        setError("세션이 만료되었습니다. 다시 로그인해주세요");
+        return;
+      }
 
-    const { data: sessionData } = await supabase.auth.getSession();
-    const token = sessionData.session?.access_token;
-    if (!token) {
-      setError("세션이 만료되었습니다. 다시 로그인해주세요");
+      const res = await fetch("/api/auth/reset-member-password", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ memberId, newPassword: newPassword.trim() }),
+      });
+      const result = await res.json();
+
+      if (!res.ok) {
+        setError(result.error ?? "비밀번호 재설정에 실패했습니다. 잠시 후 다시 시도해 주세요.");
+        return;
+      }
+      setDone(true);
+    } catch (e) {
+      setError(toKoreanErrorMessage(e, "네트워크 연결을 확인한 뒤 다시 시도해 주세요."));
+    } finally {
       setSaving(false);
-      return;
     }
-
-    const res = await fetch("/api/auth/reset-member-password", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({ memberId, newPassword: newPassword.trim() }),
-    });
-    const result = await res.json();
-
-    setSaving(false);
-    if (!res.ok) {
-      setError(result.error ?? "비밀번호 재설정 실패");
-      return;
-    }
-    setDone(true);
   };
 
   return (

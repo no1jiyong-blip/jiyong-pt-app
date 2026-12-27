@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase-admin";
+import { toKoreanErrorMessage } from "@/lib/errorMessages";
 
 const EMAIL_DOMAIN = "ptcoachpro.internal";
 
@@ -91,7 +92,10 @@ export async function POST(req: NextRequest) {
     if (authErr || !authUser.user) {
       // 롤백: 방금 만든 회원 데이터 삭제
       await supabaseAdmin.from("members").delete().eq("id", member.id);
-      return NextResponse.json({ error: "계정 생성 실패: " + (authErr?.message ?? "") }, { status: 500 });
+      return NextResponse.json(
+        { error: `계정 생성 실패: ${toKoreanErrorMessage(authErr, "계정을 만들 수 없습니다. 아이디·비밀번호를 확인한 뒤 다시 시도해 주세요.")}` },
+        { status: 500 }
+      );
     }
 
     // 3) users 프로필 (id = auth 계정 id)
@@ -110,6 +114,6 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ member });
   } catch (e) {
-    return NextResponse.json({ error: "서버 오류: " + String(e) }, { status: 500 });
+    return NextResponse.json({ error: toKoreanErrorMessage(e, "회원 등록 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.") }, { status: 500 });
   }
 }

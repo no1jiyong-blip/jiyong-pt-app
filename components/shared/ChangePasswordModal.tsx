@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { changePassword } from "@/lib/auth";
 import { Input } from "@/components/ui/input";
+import { toKoreanErrorMessage } from "@/lib/errorMessages";
 
 // 토스 스타일 다크 서페이스 입력 필드 — 전역 .pt-input의 56px 높이/포커스 글로우 대신
 // 차분한 #1A1A1A 박스로 통일(새 수업 일정/운동일지 모달과 동일한 패턴)
@@ -35,13 +36,18 @@ export function ChangePasswordModal({ onClose }: { onClose: () => void }) {
     }
     setSaving(true);
     setError("");
-    const { error: err } = await changePassword(newPassword.trim());
-    setSaving(false);
-    if (err) {
-      setError("변경 실패: " + err);
-      return;
+    try {
+      const { error: err } = await changePassword(newPassword.trim());
+      if (err) {
+        setError(`변경 실패: ${toKoreanErrorMessage(err)}`);
+        return;
+      }
+      setDone(true);
+    } catch (e) {
+      setError(toKoreanErrorMessage(e, "네트워크 연결을 확인한 뒤 다시 시도해 주세요."));
+    } finally {
+      setSaving(false);
     }
-    setDone(true);
   };
 
   return (

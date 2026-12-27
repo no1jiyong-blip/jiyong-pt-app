@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase-admin";
+import { toKoreanErrorMessage } from "@/lib/errorMessages";
 
 export async function POST(req: NextRequest) {
   try {
@@ -45,11 +46,14 @@ export async function POST(req: NextRequest) {
       { password: newPassword.trim() }
     );
     if (updateErr) {
-      return NextResponse.json({ error: "비밀번호 변경 실패: " + updateErr.message }, { status: 500 });
+      return NextResponse.json(
+        { error: `비밀번호 변경 실패: ${toKoreanErrorMessage(updateErr)}` },
+        { status: 500 }
+      );
     }
 
     return NextResponse.json({ ok: true });
   } catch (e) {
-    return NextResponse.json({ error: "서버 오류: " + String(e) }, { status: 500 });
+    return NextResponse.json({ error: toKoreanErrorMessage(e, "비밀번호 재설정 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.") }, { status: 500 });
   }
 }

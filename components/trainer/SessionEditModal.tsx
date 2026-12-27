@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Zap, Save, Loader2, AlertTriangle, X as XIcon } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import type { Member } from "@/lib/types";
+import { toKoreanErrorMessage } from "@/lib/errorMessages";
 
 interface Props {
   member: Member;
@@ -30,58 +31,63 @@ export function SessionEditModal({ member, onClose, onSaved }: Props) {
       return;
     }
     setDeducting(true);
-    const newUsed = usedSessions + 1;
-    const { error } = await supabase
-      .from("members")
-      .update({ used_sessions: newUsed })
-      .eq("id", member.id);
-    setDeducting(false);
-    if (error) { alert(`차감 실패: ${error.message}`); return; }
-    setUsedSessions(newUsed);
-    onSaved();
+    try {
+      const newUsed = usedSessions + 1;
+      const { error } = await supabase
+        .from("members")
+        .update({ used_sessions: newUsed })
+        .eq("id", member.id);
+      if (error) { alert(`차감 실패: ${toKoreanErrorMessage(error)}`); return; }
+      setUsedSessions(newUsed);
+      onSaved();
+    } finally {
+      setDeducting(false);
+    }
   };
 
   const saveSessionCounts = async () => {
     setSaving(true);
-    const { error } = await supabase
-      .from("members")
-      .update({ total_sessions: totalSessions, used_sessions: usedSessions })
-      .eq("id", member.id);
-    if (error) {
+    try {
+      const { error } = await supabase
+        .from("members")
+        .update({ total_sessions: totalSessions, used_sessions: usedSessions })
+        .eq("id", member.id);
+      if (error) {
+        alert(`저장 실패: ${toKoreanErrorMessage(error)}`);
+        return;
+      }
+
+      // 총 등록 횟수가 늘어났다면 재등록으로 간주해 로그를 남김 (통계 탭 재등록률 집계용)
+      const sessionsAdded = totalSessions - member.total_sessions;
+      if (sessionsAdded > 0) {
+        await supabase.from("registration_events").insert({
+          member_id: member.id,
+          sessions_added: sessionsAdded,
+        });
+      }
+
+      // 실제로 숫자가 바뀐 경우에만 "홀딩·회차 조정 이력"에 감사 로그를 남김
+      const totalChanged = totalSessions !== member.total_sessions;
+      const usedChanged = usedSessions !== member.used_sessions;
+      if (totalChanged || usedChanged) {
+        const parts: string[] = [];
+        if (totalChanged) parts.push(`총 횟수 ${member.total_sessions} → ${totalSessions}`);
+        if (usedChanged) parts.push(`사용 횟수 ${member.used_sessions} → ${usedSessions}`);
+        await supabase.from("member_adjustment_logs").insert({
+          member_id: member.id,
+          kind: "session_adjust",
+          change_value: parts.join(", "),
+          reason: reason.trim() || null,
+        });
+      }
+
+      setSavedFlash(true);
+      setTimeout(() => setSavedFlash(false), 2000);
+      setReason("");
+      onSaved();
+    } finally {
       setSaving(false);
-      alert(`저장 실패: ${error.message}`);
-      return;
     }
-
-    // 총 등록 횟수가 늘어났다면 재등록으로 간주해 로그를 남김 (통계 탭 재등록률 집계용)
-    const sessionsAdded = totalSessions - member.total_sessions;
-    if (sessionsAdded > 0) {
-      await supabase.from("registration_events").insert({
-        member_id: member.id,
-        sessions_added: sessionsAdded,
-      });
-    }
-
-    // 실제로 숫자가 바뀐 경우에만 "홀딩·회차 조정 이력"에 감사 로그를 남김
-    const totalChanged = totalSessions !== member.total_sessions;
-    const usedChanged = usedSessions !== member.used_sessions;
-    if (totalChanged || usedChanged) {
-      const parts: string[] = [];
-      if (totalChanged) parts.push(`총 횟수 ${member.total_sessions} → ${totalSessions}`);
-      if (usedChanged) parts.push(`사용 횟수 ${member.used_sessions} → ${usedSessions}`);
-      await supabase.from("member_adjustment_logs").insert({
-        member_id: member.id,
-        kind: "session_adjust",
-        change_value: parts.join(", "),
-        reason: reason.trim() || null,
-      });
-    }
-
-    setSaving(false);
-    setSavedFlash(true);
-    setTimeout(() => setSavedFlash(false), 2000);
-    setReason("");
-    onSaved();
   };
 
   return (

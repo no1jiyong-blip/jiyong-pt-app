@@ -9,6 +9,7 @@ import type { Member, Session, RegistrationEvent } from "@/lib/types";
 import { getTodayISO, daysUntilISO, addMonthsISO } from "@/lib/utils";
 import { matchesMemberNameOrChosung } from "@/lib/koreanSearch";
 import { resolveMemberAge, resolveAgeGroupLabel } from "@/lib/trainerStatistics";
+import { toKoreanErrorMessage } from "@/lib/errorMessages";
 import { Calendar } from "@/components/trainer/Calendar";
 import { RosterCard } from "@/components/trainer/RosterCard";
 import { TrainerJournalSection } from "@/components/trainer/TrainerJournalSection";
@@ -492,30 +493,33 @@ function AddSessionModal({
   const save = async () => {
     if (!memberId) return;
     setSaving(true);
+    try {
+      const { data: existing } = await supabase
+        .from("sessions")
+        .select("session_number")
+        .eq("member_id", memberId)
+        .order("session_number", { ascending: false })
+        .limit(1);
 
-    const { data: existing } = await supabase
-      .from("sessions")
-      .select("session_number")
-      .eq("member_id", memberId)
-      .order("session_number", { ascending: false })
-      .limit(1);
+      const nextNum =
+        existing && existing.length > 0
+          ? (existing[0].session_number ?? 0) + 1
+          : 1;
 
-    const nextNum =
-      existing && existing.length > 0
-        ? (existing[0].session_number ?? 0) + 1
-        : 1;
+      const { error } = await supabase.from("sessions").insert({
+        member_id: memberId,
+        date,
+        time,
+        status: "scheduled",
+        session_number: nextNum,
+      });
+      if (error) { alert(`저장 실패: ${toKoreanErrorMessage(error)}`); return; }
 
-    await supabase.from("sessions").insert({
-      member_id: memberId,
-      date,
-      time,
-      status: "scheduled",
-      session_number: nextNum,
-    });
-
-    setSaving(false);
-    onSaved();
-    onClose();
+      onSaved();
+      onClose();
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -702,47 +706,49 @@ function AddMemberModal({
     }
     setSaving(true);
     setError("");
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (!token) {
+        setError("세션이 만료되었습니다. 다시 로그인해주세요");
+        return;
+      }
 
-    const { data: sessionData } = await supabase.auth.getSession();
-    const token = sessionData.session?.access_token;
-    if (!token) {
-      setError("세션이 만료되었습니다. 다시 로그인해주세요");
+      const res = await fetch("/api/auth/create-member", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          name: name.trim(),
+          phone: phone.trim(),
+          goal: goal.trim(),
+          startDate,
+          totalSessions: Number(totalSessions) || 0,
+          notes: notes.trim(),
+          gender,
+          birthDate,
+          username: username.trim(),
+          password: password.trim(),
+          programTrack,
+          membershipEndDate: membershipEndDate || null,
+        }),
+      });
+      const result = await res.json();
+
+      if (!res.ok) {
+        setError(result.error ?? "회원 등록에 실패했습니다. 잠시 후 다시 시도해 주세요.");
+        return;
+      }
+
+      onSaved();
+      onClose();
+    } catch (e) {
+      setError(toKoreanErrorMessage(e, "네트워크 연결을 확인한 뒤 다시 시도해 주세요."));
+    } finally {
       setSaving(false);
-      return;
     }
-
-    const res = await fetch("/api/auth/create-member", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        name: name.trim(),
-        phone: phone.trim(),
-        goal: goal.trim(),
-        startDate,
-        totalSessions: Number(totalSessions) || 0,
-        notes: notes.trim(),
-        gender,
-        birthDate,
-        username: username.trim(),
-        password: password.trim(),
-        programTrack,
-        membershipEndDate: membershipEndDate || null,
-      }),
-    });
-    const result = await res.json();
-
-    if (!res.ok) {
-      setError(result.error ?? "회원 등록 실패");
-      setSaving(false);
-      return;
-    }
-
-    setSaving(false);
-    onSaved();
-    onClose();
   };
 
   return (
