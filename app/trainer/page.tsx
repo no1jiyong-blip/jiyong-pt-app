@@ -5,9 +5,8 @@ import { useRouter } from "next/navigation";
 import { LogOut, Settings, Search, Plus, Check, Shuffle } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { getCurrentUser, logout } from "@/lib/auth";
-import type { Member, Session, PersonalLog, RegistrationEvent } from "@/lib/types";
-import { getTodayISO, daysUntilISO, addMonthsISO, formatShortKoreanDate } from "@/lib/utils";
-import { parseMemo } from "@/lib/workoutMemo";
+import type { Member, Session, RegistrationEvent } from "@/lib/types";
+import { getTodayISO, daysUntilISO, addMonthsISO } from "@/lib/utils";
 import { matchesMemberNameOrChosung } from "@/lib/koreanSearch";
 import { resolveMemberAge, resolveAgeGroupLabel } from "@/lib/trainerStatistics";
 import { Calendar } from "@/components/trainer/Calendar";
@@ -44,7 +43,6 @@ export default function TrainerDashboard() {
   const [activeTab, setActiveTab] = useState<TrainerTabKey>("schedule");
   const [members, setMembers] = useState<Member[]>([]);
   const [sessions, setSessions] = useState<Session[]>([]);
-  const [personalLogs, setPersonalLogs] = useState<PersonalLog[]>([]);
   const [registrationEvents, setRegistrationEvents] = useState<RegistrationEvent[]>([]);
   const [exerciseScores, setExerciseScores] = useState<{ session_id: string; score: number | null }[]>([]);
   const [selectedDate, setSelectedDate] = useState(getTodayISO());
@@ -73,12 +71,6 @@ export default function TrainerDashboard() {
       .select("*")
       .order("date", { ascending: true });
     setSessions((s ?? []) as Session[]);
-
-    const { data: pl } = await supabase
-      .from("personal_logs")
-      .select("*")
-      .order("log_date", { ascending: false });
-    setPersonalLogs((pl ?? []) as PersonalLog[]);
 
     /* 통계 탭의 재등록률 집계용 */
     const { data: reg } = await supabase.from("registration_events").select("*");
@@ -140,25 +132,6 @@ export default function TrainerDashboard() {
       return true;
     });
   }, [members, memberSearch, trackFilter, imminentOnly, genderFilter, ageGroupFilter]);
-
-  /* 회원별 "이번 주 숙제 완료율 · 최근 불편 부위" — 전체 회원 리스트에서 바로 확인 가능하게 */
-  /* 회원별 "최근 불편 부위 · 최근 수업 날짜" — 전체 회원 리스트에서 현장 정보를 바로 확인 가능하게
-     (숙제/자율 운동 모니터링은 배제 방향에 맞춰 다루지 않음) */
-  const memberStats = useMemo(() => {
-    const map = new Map<string, { painNote: string | null; lastSessionDate: string | null }>();
-    members.forEach((m) => {
-      const recentLog = personalLogs.find((l) => l.member_id === m.id && l.memo);
-      const painAreas = recentLog ? parseMemo(recentLog.memo).painAreas : [];
-      const lastCompleted = sessions
-        .filter((s) => s.member_id === m.id && s.status === "completed")
-        .sort((a, b) => b.date.localeCompare(a.date))[0];
-      map.set(m.id, {
-        painNote: painAreas.length > 0 ? painAreas.join("·") : null,
-        lastSessionDate: lastCompleted?.date ?? null,
-      });
-    });
-    return map;
-  }, [members, sessions, personalLogs]);
 
   const handleLogout = async () => {
     await logout();
@@ -370,51 +343,32 @@ export default function TrainerDashboard() {
                 ) : (
                 <div className="divide-y divide-white/[0.06]">
                   {filteredMembers.map((m) => {
-                    const stats = memberStats.get(m.id);
                     const remaining = m.total_sessions - m.used_sessions;
                     return (
                     <button
                       key={m.id}
                       type="button"
                       onClick={() => router.push(`/trainer/member/${m.id}`)}
-                      className="tap-haptic w-full flex items-center gap-3.5 px-4 py-3 text-left transition-colors active:bg-white/[0.03]"
+                      className="tap-haptic w-full flex items-center gap-3.5 px-4 py-2.5 text-left transition-colors active:bg-white/[0.03]"
                     >
-                      <div className="flex-1 min-w-0 flex flex-col gap-1">
-                        <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
-                          <p className="font-cond font-bold text-ink-0 text-sm leading-none truncate">
-                            {m.name}
-                          </p>
-                          <span
-                            className="inline-flex items-center px-1.5 py-0.5 rounded-md font-cond font-bold text-[9px] leading-none shrink-0"
-                            style={
-                              m.program_track === "rehab_senior"
-                                ? { background: "rgba(255,255,255,0.05)", color: "var(--ink-3)" }
-                                : { background: "rgba(255,255,255,0.05)", color: "var(--ink-2)" }
-                            }
-                          >
-                            {m.program_track === "rehab_senior" ? "시니어·재활" : "근력"}
-                          </span>
-                          <ExpiryBadge membershipEndDate={m.membership_end_date} />
-                        </div>
-                        {stats && (stats.lastSessionDate || stats.painNote) && (
-                          <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
-                            {stats.lastSessionDate && (
-                              <span className="text-[10px] font-cond text-ink-4 leading-none whitespace-nowrap tabular-nums">
-                                최근 수업 {formatShortKoreanDate(stats.lastSessionDate)}
-                              </span>
-                            )}
-                            {stats.lastSessionDate && stats.painNote && (
-                              <span className="text-ink-4 text-[10px] leading-none shrink-0">·</span>
-                            )}
-                            {stats.painNote && (
-                              <span className="text-[10px] font-cond leading-none whitespace-nowrap" style={{ color: "var(--warn)" }}>
-                                불편: {stats.painNote}
-                              </span>
-                            )}
-                          </div>
-                        )}
+                      <div className="flex-1 min-w-0 flex items-center gap-1.5 flex-wrap">
+                        <p className="font-cond font-bold text-ink-0 text-sm leading-none truncate">
+                          {m.name}
+                        </p>
+                        <span
+                          className="inline-flex items-center px-1.5 py-0.5 rounded-md font-cond font-bold text-[9px] leading-none shrink-0"
+                          style={
+                            m.program_track === "rehab_senior"
+                              ? { background: "rgba(255,255,255,0.05)", color: "var(--ink-3)" }
+                              : { background: "rgba(255,255,255,0.05)", color: "var(--ink-2)" }
+                          }
+                        >
+                          {m.program_track === "rehab_senior" ? "시니어·재활" : "근력"}
+                        </span>
+                        <ExpiryBadge membershipEndDate={m.membership_end_date} />
                       </div>
-                      {/* 잔여 횟수 + 누적 진행 횟수 — 과한 색 강조 없이 차분한 톤으로 */}
+                      {/* 잔여 횟수 + 누적 진행 횟수 — 과한 색 강조 없이 차분한 톤으로.
+                          불편·주의 부위/최근 수업은 회원 상세(정보·CS, 캘린더·출석)에서 확인 */}
                       <div className="shrink-0 flex flex-col items-end gap-0.5">
                         <span className="flex items-baseline gap-1">
                           <span className="font-cond font-bold tabular-nums leading-none text-ink-0" style={{ fontSize: 15 }}>
