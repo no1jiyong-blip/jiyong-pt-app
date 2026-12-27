@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback, useMemo } from "react";
 import { useRouter } from "next/navigation";
-import { LogOut, Settings, Search, Plus, Check } from "lucide-react";
+import { LogOut, Settings, Search, Plus, Check, Shuffle } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { getCurrentUser, logout } from "@/lib/auth";
 import type { Member, Session, PersonalLog, RegistrationEvent } from "@/lib/types";
@@ -689,7 +689,10 @@ function AddMemberModal({
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [goal, setGoal] = useState("");
-  const [totalSessions, setTotalSessions] = useState(20);
+  // 문자열로 들고 있다가 제출 시점에만 숫자로 변환 — number state로 두면
+  // "0" 뒤에 이어 입력할 때 일부 모바일 웹뷰에서 "020"처럼 앞자리 0이
+  // 남는 문제가 있어, 입력마다 선행 0을 직접 정리해 준다
+  const [totalSessions, setTotalSessions] = useState("20");
   const [startDate, setStartDate] = useState(getTodayISO());
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -701,9 +704,28 @@ function AddMemberModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
+  const handleTotalSessionsChange = (raw: string) => {
+    const digitsOnly = raw.replace(/[^0-9]/g, "");
+    const normalized = digitsOnly === "" ? "" : String(Number(digitsOnly));
+    setTotalSessions(normalized);
+  };
+
+  // 트레이너가 말로 쉽게 전달할 수 있도록 숫자 6자리로 자동 생성
+  // (Supabase Auth 최소 길이 6자를 항상 만족)
+  const generatePassword = () => {
+    setPassword(String(Math.floor(100000 + Math.random() * 900000)));
+  };
+
   const save = async () => {
     if (!name.trim() || !username.trim() || !password.trim()) {
       setError("이름, 아이디, 비밀번호는 필수입니다");
+      return;
+    }
+    // Supabase Auth 프로젝트 기본 정책상 비밀번호는 최소 6자 이상이어야
+    // 계정 생성이 통과된다 — 여기서 미리 막아야 "회원은 만들어졌는데 계정
+    // 생성만 실패" 같은 혼란스러운 상황을 피할 수 있다
+    if (password.trim().length < 6) {
+      setError("비밀번호는 최소 6자 이상이어야 합니다 (Supabase 인증 정책)");
       return;
     }
     setSaving(true);
@@ -728,7 +750,7 @@ function AddMemberModal({
         phone: phone.trim(),
         goal: goal.trim(),
         startDate,
-        totalSessions,
+        totalSessions: Number(totalSessions) || 0,
         notes: notes.trim(),
         gender,
         birthDate,
@@ -757,7 +779,7 @@ function AddMemberModal({
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
       <div
-        className="w-full md:max-w-md max-h-[92vh] overflow-y-auto bg-pt-3 anim-fade-slide flex flex-col gap-4 p-7 safe-pb"
+        className="w-full md:max-w-md max-h-[92vh] overflow-y-auto overflow-x-hidden bg-pt-3 anim-fade-slide flex flex-col gap-4 p-7 safe-pb box-border"
         style={{
           border: "1px solid var(--volt-glow-2)",
           borderRadius: "24px 24px 0 0",
@@ -773,36 +795,51 @@ function AddMemberModal({
           onChange={(e) => setName(e.target.value)}
         />
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-2 gap-3 w-full min-w-0 max-w-full overflow-hidden box-border">
           <Input
             placeholder="아이디 *"
             value={username}
             onChange={(e) => setUsername(e.target.value)}
+            className="w-full min-w-0 max-w-full box-border"
           />
-          <Input
-            placeholder="비밀번호 *"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
+          <div className="flex flex-col gap-1.5 min-w-0">
+            <Input
+              placeholder="비밀번호 *"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className="w-full min-w-0 max-w-full box-border"
+            />
+            <button
+              type="button"
+              onClick={generatePassword}
+              className="tap-haptic self-start flex items-center gap-1 text-[10px] font-cond font-bold text-ink-3 hover:text-volt"
+            >
+              <Shuffle size={10} />
+              자동 생성
+            </button>
+          </div>
         </div>
+        <p className="text-[10px] font-cond text-ink-4 leading-none -mt-2.5">
+          최소 6자 이상 (Supabase 인증 정책)
+        </p>
 
         {/* 성별 / 생년월일 — NEW */}
-        <div className="grid grid-cols-2 gap-3">
-          <div className="flex flex-col gap-2.5">
+        <div className="grid grid-cols-2 gap-3 w-full min-w-0 max-w-full overflow-hidden box-border">
+          <div className="flex flex-col gap-2.5 min-w-0">
             <label className="text-xs font-cond text-ink-2 leading-none tracking-wide-2 uppercase">
               성별
             </label>
             <select
               value={gender}
               onChange={(e) => setGender(e.target.value as "male" | "female" | "")}
-              className="pt-input"
+              className="pt-input w-full min-w-0 max-w-full box-border"
             >
               <option value="">선택안함</option>
               <option value="male">남성</option>
               <option value="female">여성</option>
             </select>
           </div>
-          <div className="flex flex-col gap-2.5">
+          <div className="flex flex-col gap-2.5 min-w-0 overflow-hidden">
             <label className="text-xs font-cond text-ink-2 leading-none tracking-wide-2 uppercase">
               생년월일
             </label>
@@ -810,6 +847,8 @@ function AddMemberModal({
               type="date"
               value={birthDate}
               onChange={(e) => setBirthDate(e.target.value)}
+              className="w-full min-w-0 max-w-full box-border"
+              style={{ colorScheme: "dark" }}
             />
           </div>
         </div>
@@ -855,18 +894,38 @@ function AddMemberModal({
           onChange={(e) => setGoal(e.target.value)}
         />
 
-        <div className="grid grid-cols-2 gap-3">
-          <div className="flex flex-col gap-2.5">
+        <div className="grid grid-cols-2 gap-3 w-full min-w-0 max-w-full overflow-hidden box-border">
+          <div className="flex flex-col gap-2.5 min-w-0">
             <label className="text-xs font-cond text-ink-2 leading-none tracking-wide-2 uppercase">
               총 세션
             </label>
+            <div className="flex items-center gap-1 flex-wrap">
+              {[10, 20, 30, 50].map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  onClick={() => setTotalSessions(String(n))}
+                  className="tap-haptic px-2 py-1 rounded-md font-cond font-bold text-[10px] leading-none transition-colors border"
+                  style={
+                    totalSessions === String(n)
+                      ? { background: "rgba(211,255,82,0.1)", color: "var(--volt)", borderColor: "var(--volt-glow-2)" }
+                      : { background: "transparent", color: "var(--ink-3)", borderColor: "var(--pt-5)" }
+                  }
+                >
+                  {n}회
+                </button>
+              ))}
+            </div>
             <Input
               type="number"
+              inputMode="numeric"
               value={totalSessions}
-              onChange={(e) => setTotalSessions(Number(e.target.value))}
+              onChange={(e) => handleTotalSessionsChange(e.target.value)}
+              onFocus={(e) => e.target.select()}
+              className="w-full min-w-0 max-w-full box-border"
             />
           </div>
-          <div className="flex flex-col gap-2.5">
+          <div className="flex flex-col gap-2.5 min-w-0 overflow-hidden">
             <label className="text-xs font-cond text-ink-2 leading-none tracking-wide-2 uppercase">
               시작일
             </label>
@@ -874,6 +933,8 @@ function AddMemberModal({
               type="date"
               value={startDate}
               onChange={(e) => setStartDate(e.target.value)}
+              className="w-full min-w-0 max-w-full box-border"
+              style={{ colorScheme: "dark" }}
             />
           </div>
         </div>
@@ -909,11 +970,15 @@ function AddMemberModal({
               </button>
             )}
           </div>
-          <Input
-            type="date"
-            value={membershipEndDate}
-            onChange={(e) => setMembershipEndDate(e.target.value)}
-          />
+          <div className="w-full min-w-0 max-w-full overflow-hidden box-border">
+            <Input
+              type="date"
+              value={membershipEndDate}
+              onChange={(e) => setMembershipEndDate(e.target.value)}
+              className="w-full min-w-0 max-w-full box-border"
+              style={{ colorScheme: "dark" }}
+            />
+          </div>
         </div>
 
         <div className="flex flex-col gap-2">

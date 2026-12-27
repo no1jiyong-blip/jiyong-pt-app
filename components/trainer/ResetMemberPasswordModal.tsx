@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Shuffle } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { Input } from "@/components/ui/input";
 
@@ -18,9 +19,15 @@ export function ResetMemberPasswordModal({
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
 
+  const generatePassword = () => {
+    setNewPassword(String(Math.floor(100000 + Math.random() * 900000)));
+  };
+
   const save = async () => {
-    if (newPassword.trim().length < 4) {
-      setError("비밀번호는 4자 이상이어야 합니다");
+    // Supabase Auth 프로젝트 기본 정책상 최소 6자 — 여기서 미리 막아야
+    // 서버(Admin API)에서 다시 거부되는 혼란스러운 왕복을 피할 수 있다
+    if (newPassword.trim().length < 6) {
+      setError("비밀번호는 최소 6자 이상이어야 합니다 (Supabase 인증 정책)");
       return;
     }
     setSaving(true);
@@ -90,6 +97,17 @@ export function ResetMemberPasswordModal({
                 onKeyDown={(e) => e.key === "Enter" && save()}
                 autoFocus
               />
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[10px] font-cond text-ink-4 leading-none">최소 6자 이상</p>
+                <button
+                  type="button"
+                  onClick={generatePassword}
+                  className="tap-haptic flex items-center gap-1 text-[10px] font-cond font-bold text-ink-3 hover:text-volt"
+                >
+                  <Shuffle size={10} />
+                  자동 생성
+                </button>
+              </div>
             </div>
 
             {error && (

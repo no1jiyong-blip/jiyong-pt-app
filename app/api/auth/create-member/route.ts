@@ -41,6 +41,12 @@ export async function POST(req: NextRequest) {
     if (!name?.trim() || !username?.trim() || !password?.trim()) {
       return NextResponse.json({ error: "이름, 아이디, 비밀번호는 필수입니다" }, { status: 400 });
     }
+    // Supabase Auth 프로젝트 기본 정책상 최소 6자 — 여기서 걸러야 회원 데이터만
+    // 만들어지고 계정 생성만 실패하는 혼란스러운 상황(아래 롤백은 되지만 왕복이
+    // 낭비됨)을 애초에 피할 수 있다
+    if (password.trim().length < 6) {
+      return NextResponse.json({ error: "비밀번호는 최소 6자 이상이어야 합니다" }, { status: 400 });
+    }
 
     const { data: existing } = await supabaseAdmin
       .from("users")

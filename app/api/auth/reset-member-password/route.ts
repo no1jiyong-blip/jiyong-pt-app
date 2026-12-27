@@ -25,8 +25,10 @@ export async function POST(req: NextRequest) {
     }
 
     const { memberId, newPassword } = await req.json();
-    if (!memberId || !newPassword?.trim() || newPassword.trim().length < 4) {
-      return NextResponse.json({ error: "비밀번호는 4자 이상이어야 합니다" }, { status: 400 });
+    // Supabase Auth 프로젝트 기본 정책상 최소 6자 — 프런트에서 걸러지지
+    // 않고 넘어온 요청도 여기서 한 번 더 막아 Admin API 호출까지 가지 않게 한다
+    if (!memberId || !newPassword?.trim() || newPassword.trim().length < 6) {
+      return NextResponse.json({ error: "비밀번호는 최소 6자 이상이어야 합니다" }, { status: 400 });
     }
 
     const { data: memberUser, error: findErr } = await supabaseAdmin

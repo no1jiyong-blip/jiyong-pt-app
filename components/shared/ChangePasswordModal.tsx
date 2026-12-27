@@ -24,8 +24,9 @@ export function ChangePasswordModal({ onClose }: { onClose: () => void }) {
   const [done, setDone] = useState(false);
 
   const save = async () => {
-    if (newPassword.trim().length < 4) {
-      setError("비밀번호는 4자 이상이어야 합니다");
+    // Supabase Auth 프로젝트 기본 정책상 최소 6자
+    if (newPassword.trim().length < 6) {
+      setError("비밀번호는 최소 6자 이상이어야 합니다");
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -84,6 +85,7 @@ export function ChangePasswordModal({ onClose }: { onClose: () => void }) {
                 className="pt-input-slim w-full"
                 style={FIELD_STYLE}
               />
+              <p className="text-[10px] font-cond text-ink-4 leading-none">최소 6자 이상</p>
             </div>
             <div className="flex flex-col gap-2.5">
               <label className="text-xs font-cond text-ink-2 leading-none tracking-wide-2 uppercase">
