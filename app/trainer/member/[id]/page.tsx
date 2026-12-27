@@ -404,6 +404,18 @@ function RegistrationHistorySection({
     ? Math.min(100, Math.max(0, Math.round((consumedCount / member.total_sessions) * 100)))
     : 0;
 
+  // 저장 요청 전에 항목별로 검사해 어떤 입력이 문제인지 바로 알려준다 —
+  // DB에 보내고 나서야 스키마 오류로 실패하는 것과 구분하기 위함
+  const validateForm = (): string | null => {
+    if (!paymentDate) return "결제일을 선택해 주세요.";
+    const added = Number(sessionsAdded);
+    if (!added || added <= 0) return "추가 회차를 1회 이상 입력해 주세요.";
+    const amountNum = amount.trim() === "" ? null : Number(amount);
+    if (amountNum === null || Number.isNaN(amountNum) || amountNum < 0) return "결제 금액을 입력해 주세요.";
+    if (periodStart && periodEnd && periodEnd < periodStart) return "수강 만료일은 시작일 이후로 선택해 주세요.";
+    return null;
+  };
+
   const resetForm = () => {
     setEditingEvent(null);
     setPaymentDate(getTodayISO());
@@ -457,8 +469,9 @@ function RegistrationHistorySection({
   };
 
   const addRegistration = async () => {
+    const validationError = validateForm();
+    if (validationError) { alert(validationError); return; }
     const added = Number(sessionsAdded);
-    if (!added || added <= 0) { alert("추가 회차를 입력해 주세요."); return; }
     setSaving(true);
     try {
       const { error: evError } = await supabase.from("registration_events").insert({
@@ -506,8 +519,9 @@ function RegistrationHistorySection({
   // 고치는 동작이 현재 회원 정보를 덮어쓰지 않도록 수정 시에는 반영하지 않는다
   const saveEdit = async () => {
     if (!editingEvent) return;
+    const validationError = validateForm();
+    if (validationError) { alert(validationError); return; }
     const added = Number(sessionsAdded);
-    if (!added || added <= 0) { alert("추가 회차를 입력해 주세요."); return; }
     setSaving(true);
     try {
       const { error: evError } = await supabase
