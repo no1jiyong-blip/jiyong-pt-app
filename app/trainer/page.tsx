@@ -95,6 +95,24 @@ export default function TrainerDashboard() {
     });
   }, [router, loadData]);
 
+  /* 회원 상세(캘린더·출석)에서 "운동일지 작성"으로 넘어올 때의 딥링크 —
+     /trainer?tab=journal&member=<id>&session=<id>. useSearchParams 대신
+     window.location을 직접 읽어 Suspense 경계 없이도 한 번만 처리하고,
+     처리 후 URL을 정리해 새로고침/뒤로가기 시 다시 트리거되지 않게 한다 */
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const tab = params.get("tab");
+    const memberParam = params.get("member");
+    if (tab === "journal" && memberParam) {
+      setActiveTab("journal");
+      setJournalMemberId(memberParam);
+      const sessionParam = params.get("session");
+      if (sessionParam) setJournalFocusSessionId(sessionParam);
+      window.history.replaceState(null, "", "/trainer");
+    }
+  }, []);
+
   const todaysSessions = useMemo(
     () =>
       sessions

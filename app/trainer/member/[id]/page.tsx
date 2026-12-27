@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import {
   ArrowLeft, Plus, Save, CheckCircle2, Check,
   Loader2, KeyRound, X as XIcon, ChevronLeft, ChevronRight,
-  Pencil, Trash2, Pause, Copy, Camera, ImagePlus,
+  Pencil, Trash2, Pause, Copy, Camera, ImagePlus, Undo2, NotebookPen,
   Phone, MessageCircle, AlertTriangle,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
@@ -17,6 +17,7 @@ import type {
 import { getAge } from "@/lib/types";
 import { formatKoreanDate, getTodayISO, daysUntilISO, addDaysISO } from "@/lib/utils";
 import { parseMemo } from "@/lib/workoutMemo";
+import { calculateRemainingSessions, isSessionConsumingQuota } from "@/lib/sessionQuota";
 import { buildKakaoMessage, recordCopiedNotification, type KakaoNotifyType } from "@/lib/kakaoNotify";
 import { uploadMemberStatusImage, getMemberStatusImageUrl, deleteMemberStatusImage } from "@/lib/statusImageStorage";
 import { Input } from "@/components/ui/input";
@@ -112,10 +113,13 @@ export default function TrainerMemberDetailPage({
   }
 
   // 진행/잔여는 member.used_sessions(수동 조정 가능한 저장값)가 아니라 실제
-  // sessions 레코드(완료 처리된 건수)로 통일 계산 — 세그먼트가 나뉘어도
-  // 상단 헤더·등록·정산·캘린더 세 곳이 전부 같은 숫자를 참조하게 한다.
-  const completedSessionsCount = sessions.filter((s) => s.status === "completed").length;
-  const remaining = Math.max(member.total_sessions - completedSessionsCount, 0);
+  // sessions 레코드로 통일 계산 — 세그먼트가 나뉘어도 상단 헤더·등록·정산·
+  // 캘린더 전부 같은 숫자를 참조하게 한다. lib/sessionQuota.ts의 기준(완료·
+  // 결석 둘 다 회차를 소진한 것으로 본다)과 일치시켜, 스케줄 탭(RosterCard)이
+  // 쓰는 것과 동일한 "소진 횟수" 정의를 이 페이지에서도 그대로 따른다.
+  const { usedCount: consumedCount } = calculateRemainingSessions(member.total_sessions, sessions);
+  const completedCount = sessions.filter((s) => s.status === "completed").length;
+  const remaining = Math.max(member.total_sessions - consumedCount, 0);
 
   return (
     <main className="min-h-screen bg-pt-0 pb-24">
@@ -135,7 +139,8 @@ export default function TrainerMemberDetailPage({
             <MemberCalendarSection
               memberId={id}
               member={member}
-              completedSessionsCount={completedSessionsCount}
+              completedCount={completedCount}
+              consumedCount={consumedCount}
               sessions={sessions}
               recordsBySession={recordsBySession}
               onUpdate={loadData}
@@ -147,7 +152,7 @@ export default function TrainerMemberDetailPage({
               <RegistrationHistorySection
                 memberId={id}
                 member={member}
-                completedSessionsCount={completedSessionsCount}
+                consumedCount={consumedCount}
                 registrationEvents={registrationEvents}
                 onUpdate={loadData}
               />
@@ -181,9 +186,9 @@ export default function TrainerMemberDetailPage({
 
       {showSessionEdit && (
         <SessionEditModal
-          // used_sessions을 실제 완료 건수로 보정해 전달 — 여기서 저장만 눌러도
-          // 저장된 값이 실제 수업 이력 기준으로 자동 보정(자가 치유)된다
-          member={{ ...member, used_sessions: completedSessionsCount }}
+          // used_sessions을 실제 소진 건수(완료+결석)로 보정해 전달 — 여기서
+          // 저장만 눌러도 저장된 값이 실제 수업 이력 기준으로 자동 보정(자가 치유)된다
+          member={{ ...member, used_sessions: consumedCount }}
           onClose={() => setShowSessionEdit(false)}
           onSaved={loadData}
         />
@@ -360,11 +365,11 @@ const RENEWAL_STATUS_LABEL: Record<Member["renewal_status"], string> = {
    추가하면 총 등록 회차·수강기간에도 반영
    ════════════════════════════════════════════════════════════════ */
 function RegistrationHistorySection({
-  memberId, member, completedSessionsCount, registrationEvents, onUpdate,
+  memberId, member, consumedCount, registrationEvents, onUpdate,
 }: {
   memberId: string;
   member: Member;
-  completedSessionsCount: number;
+  consumedCount: number;
   registrationEvents: RegistrationEvent[];
   onUpdate: () => void;
 }) {
@@ -390,9 +395,9 @@ function RegistrationHistorySection({
     .filter((ev) => ev.settlement_status === "unpaid")
     .reduce((sum, ev) => sum + (ev.amount ?? 0), 0);
 
-  const remaining = Math.max(member.total_sessions - completedSessionsCount, 0);
+  const remaining = Math.max(member.total_sessions - consumedCount, 0);
   const progressPct = member.total_sessions > 0
-    ? Math.min(100, Math.max(0, Math.round((completedSessionsCount / member.total_sessions) * 100)))
+    ? Math.min(100, Math.max(0, Math.round((consumedCount / member.total_sessions) * 100)))
     : 0;
 
   const resetForm = () => {
@@ -577,10 +582,11 @@ function RegistrationHistorySection({
         </button>
       </div>
 
-      {/* 세션 현황 — 헤더 "잔여"·수강기간과 동일한 모수(completedSessionsCount)를
-          그대로 써서 등록 이력과 절대 어긋나지 않게 한다 */}
+      {/* 세션 현황 — 헤더 "잔여"·수강기간과 동일한 모수(consumedCount: 완료+결석,
+          스케줄 탭(RosterCard)과 동일한 소진 기준)를 그대로 써서 어긋나지 않게 한다.
+          전부 "지금까지 누적" 기준이며 특정 달로 끊어 보는 값이 아니다 */}
       <div className="flex items-center justify-between gap-3 text-[11px] font-cond text-ink-3 leading-none">
-        <span>진행 <b className="text-ink-1 tabular-nums">{completedSessionsCount}</b>회</span>
+        <span>진행 <b className="text-ink-1 tabular-nums">{consumedCount}</b>회</span>
         <span>전체 <b className="text-ink-1 tabular-nums">{member.total_sessions}</b>회</span>
         <span>
           잔여{" "}
@@ -590,6 +596,9 @@ function RegistrationHistorySection({
         </span>
         <span>진행률 <b className="text-ink-1 tabular-nums">{progressPct}%</b></span>
       </div>
+      <p className="text-[9px] font-cond text-ink-4 leading-none -mt-2">
+        누적 기준 (진행 = 완료+결석 처리된 회차)
+      </p>
 
       {remaining === 0 && (
         <div className="rounded-xl flex items-center gap-2 px-3.5 py-2.5" style={{ background: "rgba(255,59,59,0.08)", border: "1px solid rgba(255,59,59,0.3)" }}>
@@ -1088,15 +1097,17 @@ const STATUS_LEGEND: { key: DayStatus; label: string }[] = [
 ];
 
 function MemberCalendarSection({
-  memberId, member, completedSessionsCount, sessions, recordsBySession, onUpdate,
+  memberId, member, completedCount, consumedCount, sessions, recordsBySession, onUpdate,
 }: {
   memberId: string;
   member: Member;
-  completedSessionsCount: number;
+  completedCount: number;
+  consumedCount: number;
   sessions: Session[];
   recordsBySession: Record<string, ExerciseRecord[]>;
   onUpdate: () => void;
 }) {
+  const router = useRouter();
   const today = getTodayISO();
   const [current, setCurrent] = useState(new Date());
   const [selectedDate, setSelectedDate] = useState(today);
@@ -1155,11 +1166,11 @@ function MemberCalendarSection({
 
   const isCurrentMonth = year === new Date().getFullYear() && month === new Date().getMonth();
 
-  // 개인 출석 요약 — 완료는 다른 세그먼트와 동일한 completedSessionsCount를
-  // 그대로 사용해 두 곳의 숫자가 항상 같은 모수로 일치하게 한다
+  // 개인 출석 요약 — "완료"는 completedCount(완료만), 분모/소진 계산은
+  // consumedCount(완료+결석)로 — 다른 세그먼트와 항상 같은 모수로 일치시킨다.
+  // 전부 "지금까지 누적" 기준이고, 아래 "주간 방문 페이스"만 최근 4주 기준이다
   const cancelledCount = sessions.filter((s) => s.status === "cancelled").length;
-  const decidedCount = completedSessionsCount + cancelledCount;
-  const attendanceRate = decidedCount > 0 ? Math.round((completedSessionsCount / decidedCount) * 100) : null;
+  const attendanceRate = consumedCount > 0 ? Math.round((completedCount / consumedCount) * 100) : null;
   const fourWeeksAgo = addDaysISO(today, -27);
   const recentCompletedCount = sessions.filter((s) => s.status === "completed" && s.date >= fourWeeksAgo).length;
   const weeklyPace = Math.round((recentCompletedCount / 4) * 10) / 10;
@@ -1180,21 +1191,32 @@ function MemberCalendarSection({
     onUpdate();
   };
 
-  /* 출석 완료 + 세션 차감 동시 처리 — used_sessions는 저장된 값에 +1 하는 대신
-     "실제 완료 건수 + 1"로 다시 계산해 넣는다. 과거에 어떤 이유로든 저장값이
-     실제 완료 건수와 어긋나 있었더라도, 출석 처리를 할 때마다 정답으로 되돌아온다 */
-  const completeSession = async (session: Session) => {
-    if (session.status === "completed") return;
-    setCompletingId(session.id);
-    await supabase.from("sessions").update({ status: "completed" }).eq("id", session.id);
-    if (completedSessionsCount < member.total_sessions) {
-      await supabase
-        .from("members")
-        .update({ used_sessions: completedSessionsCount + 1 })
-        .eq("id", member.id);
+  /* 출석 상태 변경(예정→완료/결석, 완료→되돌리기) — 스케줄 탭(RosterCard)과
+     동일하게 lib/sessionQuota.ts의 "완료·결석 둘 다 회차 소진" 기준을 쓴다.
+     상대적으로 +1/-1 하는 대신, 변경 후 상태를 반영한 세션 목록을 기준으로
+     소진 횟수를 처음부터 다시 계산해 저장한다 — 과거에 저장값이 실제 이력과
+     어긋나 있었더라도 상태를 바꿀 때마다 정답으로 자동 보정(자가 치유)된다 */
+  const updateStatus = async (session: Session, newStatus: "completed" | "cancelled" | "scheduled") => {
+    if (session.status === newStatus) return;
+    if (newStatus === "cancelled") {
+      const msg = isSessionConsumingQuota(session)
+        ? "결석 처리하시겠습니까?"
+        : "결석 처리하시겠습니까? 세션 1회가 차감됩니다.";
+      if (!confirm(msg)) return;
     }
+    setCompletingId(session.id);
+    await supabase.from("sessions").update({ status: newStatus }).eq("id", session.id);
+    const updatedSessions = sessions.map((s) => (s.id === session.id ? { ...s, status: newStatus } : s));
+    const { usedCount } = calculateRemainingSessions(member.total_sessions, updatedSessions);
+    await supabase.from("members").update({ used_sessions: usedCount }).eq("id", member.id);
     setCompletingId(null);
     onUpdate();
+  };
+
+  // 운동일지 탭에서 이 회차를 바로 이어서 기록할 수 있도록 딥링크 —
+  // /trainer가 마운트 시 쿼리를 읽어 해당 회원·세션으로 바로 진입한다
+  const goToJournal = (sessionId: string) => {
+    router.push(`/trainer?tab=journal&member=${memberId}&session=${sessionId}`);
   };
 
   const toggleNotify = async (key: "notify_day_before" | "notify_same_day_complete", next: boolean) => {
@@ -1208,7 +1230,7 @@ function MemberCalendarSection({
     onUpdate();
   };
 
-  const remaining = Math.max(member.total_sessions - completedSessionsCount, 0);
+  const remaining = Math.max(member.total_sessions - consumedCount, 0);
   const dayBeforeMessage = buildKakaoMessage("day_before", {
     memberName: member.name,
     sessionDate: selectedDate,
@@ -1242,28 +1264,29 @@ function MemberCalendarSection({
       </h2>
 
       {/* 개인 출석 요약 — 캘린더 상단에서 핵심 출석 통계를 먼저 확인.
-          완료/결석·취소를 한 칸에 욱여넣지 않고 각자 라벨을 둬 혼동을 없앤다 */}
+          완료/결석·취소를 한 칸에 욱여넣지 않고 각자 라벨을 둬 혼동을 없앤다.
+          "주간 방문 페이스"만 최근 4주 기준이고 나머지 셋은 전부 누적 기준이다 */}
       <div className="grid grid-cols-2 gap-2">
         <div className="rounded-xl flex items-center justify-between px-3.5 py-3" style={{ background: "#141414", border: "1px solid rgba(255,255,255,0.06)" }}>
-          <span className="text-[11px] font-cond text-ink-3">출석률</span>
+          <span className="text-[11px] font-cond text-ink-3">출석률 (누적)</span>
           <span className="font-display text-ink-0 tabular-nums leading-none" style={{ fontSize: 18 }}>
             {attendanceRate === null ? "—" : `${attendanceRate}%`}
           </span>
         </div>
         <div className="rounded-xl flex items-center justify-between px-3.5 py-3" style={{ background: "#141414", border: "1px solid rgba(255,255,255,0.06)" }}>
-          <span className="text-[11px] font-cond text-ink-3">주간 방문 페이스</span>
+          <span className="text-[11px] font-cond text-ink-3">주간 페이스 (최근 4주)</span>
           <span className="font-display text-ink-0 tabular-nums leading-none" style={{ fontSize: 18 }}>
             주 {weeklyPace}회
           </span>
         </div>
         <div className="rounded-xl flex items-center justify-between px-3.5 py-3" style={{ background: "#141414", border: "1px solid rgba(255,255,255,0.06)" }}>
-          <span className="text-[11px] font-cond text-ink-3">완료</span>
+          <span className="text-[11px] font-cond text-ink-3">완료 (누적)</span>
           <span className="font-display text-ink-0 tabular-nums leading-none" style={{ fontSize: 18 }}>
-            {completedSessionsCount}회
+            {completedCount}회
           </span>
         </div>
         <div className="rounded-xl flex items-center justify-between px-3.5 py-3" style={{ background: "#141414", border: "1px solid rgba(255,255,255,0.06)" }}>
-          <span className="text-[11px] font-cond text-ink-3">결석·취소</span>
+          <span className="text-[11px] font-cond text-ink-3">결석·취소 (누적)</span>
           <span className="font-display text-ink-0 tabular-nums leading-none" style={{ fontSize: 18 }}>
             {cancelledCount}회
           </span>
@@ -1422,20 +1445,43 @@ function MemberCalendarSection({
                     {s.status === "completed" ? "완료" : s.status === "cancelled" ? "결석·취소" : "예정"}
                   </span>
                   {s.status === "scheduled" ? (
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        onClick={() => updateStatus(s, "completed")}
+                        disabled={completingId === s.id}
+                        title="출석 완료"
+                        className="tap-haptic w-7 h-7 rounded-full flex items-center justify-center"
+                        style={{ background: "rgba(211,255,82,0.12)", color: "var(--volt)" }}
+                      >
+                        {completingId === s.id
+                          ? <Loader2 size={12} className="animate-spin" />
+                          : <Check size={13} strokeWidth={3} />}
+                      </button>
+                      <button
+                        onClick={() => updateStatus(s, "cancelled")}
+                        disabled={completingId === s.id}
+                        title="결석 처리"
+                        className="tap-haptic w-7 h-7 rounded-full flex items-center justify-center"
+                        style={{ background: "rgba(255,59,59,0.1)", color: "var(--danger)" }}
+                      >
+                        <XIcon size={13} strokeWidth={3} />
+                      </button>
+                    </div>
+                  ) : s.status === "completed" ? (
                     <button
-                      onClick={() => completeSession(s)}
+                      onClick={() => updateStatus(s, "scheduled")}
                       disabled={completingId === s.id}
-                      title="출석 완료"
-                      className="tap-haptic w-7 h-7 rounded-full flex items-center justify-center shrink-0"
-                      style={{ background: "rgba(211,255,82,0.12)", color: "var(--volt)" }}
+                      title="완료 취소"
+                      className="tap-haptic w-7 h-7 rounded-full flex items-center justify-center shrink-0 text-ink-3 hover:text-ink-1"
+                      style={{ background: "rgba(255,255,255,0.06)" }}
                     >
                       {completingId === s.id
                         ? <Loader2 size={12} className="animate-spin" />
-                        : <Check size={13} strokeWidth={3} />}
+                        : <Undo2 size={12} />}
                     </button>
-                  ) : s.status === "cancelled" ? (
+                  ) : (
                     <XIcon size={14} className="text-ink-4 shrink-0" />
-                  ) : null}
+                  )}
                 </div>
 
                 {s.status === "completed" && (
@@ -1454,9 +1500,19 @@ function MemberCalendarSection({
                       )}
                     </div>
                   ) : (
-                    <p className="text-[11px] font-cond pl-1" style={{ color: "var(--warn)" }}>
-                      운동 기록이 아직 없습니다
-                    </p>
+                    <div className="flex items-center justify-between gap-2 pl-1">
+                      <p className="text-[11px] font-cond" style={{ color: "var(--warn)" }}>
+                        운동 기록이 아직 없습니다
+                      </p>
+                      <button
+                        onClick={() => goToJournal(s.id)}
+                        className="tap-haptic flex items-center gap-1 px-2 py-1 rounded-lg font-cond font-bold text-[10px] leading-none shrink-0"
+                        style={{ background: "rgba(211,255,82,0.1)", color: "var(--volt)" }}
+                      >
+                        <NotebookPen size={10} />
+                        운동일지 작성
+                      </button>
+                    </div>
                   )
                 )}
               </div>
