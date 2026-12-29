@@ -1,10 +1,10 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Search, Check, X as XIcon, Loader2 } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { Search, Check, X as XIcon, Loader2, Plus, Shuffle } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import type { Member, RegistrationEvent, Session } from "@/lib/types";
-import { getTodayISO, addDaysISO } from "@/lib/utils";
+import { getTodayISO, addDaysISO, addMonthsISO } from "@/lib/utils";
 import { matchesMemberNameOrChosung } from "@/lib/koreanSearch";
 import { calculateRemainingSessions } from "@/lib/sessionQuota";
 import { toKoreanErrorMessage } from "@/lib/errorMessages";
@@ -36,6 +36,8 @@ export function IntegratedRegistrationSection({ members, sessions, registrationE
   const [formMode, setFormMode] = useState<FormMode>("register");
   const [toast, setToast] = useState<string | null>(null);
   const [listFilter, setListFilter] = useState<SettlementFilter>("all");
+  const [showNewMemberModal, setShowNewMemberModal] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   const selectedMember = members.find((m) => m.id === selectedMemberId) ?? null;
 
@@ -112,6 +114,26 @@ export function IntegratedRegistrationSection({ members, sessions, registrationE
           </div>
         </div>
 
+        {/* 바로 작업 시작 — 신규 회원은 등록+첫 결제를 한 번에, 기존 회원은 아래 검색으로 바로 */}
+        <div className="grid grid-cols-2 gap-3">
+          <button
+            onClick={() => setShowNewMemberModal(true)}
+            className="tap-haptic flex items-center justify-center gap-1.5 rounded-xl py-3 font-cond font-bold text-sm"
+            style={{ background: "rgba(211,255,82,0.1)", color: "var(--volt)", border: "1px solid var(--volt-glow-2)" }}
+          >
+            <Plus size={14} strokeWidth={3} />
+            신규 회원 등록
+          </button>
+          <button
+            onClick={() => { searchInputRef.current?.focus(); searchInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }); }}
+            className="tap-haptic flex items-center justify-center gap-1.5 rounded-xl py-3 font-cond font-bold text-sm border border-white/[0.06]"
+            style={{ background: "rgba(255,255,255,0.03)", color: "var(--ink-1)" }}
+          >
+            <Plus size={14} strokeWidth={3} />
+            결제·등록 추가
+          </button>
+        </div>
+
         {/* 회원 검색·선택 */}
         <div className="flex flex-col gap-2">
           <div
@@ -120,6 +142,7 @@ export function IntegratedRegistrationSection({ members, sessions, registrationE
           >
             <Search size={15} className="text-ink-3 shrink-0" />
             <input
+              ref={searchInputRef}
               value={memberQuery}
               onChange={(e) => { setMemberQuery(e.target.value); setSelectedMemberId(null); }}
               placeholder="이름 또는 연락처로 회원 검색"
@@ -247,6 +270,13 @@ export function IntegratedRegistrationSection({ members, sessions, registrationE
           <Check size={16} style={{ color: "var(--volt)" }} className="shrink-0" />
           <span className="font-cond text-sm text-ink-0">{toast}</span>
         </div>
+      )}
+
+      {showNewMemberModal && (
+        <NewMemberWithPaymentModal
+          onClose={() => setShowNewMemberModal(false)}
+          onSaved={(msg) => { showToast(msg); onUpdate(); }}
+        />
       )}
     </div>
   );
@@ -721,6 +751,368 @@ function SettlementRow({ event, memberName, onUpdate }: { event: RegistrationEve
             {SETTLEMENT_STATUS_LABEL[s]}
           </button>
         ))}
+      </div>
+    </div>
+  );
+}
+
+/* 신규 회원 등록 + 첫 결제 통합 모달 — 회원 계정 생성(app/api/auth/create-member)과
+   registration_events 첫 등록 이력을 한 번에 저장한다. 계정은 이미 만들어졌는데
+   결제 이력 저장만 실패하는 경우, 계정을 되돌리지 않고 에러로 구체적으로 알려서
+   통합 등록·정산에서 이력만 다시 추가할 수 있게 한다 */
+function NewMemberWithPaymentModal({ onClose, onSaved }: { onClose: () => void; onSaved: (msg: string) => void }) {
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [goal, setGoal] = useState("");
+  const [totalSessions, setTotalSessions] = useState("20");
+  const [startDate, setStartDate] = useState(getTodayISO());
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [notes, setNotes] = useState("");
+  const [gender, setGender] = useState<"male" | "female" | "">("");
+  const [birthDate, setBirthDate] = useState("");
+  const [programTrack, setProgramTrack] = useState<"rehab_senior" | "strength">("strength");
+  const [membershipEndDate, setMembershipEndDate] = useState("");
+  const [paymentDate, setPaymentDate] = useState(getTodayISO());
+  const [amount, setAmount] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState<NonNullable<RegistrationEvent["payment_method"]>>("card");
+  const [settlementStatus, setSettlementStatus] = useState<RegistrationEvent["settlement_status"]>("paid");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  const handleTotalSessionsChange = (raw: string) => {
+    const digitsOnly = raw.replace(/[^0-9]/g, "");
+    setTotalSessions(digitsOnly === "" ? "" : String(Number(digitsOnly)));
+  };
+
+  const generatePassword = () => {
+    setPassword(String(Math.floor(100000 + Math.random() * 900000)));
+  };
+
+  const validateForm = (): string | null => {
+    if (!name.trim() || !username.trim() || !password.trim()) return "이름, 아이디, 비밀번호는 필수입니다.";
+    if (password.trim().length < 6) return "비밀번호는 최소 6자 이상이어야 합니다 (Supabase 인증 정책).";
+    const total = Number(totalSessions);
+    if (!total || total <= 0) return "총 세션을 1회 이상 입력해 주세요.";
+    if (membershipEndDate && membershipEndDate < startDate) return "만료일은 시작일 이후로 선택해 주세요.";
+    if (!paymentDate) return "결제일을 선택해 주세요.";
+    const amountNum = amount.trim() === "" ? null : Number(amount);
+    if (amountNum === null || Number.isNaN(amountNum) || amountNum < 0) return "결제 금액을 입력해 주세요.";
+    return null;
+  };
+
+  const save = async () => {
+    const validationError = validateForm();
+    if (validationError) { setError(validationError); return; }
+    setSaving(true);
+    setError("");
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (!token) { setError("세션이 만료되었습니다. 다시 로그인해주세요"); return; }
+
+      const total = Number(totalSessions);
+      const res = await fetch("/api/auth/create-member", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          name: name.trim(),
+          phone: phone.trim(),
+          goal: goal.trim(),
+          startDate,
+          totalSessions: total,
+          notes: notes.trim(),
+          gender,
+          birthDate,
+          username: username.trim(),
+          password: password.trim(),
+          programTrack,
+          membershipEndDate: membershipEndDate || null,
+        }),
+      });
+      const result = await res.json();
+      if (!res.ok) { setError(result.error ?? "회원 등록에 실패했습니다. 잠시 후 다시 시도해 주세요."); return; }
+
+      const { error: evError } = await supabase.from("registration_events").insert({
+        member_id: result.member.id,
+        event_date: paymentDate,
+        sessions_added: total,
+        registration_type: "new",
+        period_start: startDate || null,
+        period_end: membershipEndDate || null,
+        amount: amount ? Number(amount) : null,
+        payment_method: paymentMethod,
+        settlement_status: settlementStatus,
+        memo: notes.trim() || null,
+        reflects_total: false,
+      });
+      if (evError) {
+        setError(`회원 계정은 생성됐지만 결제 이력 저장에 실패했어요: ${toKoreanErrorMessage(evError)} 아래쪽 "결제·등록 추가"에서 ${name.trim()}님을 검색해 다시 등록해 주세요.`);
+        onSaved(`${name.trim()}님 회원 등록은 완료됐어요.`);
+        return;
+      }
+
+      onSaved(`${name.trim()}님 등록·첫 결제가 저장됐어요.`);
+      onClose();
+    } catch (e) {
+      setError(toKoreanErrorMessage(e, "네트워크 연결을 확인한 뒤 다시 시도해 주세요."));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/85 backdrop-blur-sm"
+      onClick={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <div
+        className="w-full md:max-w-md max-h-[92vh] overflow-y-auto overflow-x-hidden bg-pt-3 anim-fade-slide flex flex-col gap-4 p-7 safe-pb box-border"
+        style={{ border: "1px solid var(--volt-glow-2)", borderRadius: "24px 24px 0 0" }}
+      >
+        <h3 className="font-display text-2xl text-ink-0 tracking-wider leading-none">
+          신규 회원 등록
+        </h3>
+
+        <Input placeholder="이름 *" value={name} onChange={(e) => setName(e.target.value)} className="w-full min-w-0 box-border" />
+
+        <div className="grid grid-cols-2 gap-3 w-full min-w-0 max-w-full overflow-hidden box-border">
+          <Input
+            placeholder="아이디 *"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            className="w-full min-w-0 max-w-full box-border"
+          />
+          <div className="flex flex-col gap-1.5 min-w-0">
+            <Input
+              placeholder="비밀번호 *"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className="w-full min-w-0 max-w-full box-border"
+            />
+            <button
+              type="button"
+              onClick={generatePassword}
+              className="tap-haptic self-start flex items-center gap-1 text-[10px] font-cond font-bold text-ink-3 hover:text-volt"
+            >
+              <Shuffle size={10} />
+              자동 생성
+            </button>
+          </div>
+        </div>
+        <p className="text-[10px] font-cond text-ink-4 leading-none -mt-2.5">최소 6자 이상 (Supabase 인증 정책)</p>
+
+        <div className="grid grid-cols-2 gap-3 w-full min-w-0 max-w-full overflow-hidden box-border">
+          <div className="flex flex-col gap-2.5 min-w-0">
+            <label className="text-xs font-cond text-ink-2 leading-none tracking-wide-2 uppercase">성별</label>
+            <select
+              value={gender}
+              onChange={(e) => setGender(e.target.value as "male" | "female" | "")}
+              className="pt-input w-full min-w-0 max-w-full box-border"
+            >
+              <option value="">선택안함</option>
+              <option value="male">남성</option>
+              <option value="female">여성</option>
+            </select>
+          </div>
+          <div className="flex flex-col gap-2.5 min-w-0 overflow-hidden">
+            <label className="text-xs font-cond text-ink-2 leading-none tracking-wide-2 uppercase">생년월일</label>
+            <Input
+              type="date"
+              value={birthDate}
+              onChange={(e) => setBirthDate(e.target.value)}
+              className="w-full min-w-0 max-w-full box-border"
+              style={{ colorScheme: "dark" }}
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-2.5">
+          <label className="text-xs font-cond text-ink-2 leading-none tracking-wide-2 uppercase">프로그램 트랙</label>
+          <div className="flex items-center gap-1.5">
+            {([
+              ["rehab_senior", "시니어·재활"],
+              ["strength", "근력"],
+            ] as [typeof programTrack, string][]).map(([key, label]) => {
+              const active = programTrack === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setProgramTrack(key)}
+                  className="tap-haptic flex-1 rounded-xl py-2.5 font-cond font-bold text-sm transition-colors border"
+                  style={
+                    active
+                      ? { background: "rgba(211,255,82,0.1)", color: "var(--volt)", borderColor: "var(--volt-glow-2)" }
+                      : { background: "transparent", color: "var(--ink-3)", borderColor: "var(--pt-5)" }
+                  }
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <Input placeholder="전화번호" value={phone} onChange={(e) => setPhone(e.target.value)} className="w-full min-w-0 box-border" />
+        <Input placeholder="운동 목표" value={goal} onChange={(e) => setGoal(e.target.value)} className="w-full min-w-0 box-border" />
+
+        <div className="grid grid-cols-2 gap-3 w-full min-w-0 max-w-full overflow-hidden box-border">
+          <div className="flex flex-col gap-2.5 min-w-0">
+            <label className="text-xs font-cond text-ink-2 leading-none tracking-wide-2 uppercase">총 세션</label>
+            <div className="flex items-center gap-1 flex-wrap">
+              {[10, 20, 30, 50].map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  onClick={() => setTotalSessions(String(n))}
+                  className="tap-haptic px-2 py-1 rounded-md font-cond font-bold text-[10px] leading-none transition-colors border"
+                  style={
+                    totalSessions === String(n)
+                      ? { background: "rgba(211,255,82,0.1)", color: "var(--volt)", borderColor: "var(--volt-glow-2)" }
+                      : { background: "transparent", color: "var(--ink-3)", borderColor: "var(--pt-5)" }
+                  }
+                >
+                  {n}회
+                </button>
+              ))}
+            </div>
+            <Input
+              type="number"
+              inputMode="numeric"
+              value={totalSessions}
+              onChange={(e) => handleTotalSessionsChange(e.target.value)}
+              onFocus={(e) => e.target.select()}
+              className="w-full min-w-0 max-w-full box-border"
+            />
+          </div>
+          <div className="flex flex-col gap-2.5 min-w-0 overflow-hidden">
+            <label className="text-xs font-cond text-ink-2 leading-none tracking-wide-2 uppercase">시작일</label>
+            <Input
+              type="date"
+              value={startDate}
+              onChange={(e) => setStartDate(e.target.value)}
+              className="w-full min-w-0 max-w-full box-border"
+              style={{ colorScheme: "dark" }}
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-2.5">
+          <label className="text-xs font-cond text-ink-2 leading-none tracking-wide-2 uppercase">만료일 (선택)</label>
+          <div className="flex items-center gap-1.5">
+            {([
+              [3, "3개월"],
+              [6, "6개월"],
+              [12, "1년"],
+            ] as [number, string][]).map(([months, label]) => (
+              <button
+                key={months}
+                type="button"
+                onClick={() => setMembershipEndDate(addMonthsISO(startDate, months))}
+                className="tap-haptic px-3 py-1.5 rounded-full font-cond font-bold text-[11px] leading-none transition-colors border border-white/[0.06]"
+                style={{ background: "transparent", color: "var(--ink-3)" }}
+              >
+                {label}
+              </button>
+            ))}
+            {membershipEndDate && (
+              <button
+                type="button"
+                onClick={() => setMembershipEndDate("")}
+                className="tap-haptic px-3 py-1.5 rounded-full font-cond font-bold text-[11px] leading-none text-ink-4"
+              >
+                지우기
+              </button>
+            )}
+          </div>
+          <div className="w-full min-w-0 max-w-full overflow-hidden box-border">
+            <Input
+              type="date"
+              value={membershipEndDate}
+              onChange={(e) => setMembershipEndDate(e.target.value)}
+              className="w-full min-w-0 max-w-full box-border"
+              style={{ colorScheme: "dark" }}
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <Input placeholder="특이사항 / 부상 이력" value={notes} onChange={(e) => setNotes(e.target.value)} className="w-full min-w-0 box-border" />
+          <p className="text-[10px] font-cond text-ink-4 leading-none">회원에게 보이지 않는 트레이너 전용 비공개 메모로 저장됩니다</p>
+        </div>
+
+        {/* 결제 정보 — 신규 등록과 첫 결제를 한 번에 기록 */}
+        <div className="flex flex-col gap-3 rounded-xl border border-white/[0.06] p-3.5" style={{ background: "rgba(255,255,255,0.02)" }}>
+          <p className="text-[10px] font-cond font-bold text-ink-3 uppercase tracking-wider leading-none">결제 정보</p>
+          <div className="grid grid-cols-2 gap-3 w-full min-w-0 max-w-full overflow-hidden box-border">
+            <div className="flex flex-col gap-1.5 min-w-0">
+              <label className="text-[9px] font-cond text-ink-3 uppercase leading-none">결제일</label>
+              <DateField value={paymentDate} onChange={setPaymentDate} placeholder="결제일 선택" />
+            </div>
+            <div className="flex flex-col gap-1.5 min-w-0">
+              <label className="text-[9px] font-cond text-ink-3 uppercase leading-none">결제 금액</label>
+              <Input
+                type="number"
+                inputMode="numeric"
+                placeholder="예: 600000"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value.replace(/[^0-9]/g, ""))}
+                onFocus={(e) => e.target.select()}
+                className="w-full min-w-0 max-w-full box-border"
+              />
+            </div>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[9px] font-cond text-ink-3 uppercase leading-none">결제 수단</label>
+            <select
+              value={paymentMethod}
+              onChange={(e) => setPaymentMethod(e.target.value as typeof paymentMethod)}
+              className="pt-input w-full min-w-0 max-w-full box-border"
+              style={{ colorScheme: "dark" }}
+            >
+              {(Object.keys(PAYMENT_METHOD_LABEL) as (keyof typeof PAYMENT_METHOD_LABEL)[]).map((key) => (
+                <option key={key} value={key}>{PAYMENT_METHOD_LABEL[key]}</option>
+              ))}
+            </select>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[9px] font-cond text-ink-3 uppercase leading-none">정산 상태</label>
+            <div className="grid grid-cols-3 gap-2">
+              {(Object.keys(SETTLEMENT_STATUS_LABEL) as RegistrationEvent["settlement_status"][]).map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => setSettlementStatus(s)}
+                  className="tap-haptic rounded-xl py-2 font-cond font-bold text-xs"
+                  style={
+                    settlementStatus === s
+                      ? { background: "rgba(211,255,82,0.12)", color: "var(--volt)", border: "1px solid var(--volt-glow-2)" }
+                      : { background: "rgba(255,255,255,0.03)", color: "var(--ink-2)", border: "1px solid rgba(255,255,255,0.06)" }
+                  }
+                >
+                  {SETTLEMENT_STATUS_LABEL[s]}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {error && (
+          <div className="text-sm text-danger font-cond bg-danger-soft border border-danger px-4 py-3 rounded-xl">
+            {error}
+          </div>
+        )}
+
+        <div className="grid grid-cols-2 gap-3 pt-2">
+          <button onClick={save} disabled={saving} className="btn-volt" style={{ minHeight: 56 }}>
+            {saving ? <Loader2 size={14} className="animate-spin" /> : null}
+            {saving ? "등록 중..." : "등록·결제 저장"}
+          </button>
+          <button onClick={onClose} className="btn-ghost" style={{ minHeight: 56 }}>
+            취소
+          </button>
+        </div>
       </div>
     </div>
   );
