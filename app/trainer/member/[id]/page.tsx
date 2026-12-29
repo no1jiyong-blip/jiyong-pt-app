@@ -21,9 +21,11 @@ import { calculateRemainingSessions, isSessionConsumingQuota } from "@/lib/sessi
 import { buildKakaoMessage, recordCopiedNotification, type KakaoNotifyType } from "@/lib/kakaoNotify";
 import { uploadMemberStatusImage, getMemberStatusImageUrl, deleteMemberStatusImage } from "@/lib/statusImageStorage";
 import { toKoreanErrorMessage } from "@/lib/errorMessages";
+import { PAYMENT_METHOD_LABEL, SETTLEMENT_STATUS_LABEL } from "@/lib/registrationLabels";
 import { Input } from "@/components/ui/input";
 import { ResetMemberPasswordModal } from "@/components/trainer/ResetMemberPasswordModal";
 import { SessionEditModal } from "@/components/trainer/SessionEditModal";
+import { DateField } from "@/components/trainer/DateField";
 
 const FEELING_LABEL: Record<string, string> = {
   full: "제대로 함",
@@ -326,39 +328,6 @@ function MemberHeader({
   );
 }
 
-/* 네이티브 date input은 값이 비어 있을 때 다크 테마에서 거의 안 보이는
-   빈 검은 박스처럼 보인다 — 값이 없을 때만 placeholder 텍스트를 겹쳐 보여준다 */
-function DateField({
-  value, onChange, placeholder = "날짜 선택",
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  placeholder?: string;
-}) {
-  return (
-    <div className="relative min-w-0 overflow-hidden">
-      <Input
-        type="date"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="w-full"
-        style={{ colorScheme: "dark" }}
-      />
-      {!value && (
-        <span className="absolute left-5 top-1/2 -translate-y-1/2 text-ink-3 text-sm font-cond pointer-events-none">
-          {placeholder}
-        </span>
-      )}
-    </div>
-  );
-}
-
-const PAYMENT_METHOD_LABEL: Record<NonNullable<RegistrationEvent["payment_method"]>, string> = {
-  card: "카드", transfer: "계좌이체", cash: "현금", other: "기타",
-};
-const SETTLEMENT_STATUS_LABEL: Record<RegistrationEvent["settlement_status"], string> = {
-  paid: "완료", unpaid: "미수", refunded: "환불",
-};
 const RENEWAL_STATUS_LABEL: Record<Member["renewal_status"], string> = {
   not_contacted: "안내 전", in_discussion: "상담 중", confirmed: "확정", on_hold: "홀딩",
 };

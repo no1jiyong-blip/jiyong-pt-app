@@ -12,6 +12,7 @@ import { resolveMemberAge, resolveAgeGroupLabel } from "@/lib/trainerStatistics"
 import { toKoreanErrorMessage } from "@/lib/errorMessages";
 import { Calendar } from "@/components/trainer/Calendar";
 import { RosterCard } from "@/components/trainer/RosterCard";
+import { IntegratedRegistrationSection } from "@/components/trainer/IntegratedRegistrationSection";
 import { TrainerJournalSection } from "@/components/trainer/TrainerJournalSection";
 import { ChangePasswordModal } from "@/components/shared/ChangePasswordModal";
 import { TrainerBottomNav, type TrainerTabKey } from "@/components/trainer/TrainerBottomNav";
@@ -58,6 +59,8 @@ export default function TrainerDashboard() {
   // 통계 탭의 성별/나이 분포 항목을 탭하면 회원 탭으로 넘어와 해당 조건으로 바로 좁혀볼 수 있게 함
   const [genderFilter, setGenderFilter] = useState<"all" | "male" | "female" | "unknown">("all");
   const [ageGroupFilter, setAgeGroupFilter] = useState<string | null>(null);
+  // `회원` 탭 상단 뷰 전환 — 개별 회원 확인(목록) vs 한 화면 연속 등록·정산 처리
+  const [membersView, setMembersView] = useState<"roster" | "registration">("roster");
   // 회원 리스트에서 바로 회차 충전/재등록 처리 — 상세 페이지로 이동하지 않고도 처리 가능하게 함
 
   const loadData = useCallback(async () => {
@@ -265,7 +268,38 @@ export default function TrainerDashboard() {
         )}
 
         {activeTab === "members" && (
-          <div className="section-stack mt-12">
+          <div className="mt-12">
+            {/* 상단 뷰 전환 — 개별 회원 확인(회원 목록) ↔ 한 화면 연속 등록·정산 처리(통합 등록·정산) */}
+            <div className="px-6 mb-6">
+              <div className="flex items-center gap-1.5 rounded-xl p-1" style={{ background: "#141414", border: "1px solid rgba(255,255,255,0.06)" }}>
+                {([
+                  ["roster", "회원 목록"],
+                  ["registration", "통합 등록·정산"],
+                ] as [typeof membersView, string][]).map(([key, label]) => {
+                  const active = membersView === key;
+                  return (
+                    <button
+                      key={key}
+                      onClick={() => setMembersView(key)}
+                      className="tap-haptic flex-1 rounded-lg py-2.5 font-cond font-bold text-sm transition-colors"
+                      style={active ? { background: "var(--ink-0)", color: "var(--pt-0)" } : { color: "var(--ink-3)" }}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {membersView === "registration" ? (
+              <IntegratedRegistrationSection
+                members={members}
+                sessions={sessions}
+                registrationEvents={registrationEvents}
+                onUpdate={loadData}
+              />
+            ) : (
+            <div className="section-stack">
             <section className="px-6 flex flex-col gap-6">
               <div className="flex items-center justify-between gap-3">
                 <h2 className="flex items-baseline gap-2 font-cond font-bold leading-none text-ink-0" style={{ fontSize: 17 }}>
@@ -406,6 +440,8 @@ export default function TrainerDashboard() {
                 )}
               </div>
             </section>
+            </div>
+            )}
           </div>
         )}
 

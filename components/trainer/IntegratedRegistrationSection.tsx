@@ -1,0 +1,727 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { Search, Check, X as XIcon, Loader2 } from "lucide-react";
+import { supabase } from "@/lib/supabase";
+import type { Member, RegistrationEvent, Session } from "@/lib/types";
+import { getTodayISO, addDaysISO } from "@/lib/utils";
+import { matchesMemberNameOrChosung } from "@/lib/koreanSearch";
+import { calculateRemainingSessions } from "@/lib/sessionQuota";
+import { toKoreanErrorMessage } from "@/lib/errorMessages";
+import { PAYMENT_METHOD_LABEL, SETTLEMENT_STATUS_LABEL } from "@/lib/registrationLabels";
+import { Input } from "@/components/ui/input";
+import { DateField } from "@/components/trainer/DateField";
+
+interface Props {
+  members: Member[];
+  sessions: Session[];
+  registrationEvents: RegistrationEvent[];
+  onUpdate: () => void;
+}
+
+type FormMode = "register" | "adjust";
+type AdjustMode = "hold" | "count";
+type HoldMode = "extend" | "direct";
+type SettlementFilter = "all" | RegistrationEvent["settlement_status"];
+
+/* [통합 등록·정산] 화면 — 회원 상세를 거치지 않고 이 한 화면에서 회원을 검색해
+   바로 등록·결제·홀딩·회차 조정을 연속 처리한다. DB 저장 로직은 회원 상세의
+   등록·정산(RegistrationHistorySection)·홀딩(HoldModal)·세션 수정(SessionEditModal)과
+   완전히 같은 테이블·같은 필드를 그대로 쓴다 — 데이터 소스가 둘로 갈라지지 않는다 */
+export function IntegratedRegistrationSection({ members, sessions, registrationEvents, onUpdate }: Props) {
+  const today = getTodayISO();
+  const [month, setMonth] = useState(today.slice(0, 7)); // "YYYY-MM"
+  const [memberQuery, setMemberQuery] = useState("");
+  const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
+  const [formMode, setFormMode] = useState<FormMode>("register");
+  const [toast, setToast] = useState<string | null>(null);
+  const [listFilter, setListFilter] = useState<SettlementFilter>("all");
+
+  const selectedMember = members.find((m) => m.id === selectedMemberId) ?? null;
+
+  const searchResults = useMemo(() => {
+    const q = memberQuery.trim();
+    if (!q) return [];
+    return members
+      .filter((m) => matchesMemberNameOrChosung(m.name, q) || (m.phone ?? "").includes(q))
+      .slice(0, 8);
+  }, [members, memberQuery]);
+
+  const memberNameById = useMemo(() => new Map(members.map((m) => [m.id, m.name])), [members]);
+
+  // 월 요약 — 선택한 월(기본 이번 달) 기준 등록 건수 / 총 결제 금액(정산완료만) / 미수 건수
+  const monthEvents = useMemo(
+    () => registrationEvents.filter((ev) => ev.event_date.startsWith(month)),
+    [registrationEvents, month]
+  );
+  const monthCount = monthEvents.length;
+  const monthPaidTotal = monthEvents
+    .filter((ev) => ev.settlement_status === "paid")
+    .reduce((sum, ev) => sum + (ev.amount ?? 0), 0);
+  const monthUnpaidCount = monthEvents.filter((ev) => ev.settlement_status === "unpaid").length;
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast((v) => (v === msg ? null : v)), 2600);
+  };
+
+  const sortedEvents = useMemo(
+    () => [...registrationEvents].sort((a, b) => b.event_date.localeCompare(a.event_date) || b.created_at.localeCompare(a.created_at)),
+    [registrationEvents]
+  );
+  const filteredEvents = listFilter === "all" ? sortedEvents : sortedEvents.filter((ev) => ev.settlement_status === listFilter);
+
+  return (
+    <div className="section-stack mt-12 flex flex-col gap-6">
+      <section className="px-6 flex flex-col gap-4">
+        <h2 className="font-cond font-bold text-ink-0" style={{ fontSize: 17 }}>
+          통합 등록·정산
+        </h2>
+
+        {/* 월 요약 — 등록 건수 / 총 결제 금액 / 미수 건수를 한 줄로 */}
+        <div className="rounded-2xl border border-white/[0.06] flex items-center justify-between px-4 py-3.5 gap-2" style={{ background: "#141414" }}>
+          <div className="flex flex-col gap-1.5 min-w-0">
+            <input
+              type="month"
+              value={month}
+              onChange={(e) => setMonth(e.target.value)}
+              className="bg-transparent outline-none font-cond font-bold text-ink-3 text-[11px] leading-none"
+              style={{ colorScheme: "dark" }}
+            />
+          </div>
+          <div className="flex items-center gap-4 shrink-0">
+            <span className="flex flex-col items-end gap-0.5">
+              <span className="font-display tabular-nums leading-none text-ink-0" style={{ fontSize: 17 }}>{monthCount}건</span>
+              <span className="text-[9px] font-cond text-ink-4 leading-none">등록</span>
+            </span>
+            <span className="flex flex-col items-end gap-0.5">
+              <span className="font-display tabular-nums leading-none" style={{ fontSize: 17, color: "var(--volt)" }}>
+                {monthPaidTotal.toLocaleString()}원
+              </span>
+              <span className="text-[9px] font-cond text-ink-4 leading-none">총 결제</span>
+            </span>
+            <span className="flex flex-col items-end gap-0.5">
+              <span
+                className="font-display tabular-nums leading-none"
+                style={{ fontSize: 17, color: monthUnpaidCount > 0 ? "var(--warn)" : "var(--ink-0)" }}
+              >
+                {monthUnpaidCount}건
+              </span>
+              <span className="text-[9px] font-cond text-ink-4 leading-none">미수</span>
+            </span>
+          </div>
+        </div>
+
+        {/* 회원 검색·선택 */}
+        <div className="flex flex-col gap-2">
+          <div
+            className="flex items-center gap-2 rounded-xl px-3.5 border border-white/[0.06]"
+            style={{ background: "#141414", height: 44 }}
+          >
+            <Search size={15} className="text-ink-3 shrink-0" />
+            <input
+              value={memberQuery}
+              onChange={(e) => { setMemberQuery(e.target.value); setSelectedMemberId(null); }}
+              placeholder="이름 또는 연락처로 회원 검색"
+              className="flex-1 bg-transparent outline-none font-cond text-sm text-ink-0 placeholder:text-ink-4"
+            />
+            {memberQuery && (
+              <button onClick={() => setMemberQuery("")} className="tap-haptic text-ink-4 hover:text-ink-1 shrink-0">
+                <XIcon size={14} />
+              </button>
+            )}
+          </div>
+
+          {!selectedMember && searchResults.length > 0 && (
+            <div className="rounded-xl border border-white/[0.06] divide-y divide-white/[0.06] overflow-hidden" style={{ background: "#141414" }}>
+              {searchResults.map((m) => (
+                <button
+                  key={m.id}
+                  onClick={() => { setSelectedMemberId(m.id); setMemberQuery(""); }}
+                  className="tap-haptic w-full flex items-center justify-between gap-2 px-3.5 py-2.5 text-left active:bg-white/[0.03]"
+                >
+                  <span className="font-cond font-semibold text-sm text-ink-0 truncate">{m.name}</span>
+                  <span className="text-[11px] font-cond text-ink-4 tabular-nums shrink-0">{m.phone || "연락처 미입력"}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {!selectedMember && memberQuery.trim() && searchResults.length === 0 && (
+            <p className="text-ink-3 font-cond text-xs text-center py-2">검색 결과가 없습니다</p>
+          )}
+
+          {selectedMember && (
+            <SelectedMemberRow
+              member={selectedMember}
+              sessions={sessions}
+              onClear={() => { setSelectedMemberId(null); setMemberQuery(""); }}
+            />
+          )}
+        </div>
+
+        {/* 작업 폼 전환 */}
+        {selectedMember && (
+          <>
+            <div className="flex items-center gap-1.5 rounded-xl p-1" style={{ background: "#141414", border: "1px solid rgba(255,255,255,0.06)" }}>
+              {([
+                ["register", "등록·결제"],
+                ["adjust", "홀딩·회차 조정"],
+              ] as [FormMode, string][]).map(([key, label]) => {
+                const active = formMode === key;
+                return (
+                  <button
+                    key={key}
+                    onClick={() => setFormMode(key)}
+                    className="tap-haptic flex-1 rounded-lg py-2 font-cond font-bold text-xs transition-colors"
+                    style={active ? { background: "var(--ink-0)", color: "var(--pt-0)" } : { color: "var(--ink-3)" }}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {formMode === "register" ? (
+              <RegisterForm member={selectedMember} onSaved={(msg) => { showToast(msg); onUpdate(); }} />
+            ) : (
+              <AdjustForm member={selectedMember} onSaved={(msg) => { showToast(msg); onUpdate(); }} />
+            )}
+          </>
+        )}
+      </section>
+
+      {/* 최근 통합 정산 내역 */}
+      <section className="px-6 flex flex-col gap-3">
+        <div className="flex items-center justify-between gap-3">
+          <h3 className="font-cond font-bold text-ink-0" style={{ fontSize: 15 }}>
+            최근 통합 정산 내역
+          </h3>
+        </div>
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {([
+            ["all", "전체"],
+            ["paid", "완료"],
+            ["unpaid", "미수"],
+            ["refunded", "환불"],
+          ] as [SettlementFilter, string][]).map(([key, label]) => {
+            const active = listFilter === key;
+            return (
+              <button
+                key={key}
+                onClick={() => setListFilter(key)}
+                className={`tap-haptic rounded-full px-3 py-1.5 font-cond font-bold text-[11px] leading-none transition-colors border ${active ? "" : "border-white/[0.06]"}`}
+                style={active ? { background: "var(--ink-0)", color: "var(--pt-0)" } : { background: "transparent", color: "var(--ink-3)" }}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="rounded-2xl border border-white/[0.06] overflow-hidden" style={{ background: "#141414" }}>
+          {filteredEvents.length === 0 ? (
+            <div className="text-center py-9">
+              <p className="text-ink-3 font-cond text-sm">해당하는 정산 내역이 없습니다</p>
+            </div>
+          ) : (
+            <div className="divide-y divide-white/[0.06]">
+              {filteredEvents.slice(0, 50).map((ev) => (
+                <SettlementRow key={ev.id} event={ev} memberName={memberNameById.get(ev.member_id) ?? "알 수 없음"} onUpdate={onUpdate} />
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {toast && (
+        <div
+          className="fixed left-1/2 z-50 flex w-[calc(100%-32px)] max-w-md -translate-x-1/2 items-center gap-2.5 rounded-2xl px-4 py-3.5 anim-fade-slide"
+          style={{
+            bottom: "calc(124px + env(safe-area-inset-bottom))",
+            background: "#19191F",
+            border: "1px solid rgba(255,255,255,0.08)",
+            boxShadow: "0 12px 32px rgba(0,0,0,0.4)",
+          }}
+        >
+          <Check size={16} style={{ color: "var(--volt)" }} className="shrink-0" />
+          <span className="font-cond text-sm text-ink-0">{toast}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SelectedMemberRow({ member, sessions, onClear }: { member: Member; sessions: Session[]; onClear: () => void }) {
+  const memberSessions = useMemo(() => sessions.filter((s) => s.member_id === member.id), [sessions, member.id]);
+  const { usedCount } = calculateRemainingSessions(member.total_sessions, memberSessions);
+  const remaining = Math.max(member.total_sessions - usedCount, 0);
+  return (
+    <div className="rounded-xl border border-white/[0.06] flex items-center justify-between gap-2 px-3.5 py-3" style={{ background: "rgba(211,255,82,0.05)" }}>
+      <div className="flex items-center gap-2 min-w-0">
+        <span className="font-cond font-bold text-sm text-ink-0 truncate">{member.name}</span>
+        <span className="text-[11px] font-cond text-ink-3 tabular-nums shrink-0 whitespace-nowrap">
+          {remaining}/{member.total_sessions}회 · {member.start_date || "시작일 미설정"} ~ {member.membership_end_date || "만료일 미설정"}
+        </span>
+      </div>
+      <button onClick={onClear} className="tap-haptic text-ink-4 hover:text-ink-1 shrink-0">
+        <XIcon size={14} />
+      </button>
+    </div>
+  );
+}
+
+/* 등록·결제 폼 — 회원 상세(RegistrationHistorySection.addRegistration)와
+   완전히 동일한 검증·저장 로직을 쓴다. 저장 성공 시 폼만 초기화하고
+   선택된 회원은 유지해 저장 결과를 바로 확인할 수 있게 한다 */
+function RegisterForm({ member, onSaved }: { member: Member; onSaved: (msg: string) => void }) {
+  const [paymentDate, setPaymentDate] = useState(getTodayISO());
+  const [sessionsAdded, setSessionsAdded] = useState("10");
+  const [kind, setKind] = useState<"new" | "renewal">("renewal");
+  const [periodStart, setPeriodStart] = useState(member.start_date ?? "");
+  const [periodEnd, setPeriodEnd] = useState(member.membership_end_date ?? "");
+  const [amount, setAmount] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState<NonNullable<RegistrationEvent["payment_method"]>>("card");
+  const [settlementStatus, setSettlementStatus] = useState<RegistrationEvent["settlement_status"]>("paid");
+  const [memo, setMemo] = useState("");
+  const [reflectsTotal, setReflectsTotal] = useState(true);
+  const [saving, setSaving] = useState(false);
+
+  const resetForm = () => {
+    setPaymentDate(getTodayISO());
+    setSessionsAdded("10");
+    setKind("renewal");
+    setPeriodStart(member.start_date ?? "");
+    setPeriodEnd(member.membership_end_date ?? "");
+    setAmount("");
+    setPaymentMethod("card");
+    setSettlementStatus("paid");
+    setMemo("");
+    setReflectsTotal(true);
+  };
+
+  const validateForm = (): string | null => {
+    if (!paymentDate) return "결제일을 선택해 주세요.";
+    const added = Number(sessionsAdded);
+    if (!added || added <= 0) return "추가 회차를 1회 이상 입력해 주세요.";
+    const amountNum = amount.trim() === "" ? null : Number(amount);
+    if (amountNum === null || Number.isNaN(amountNum) || amountNum < 0) return "결제 금액을 입력해 주세요.";
+    if (periodStart && periodEnd && periodEnd < periodStart) return "수강 만료일은 시작일 이후로 선택해 주세요.";
+    return null;
+  };
+
+  const save = async () => {
+    const validationError = validateForm();
+    if (validationError) { alert(validationError); return; }
+    const added = Number(sessionsAdded);
+    setSaving(true);
+    try {
+      const { error: evError } = await supabase.from("registration_events").insert({
+        member_id: member.id,
+        event_date: paymentDate,
+        sessions_added: added,
+        registration_type: kind,
+        period_start: periodStart || null,
+        period_end: periodEnd || null,
+        amount: amount ? Number(amount) : null,
+        payment_method: paymentMethod,
+        settlement_status: settlementStatus,
+        memo: memo.trim() || null,
+        reflects_total: reflectsTotal,
+      });
+      if (evError) { alert(`저장 실패: ${toKoreanErrorMessage(evError)}`); return; }
+
+      if (reflectsTotal) {
+        const memberUpdate: { total_sessions: number; start_date?: string; membership_end_date?: string } = {
+          total_sessions: member.total_sessions + added,
+        };
+        if (periodStart) memberUpdate.start_date = periodStart;
+        if (periodEnd) memberUpdate.membership_end_date = periodEnd;
+        const { error: memberError } = await supabase.from("members").update(memberUpdate).eq("id", member.id);
+        if (memberError) { alert(`회원 정보 반영 실패: ${toKoreanErrorMessage(memberError)}`); return; }
+      }
+
+      resetForm();
+      onSaved(`${member.name}님 등록·결제 내역이 저장됐어요.`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="rounded-2xl border border-white/[0.06] flex flex-col gap-4 p-4" style={{ background: "#141414" }}>
+      <div className="grid grid-cols-2 gap-2">
+        {([["new", "신규"], ["renewal", "재등록"]] as [typeof kind, string][]).map(([key, label]) => (
+          <button
+            key={key}
+            onClick={() => setKind(key)}
+            className="tap-haptic rounded-xl py-2.5 font-cond font-bold text-xs"
+            style={kind === key ? { background: "rgba(211,255,82,0.12)", color: "var(--volt)", border: "1px solid var(--volt-glow-2)" } : { background: "rgba(255,255,255,0.03)", color: "var(--ink-2)", border: "1px solid rgba(255,255,255,0.06)" }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <div className="grid grid-cols-2 gap-2">
+        <div className="flex flex-col gap-1.5">
+          <label className="text-[9px] font-cond text-ink-3 uppercase leading-none">결제일</label>
+          <DateField value={paymentDate} onChange={setPaymentDate} placeholder="결제일 선택" />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <label className="text-[9px] font-cond text-ink-3 uppercase leading-none">추가 회차</label>
+          <Input
+            type="number"
+            inputMode="numeric"
+            value={sessionsAdded}
+            onChange={(e) => setSessionsAdded(e.target.value.replace(/[^0-9]/g, ""))}
+            onFocus={(e) => e.target.select()}
+          />
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <label className="text-[9px] font-cond text-ink-3 uppercase leading-none">결제 금액</label>
+        <Input
+          type="number"
+          inputMode="numeric"
+          placeholder="예: 600000"
+          value={amount}
+          onChange={(e) => setAmount(e.target.value.replace(/[^0-9]/g, ""))}
+          onFocus={(e) => e.target.select()}
+        />
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <label className="text-[9px] font-cond text-ink-3 uppercase leading-none">결제 수단</label>
+        <select
+          value={paymentMethod}
+          onChange={(e) => setPaymentMethod(e.target.value as typeof paymentMethod)}
+          className="pt-input"
+          style={{ colorScheme: "dark" }}
+        >
+          {(Object.keys(PAYMENT_METHOD_LABEL) as (keyof typeof PAYMENT_METHOD_LABEL)[]).map((key) => (
+            <option key={key} value={key}>{PAYMENT_METHOD_LABEL[key]}</option>
+          ))}
+        </select>
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <label className="text-[9px] font-cond text-ink-3 uppercase leading-none">정산 상태</label>
+        <div className="grid grid-cols-3 gap-2">
+          {(Object.keys(SETTLEMENT_STATUS_LABEL) as RegistrationEvent["settlement_status"][]).map((s) => (
+            <button
+              key={s}
+              onClick={() => setSettlementStatus(s)}
+              className="tap-haptic rounded-xl py-2 font-cond font-bold text-xs"
+              style={
+                settlementStatus === s
+                  ? { background: "rgba(211,255,82,0.12)", color: "var(--volt)", border: "1px solid var(--volt-glow-2)" }
+                  : { background: "rgba(255,255,255,0.03)", color: "var(--ink-2)", border: "1px solid rgba(255,255,255,0.06)" }
+              }
+            >
+              {SETTLEMENT_STATUS_LABEL[s]}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <label className="flex items-center gap-2 cursor-pointer">
+        <input type="checkbox" checked={reflectsTotal} onChange={(e) => setReflectsTotal(e.target.checked)} className="w-4 h-4" />
+        <span className="text-xs font-cond text-ink-2">총 회차에 반영·수강기간도 함께 갱신</span>
+      </label>
+      {!reflectsTotal && (
+        <p className="text-[10px] font-cond text-ink-4 leading-relaxed -mt-2">
+          체크 해제 시 이력만 남기고 현재 회원 데이터(총 회차·수강기간)는 건드리지 않습니다. 과거 이력을 보완 기록할 때만 해제하세요.
+        </p>
+      )}
+
+      <div className="grid grid-cols-2 gap-2">
+        <div className="flex flex-col gap-1.5">
+          <label className="text-[9px] font-cond text-ink-3 uppercase leading-none">수강 시작일</label>
+          <DateField value={periodStart} onChange={setPeriodStart} placeholder="시작일 선택" />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <label className="text-[9px] font-cond text-ink-3 uppercase leading-none">수강 만료일</label>
+          <DateField value={periodEnd} onChange={setPeriodEnd} placeholder="만료일 선택" />
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <label className="text-[9px] font-cond text-ink-3 uppercase leading-none">메모</label>
+        <Input placeholder="예: 12개월 패키지 10% 할인" value={memo} onChange={(e) => setMemo(e.target.value)} />
+      </div>
+
+      <button onClick={save} disabled={saving} className="btn-volt" style={{ minHeight: 48 }}>
+        {saving ? <Loader2 size={14} className="animate-spin" /> : null}
+        {saving ? "저장 중..." : "등록·결제 저장"}
+      </button>
+    </div>
+  );
+}
+
+/* 홀딩·회차 조정 폼 — 회원 상세의 홀딩(HoldModal)과 회차 수동 조정
+   (SessionEditModal.saveSessionCounts)을 한 폼 안에 모았다. 둘 다
+   member_adjustment_logs에 같은 방식으로 감사 로그를 남긴다 */
+function AdjustForm({ member, onSaved }: { member: Member; onSaved: (msg: string) => void }) {
+  const [adjustMode, setAdjustMode] = useState<AdjustMode>("hold");
+  const [holdMode, setHoldMode] = useState<HoldMode>("extend");
+  const [extendDays, setExtendDays] = useState("7");
+  const [directStart, setDirectStart] = useState(member.start_date ?? "");
+  const [directEnd, setDirectEnd] = useState(member.membership_end_date ?? "");
+  const [totalSessions, setTotalSessions] = useState(String(member.total_sessions));
+  const [usedSessions, setUsedSessions] = useState(String(member.used_sessions));
+  const [reason, setReason] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const resetHoldInputs = () => {
+    setExtendDays("7");
+    setDirectStart(member.start_date ?? "");
+    setDirectEnd(member.membership_end_date ?? "");
+    setReason("");
+  };
+  const resetCountInputs = () => {
+    setTotalSessions(String(member.total_sessions));
+    setUsedSessions(String(member.used_sessions));
+    setReason("");
+  };
+
+  const saveHold = async () => {
+    setSaving(true);
+    try {
+      if (holdMode === "extend") {
+        const days = Number(extendDays);
+        if (!days || days <= 0) { alert("연장할 일수를 입력해 주세요."); return; }
+        const oldEnd = member.membership_end_date;
+        const newEnd = addDaysISO(oldEnd ?? getTodayISO(), days);
+        const { error } = await supabase.from("members").update({ membership_end_date: newEnd }).eq("id", member.id);
+        if (error) { alert(`저장 실패: ${toKoreanErrorMessage(error)}`); return; }
+        await supabase.from("member_adjustment_logs").insert({
+          member_id: member.id,
+          kind: "hold",
+          change_value: `만료일 ${oldEnd ?? "미설정"} → ${newEnd} (+${days}일 홀딩)`,
+          reason: reason.trim() || null,
+        });
+      } else {
+        const startChanged = directStart !== (member.start_date ?? "");
+        const endChanged = directEnd !== (member.membership_end_date ?? "");
+        if (!startChanged && !endChanged) { alert("바뀐 날짜가 없습니다."); return; }
+        const { error } = await supabase
+          .from("members")
+          .update({ start_date: directStart || null, membership_end_date: directEnd || null })
+          .eq("id", member.id);
+        if (error) { alert(`저장 실패: ${toKoreanErrorMessage(error)}`); return; }
+        const parts: string[] = [];
+        if (startChanged) parts.push(`시작일 ${member.start_date ?? "미설정"} → ${directStart || "미설정"}`);
+        if (endChanged) parts.push(`만료일 ${member.membership_end_date ?? "미설정"} → ${directEnd || "미설정"}`);
+        await supabase.from("member_adjustment_logs").insert({
+          member_id: member.id,
+          kind: "hold",
+          change_value: parts.join(", "),
+          reason: reason.trim() || null,
+        });
+      }
+      resetHoldInputs();
+      onSaved(`${member.name}님 홀딩 내역이 저장됐어요.`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const saveCounts = async () => {
+    const total = Number(totalSessions);
+    const used = Number(usedSessions);
+    if (!Number.isFinite(total) || total < 0) { alert("총 등록 횟수를 확인해 주세요."); return; }
+    if (!Number.isFinite(used) || used < 0) { alert("사용 횟수를 확인해 주세요."); return; }
+    setSaving(true);
+    try {
+      const { error } = await supabase
+        .from("members")
+        .update({ total_sessions: total, used_sessions: used })
+        .eq("id", member.id);
+      if (error) { alert(`저장 실패: ${toKoreanErrorMessage(error)}`); return; }
+
+      const sessionsAdded = total - member.total_sessions;
+      if (sessionsAdded > 0) {
+        await supabase.from("registration_events").insert({ member_id: member.id, sessions_added: sessionsAdded });
+      }
+
+      const totalChanged = total !== member.total_sessions;
+      const usedChanged = used !== member.used_sessions;
+      if (totalChanged || usedChanged) {
+        const parts: string[] = [];
+        if (totalChanged) parts.push(`총 횟수 ${member.total_sessions} → ${total}`);
+        if (usedChanged) parts.push(`사용 횟수 ${member.used_sessions} → ${used}`);
+        await supabase.from("member_adjustment_logs").insert({
+          member_id: member.id,
+          kind: "session_adjust",
+          change_value: parts.join(", "),
+          reason: reason.trim() || null,
+        });
+      }
+      resetCountInputs();
+      onSaved(`${member.name}님 회차 조정이 저장됐어요.`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="rounded-2xl border border-white/[0.06] flex flex-col gap-4 p-4" style={{ background: "#141414" }}>
+      <div className="grid grid-cols-2 gap-2">
+        {([["hold", "홀딩(기간 연장)"], ["count", "회차 직접 조정"]] as [AdjustMode, string][]).map(([key, label]) => (
+          <button
+            key={key}
+            onClick={() => setAdjustMode(key)}
+            className="tap-haptic rounded-xl py-2.5 font-cond font-bold text-xs"
+            style={adjustMode === key ? { background: "rgba(211,255,82,0.12)", color: "var(--volt)", border: "1px solid var(--volt-glow-2)" } : { background: "rgba(255,255,255,0.03)", color: "var(--ink-2)", border: "1px solid rgba(255,255,255,0.06)" }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {adjustMode === "hold" ? (
+        <>
+          <div className="flex items-center gap-1.5 rounded-xl p-1" style={{ background: "rgba(255,255,255,0.03)" }}>
+            {([["extend", "연장 일수로"], ["direct", "날짜 직접 입력"]] as [HoldMode, string][]).map(([key, label]) => (
+              <button
+                key={key}
+                onClick={() => setHoldMode(key)}
+                className="tap-haptic flex-1 rounded-lg py-2 font-cond font-bold text-[11px]"
+                style={holdMode === key ? { background: "var(--ink-0)", color: "var(--pt-0)" } : { color: "var(--ink-3)" }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {holdMode === "extend" ? (
+            <div className="flex flex-col gap-1.5">
+              <label className="text-[9px] font-cond text-ink-3 uppercase leading-none">연장 일수</label>
+              <Input
+                type="number"
+                inputMode="numeric"
+                value={extendDays}
+                onChange={(e) => setExtendDays(e.target.value.replace(/[^0-9]/g, ""))}
+                onFocus={(e) => e.target.select()}
+              />
+              <p className="text-[10px] font-cond text-ink-4">
+                현재 만료일({member.membership_end_date || "미설정"})에서 입력한 일수만큼 뒤로 미룹니다.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-2">
+              <div className="flex flex-col gap-1.5">
+                <label className="text-[9px] font-cond text-ink-3 uppercase leading-none">수강 시작일</label>
+                <DateField value={directStart} onChange={setDirectStart} placeholder="시작일 선택" />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <label className="text-[9px] font-cond text-ink-3 uppercase leading-none">수강 만료일</label>
+                <DateField value={directEnd} onChange={setDirectEnd} placeholder="만료일 선택" />
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[9px] font-cond text-ink-3 uppercase leading-none">사유 (선택)</label>
+            <Input placeholder="예: 부상으로 2주 홀딩" value={reason} onChange={(e) => setReason(e.target.value)} />
+          </div>
+
+          <button onClick={saveHold} disabled={saving} className="btn-volt" style={{ minHeight: 48 }}>
+            {saving ? <Loader2 size={14} className="animate-spin" /> : null}
+            {saving ? "저장 중..." : "홀딩 저장"}
+          </button>
+        </>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-2">
+            <div className="flex flex-col gap-1.5">
+              <label className="text-[9px] font-cond text-ink-3 uppercase leading-none">총 등록 횟수</label>
+              <Input
+                type="number"
+                inputMode="numeric"
+                value={totalSessions}
+                onChange={(e) => setTotalSessions(e.target.value.replace(/[^0-9]/g, ""))}
+                onFocus={(e) => e.target.select()}
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <label className="text-[9px] font-cond text-ink-3 uppercase leading-none">사용 횟수</label>
+              <Input
+                type="number"
+                inputMode="numeric"
+                value={usedSessions}
+                onChange={(e) => setUsedSessions(e.target.value.replace(/[^0-9]/g, ""))}
+                onFocus={(e) => e.target.select()}
+              />
+            </div>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[9px] font-cond text-ink-3 uppercase leading-none">사유 (선택 — 홀딩·회차 조정 이력에 함께 기록됩니다)</label>
+            <Input placeholder="예: 입력 실수 정정, 이벤트 보너스 1회 지급" value={reason} onChange={(e) => setReason(e.target.value)} />
+          </div>
+          <button onClick={saveCounts} disabled={saving} className="btn-volt" style={{ minHeight: 48 }}>
+            {saving ? <Loader2 size={14} className="animate-spin" /> : null}
+            {saving ? "저장 중..." : "회차 조정 저장"}
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+/* 최근 통합 정산 내역의 한 행 — 원탭으로 정산 상태를 바로 바꿀 수 있다 */
+function SettlementRow({ event, memberName, onUpdate }: { event: RegistrationEvent; memberName: string; onUpdate: () => void }) {
+  const [updating, setUpdating] = useState(false);
+
+  const changeStatus = async (next: RegistrationEvent["settlement_status"]) => {
+    if (next === event.settlement_status || updating) return;
+    setUpdating(true);
+    try {
+      const { error } = await supabase.from("registration_events").update({ settlement_status: next }).eq("id", event.id);
+      if (error) { alert(`변경 실패: ${toKoreanErrorMessage(error)}`); return; }
+      onUpdate();
+    } finally {
+      setUpdating(false);
+    }
+  };
+
+  return (
+    <div className="flex items-center justify-between gap-3 px-4 py-3">
+      <div className="flex flex-col gap-0.5 min-w-0">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className="font-cond font-bold text-sm text-ink-0 truncate">{memberName}</span>
+          <span className="text-[10px] font-cond text-ink-4 tabular-nums shrink-0">{event.event_date}</span>
+        </div>
+        <span className="text-[11px] font-cond text-ink-3 tabular-nums">
+          {event.registration_type === "new" ? "신규" : "재등록"} · {event.sessions_added}회
+          {event.amount != null && ` · ${event.amount.toLocaleString()}원`}
+          {event.payment_method && ` · ${PAYMENT_METHOD_LABEL[event.payment_method]}`}
+        </span>
+      </div>
+      <div className="flex items-center gap-1 shrink-0">
+        {updating && <Loader2 size={12} className="animate-spin text-ink-4 mr-1" />}
+        {(Object.keys(SETTLEMENT_STATUS_LABEL) as RegistrationEvent["settlement_status"][]).map((s) => (
+          <button
+            key={s}
+            onClick={() => changeStatus(s)}
+            disabled={updating}
+            className="tap-haptic px-2 py-1 rounded-md font-cond font-bold text-[10px] leading-none"
+            style={
+              event.settlement_status === s
+                ? s === "paid"
+                  ? { background: "rgba(211,255,82,0.12)", color: "var(--volt)" }
+                  : s === "unpaid"
+                  ? { background: "rgba(255,140,0,0.12)", color: "var(--warn)" }
+                  : { background: "rgba(255,59,59,0.12)", color: "var(--danger)" }
+                : { background: "rgba(255,255,255,0.04)", color: "var(--ink-4)" }
+            }
+          >
+            {SETTLEMENT_STATUS_LABEL[s]}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
