@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { Search, Check, X as XIcon, Loader2, Plus, Shuffle, ChevronLeft, ChevronRight } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import type { Member, RegistrationEvent, Session } from "@/lib/types";
@@ -43,9 +43,12 @@ export function IntegratedRegistrationSection({ members, sessions, registrationE
   const [toast, setToast] = useState<string | null>(null);
   const [listFilter, setListFilter] = useState<SettlementFilter>("all");
   const [showNewMemberModal, setShowNewMemberModal] = useState(false);
+  // "재등록" 버튼용 회원 선택 시트 — 검색창에 회원이 이미 선택돼 있으면 건너뛰고,
+  // 없으면 이 시트(빠른 선택 칩 + 검색)에서 고른 뒤 바로 재등록 폼을 연다
+  const [showRenewalPicker, setShowRenewalPicker] = useState(false);
+  const [pickerQuery, setPickerQuery] = useState("");
 
   const selectedMember = members.find((m) => m.id === selectedMemberId) ?? null;
-  const searchInputRef = useRef<HTMLInputElement>(null);
 
   const searchResults = useMemo(() => {
     const q = memberQuery.trim();
@@ -54,6 +57,14 @@ export function IntegratedRegistrationSection({ members, sessions, registrationE
       .filter((m) => matchesMemberNameOrChosung(m.name, q) || (m.phone ?? "").includes(q))
       .slice(0, 8);
   }, [members, memberQuery]);
+
+  const pickerResults = useMemo(() => {
+    const q = pickerQuery.trim();
+    if (!q) return [];
+    return members
+      .filter((m) => matchesMemberNameOrChosung(m.name, q) || (m.phone ?? "").includes(q))
+      .slice(0, 8);
+  }, [members, pickerQuery]);
 
   const memberNameById = useMemo(() => new Map(members.map((m) => [m.id, m.name])), [members]);
 
@@ -91,6 +102,22 @@ export function IntegratedRegistrationSection({ members, sessions, registrationE
   );
   // 두 그룹을 한 줄 가로 스크롤로 합쳐서 상단 높이를 줄인다 — 0회(가장 급함)를 앞에 둔다
   const quickPickMembers = useMemo(() => [...endedMembers, ...renewalSoonMembers], [endedMembers, renewalSoonMembers]);
+
+  // "재등록" 버튼 — 이미 회원이 선택돼 있으면 바로 재등록 폼을 열고,
+  // 아니면 회원 선택 시트를 띄워 고른 직후 폼이 열리게 한다
+  const handleRenewalClick = () => {
+    if (selectedMember) {
+      setFormMode("register");
+      return;
+    }
+    setShowRenewalPicker(true);
+  };
+  const pickMemberForRenewal = (id: string) => {
+    setSelectedMemberId(id);
+    setFormMode("register");
+    setShowRenewalPicker(false);
+    setPickerQuery("");
+  };
 
   // 월 이동 — "YYYY-MM" 문자열을 월 단위로 ±delta, 일(day)이 없는 1일 기준
   // 계산이라 달의 일수 차이에 영향받지 않는다
@@ -135,10 +162,10 @@ export function IntegratedRegistrationSection({ members, sessions, registrationE
           통합 등록·정산
         </h2>
 
-        {/* 월 요약 — 화살표로 월을 이동하고, 완료·미수·환불을 전부 같은
-            기준(건수+금액)으로 보여줘서 "건수엔 섞이는데 금액엔 빠지는"
-            불일치가 나지 않게 한다 */}
-        <div className="rounded-2xl bg-white/[0.04] flex flex-col gap-3 px-4 py-3.5">
+        {/* 월 요약 — 화살표로 월을 이동하고, 월 매출(완료 금액)을 메인으로
+            가장 크게 강조. 미수·환불은 같은 기준(건수+금액)으로 집계하되
+            보조 캡션으로 작게 내려 위계를 분리한다 */}
+        <div className="rounded-2xl bg-white/[0.04] flex flex-col gap-2 px-4 py-3.5">
           <div className="flex items-center justify-between">
             <button
               onClick={() => setMonth((m) => shiftMonth(m, -1))}
@@ -156,31 +183,19 @@ export function IntegratedRegistrationSection({ members, sessions, registrationE
               <ChevronRight size={16} />
             </button>
           </div>
-          <div className="grid grid-cols-3 gap-2">
-            <div className="flex flex-col items-center gap-0.5">
-              <span className="font-display tabular-nums leading-none" style={{ fontSize: 16, color: "var(--volt)" }}>
-                {monthPaidTotal.toLocaleString()}원
-              </span>
-              <span className="text-[9px] font-cond text-ink-4 leading-none">완료 {monthPaidEvents.length}건</span>
-            </div>
-            <div className="flex flex-col items-center gap-0.5">
-              <span
-                className="font-display tabular-nums leading-none"
-                style={{ fontSize: 16, color: monthUnpaidEvents.length > 0 ? "var(--warn)" : "var(--ink-3)" }}
-              >
-                {monthUnpaidTotal.toLocaleString()}원
-              </span>
-              <span className="text-[9px] font-cond text-ink-4 leading-none">미수 {monthUnpaidEvents.length}건</span>
-            </div>
-            <div className="flex flex-col items-center gap-0.5">
-              <span
-                className="font-display tabular-nums leading-none"
-                style={{ fontSize: 16, color: monthRefundedEvents.length > 0 ? "var(--danger)" : "var(--ink-3)" }}
-              >
-                {monthRefundedTotal.toLocaleString()}원
-              </span>
-              <span className="text-[9px] font-cond text-ink-4 leading-none">환불 {monthRefundedEvents.length}건</span>
-            </div>
+          <div className="flex flex-col items-center gap-1">
+            <span className="font-display tabular-nums leading-none" style={{ fontSize: 28, color: "var(--volt)" }}>
+              {monthPaidTotal.toLocaleString()}원
+            </span>
+            <span className="text-[11px] font-cond text-ink-4 leading-none tabular-nums">
+              완료 {monthPaidEvents.length}건
+              {monthUnpaidEvents.length > 0 && (
+                <> · <span style={{ color: "var(--warn)" }}>미수 {monthUnpaidTotal.toLocaleString()}원</span></>
+              )}
+              {monthRefundedEvents.length > 0 && (
+                <> · <span style={{ color: "var(--danger)" }}>환불 {monthRefundedTotal.toLocaleString()}원</span></>
+              )}
+            </span>
           </div>
         </div>
 
@@ -191,7 +206,6 @@ export function IntegratedRegistrationSection({ members, sessions, registrationE
             <div className="flex-1 min-w-0 flex items-center gap-2 rounded-xl px-3.5 bg-white/[0.04]" style={{ height: 48 }}>
               <Search size={15} className="text-ink-3 shrink-0" />
               <input
-                ref={searchInputRef}
                 value={memberQuery}
                 onChange={(e) => { setMemberQuery(e.target.value); setSelectedMemberId(null); }}
                 placeholder="이름 또는 연락처로 검색"
@@ -204,7 +218,7 @@ export function IntegratedRegistrationSection({ members, sessions, registrationE
               )}
             </div>
             <button
-              onClick={() => { setFormMode("register"); searchInputRef.current?.focus(); }}
+              onClick={handleRenewalClick}
               className="tap-haptic shrink-0 flex items-center justify-center rounded-xl px-3.5 font-cond font-bold text-sm text-ink-2 bg-white/[0.04]"
               style={{ height: 48 }}
             >
@@ -362,6 +376,84 @@ export function IntegratedRegistrationSection({ members, sessions, registrationE
         >
           <Check size={16} style={{ color: "var(--volt)" }} className="shrink-0" />
           <span className="font-cond text-sm text-ink-0">{toast}</span>
+        </div>
+      )}
+
+      {/* "재등록" 버튼용 회원 선택 시트 — 검색창에 아직 회원을 고르지 않았을 때만 뜬다 */}
+      {showRenewalPicker && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/70"
+          onClick={(e) => e.target === e.currentTarget && setShowRenewalPicker(false)}
+        >
+          <div
+            className="w-full md:max-w-sm bg-pt-3 anim-fade-slide flex flex-col gap-3 p-4 safe-pb box-border"
+            style={{ borderRadius: "24px 24px 0 0", maxHeight: "75vh" }}
+          >
+            <div className="flex items-center justify-between">
+              <span className="font-cond font-bold text-ink-0 text-sm">재등록할 회원 선택</span>
+              <button onClick={() => setShowRenewalPicker(false)} className="tap-haptic text-ink-4 hover:text-ink-1">
+                <XIcon size={16} />
+              </button>
+            </div>
+            <div className="flex items-center gap-2 rounded-xl px-3.5 bg-white/[0.04] shrink-0" style={{ height: 44 }}>
+              <Search size={14} className="text-ink-3 shrink-0" />
+              <input
+                autoFocus
+                value={pickerQuery}
+                onChange={(e) => setPickerQuery(e.target.value)}
+                placeholder="이름 또는 연락처로 검색"
+                className="flex-1 min-w-0 bg-transparent outline-none font-cond text-sm text-ink-0 placeholder:text-ink-4"
+              />
+              {pickerQuery && (
+                <button onClick={() => setPickerQuery("")} className="tap-haptic text-ink-4 hover:text-ink-1 shrink-0">
+                  <XIcon size={14} />
+                </button>
+              )}
+            </div>
+            <div className="flex flex-col gap-3 overflow-y-auto">
+              {pickerQuery.trim() ? (
+                pickerResults.length > 0 ? (
+                  <div className="rounded-xl divide-y divide-white/[0.06] overflow-hidden" style={{ background: "#1C1C1E" }}>
+                    {pickerResults.map((m) => (
+                      <button
+                        key={m.id}
+                        onClick={() => pickMemberForRenewal(m.id)}
+                        className="tap-haptic w-full flex items-center justify-between gap-2 px-3.5 py-2.5 text-left active:bg-white/[0.03]"
+                      >
+                        <span className="font-cond font-semibold text-sm text-ink-0 truncate">{m.name}</span>
+                        <span className="text-[11px] font-cond text-ink-4 tabular-nums shrink-0">{m.phone || "연락처 미입력"}</span>
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-ink-3 font-cond text-xs text-center py-2">검색 결과가 없습니다</p>
+                )
+              ) : quickPickMembers.length > 0 ? (
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-[10px] font-cond font-bold text-ink-4 uppercase tracking-wider">빠른 선택</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {quickPickMembers.map((m) => {
+                      const remaining = memberRemainingById.get(m.id) ?? 0;
+                      return (
+                        <button
+                          key={m.id}
+                          onClick={() => pickMemberForRenewal(m.id)}
+                          className="tap-haptic shrink-0 whitespace-nowrap flex items-center gap-1.5 rounded-full pl-3 pr-2.5 py-1.5 bg-white/[0.04]"
+                        >
+                          <span className="font-cond font-semibold text-xs text-ink-0">{m.name}</span>
+                          <span className="font-cond font-bold text-[11px] tabular-nums" style={{ color: "var(--volt)" }}>
+                            {remaining}회
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : (
+                <p className="text-ink-3 font-cond text-xs text-center py-2">이름 또는 연락처를 검색해 주세요</p>
+              )}
+            </div>
+          </div>
         </div>
       )}
 
