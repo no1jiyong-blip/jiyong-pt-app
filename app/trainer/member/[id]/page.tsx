@@ -3,9 +3,9 @@
 import { useEffect, useState, useCallback, useRef, use } from "react";
 import { useRouter } from "next/navigation";
 import {
-  ArrowLeft, Plus, Save, CheckCircle2, Check,
+  ArrowLeft, Save, CheckCircle2, Check,
   Loader2, KeyRound, X as XIcon, ChevronLeft, ChevronRight,
-  Pencil, Trash2, Pause, Copy, Camera, ImagePlus, NotebookPen,
+  Trash2, Pause, Copy, Camera, ImagePlus, NotebookPen,
   Phone, MessageCircle, AlertTriangle,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
@@ -569,41 +569,45 @@ function RegistrationHistorySection({
         </h2>
         <button
           onClick={openAdd}
-          className="tap-haptic flex items-center gap-1 px-3 py-1.5 rounded-full font-cond font-bold text-[11px] leading-none shrink-0"
-          style={{ background: "rgba(211,255,82,0.1)", color: "var(--volt)", border: "1px solid var(--volt-glow-2)" }}
+          className="tap-haptic px-3 py-1.5 rounded-lg font-cond font-semibold text-[11px] leading-none shrink-0 border border-white/[0.1] text-ink-2 hover:text-ink-0 hover:border-white/[0.18] transition-colors"
         >
-          <Plus size={13} strokeWidth={3} />
-          {showAdd ? "취소" : "새 등록 추가"}
+          {showAdd ? "취소" : "+ 새 등록 추가"}
         </button>
       </div>
 
       {/* 다른 회원을 바로 이어서 등록·정산하고 싶을 때 트레이너 메인의
-          "통합 등록·정산" 화면으로 — 여기서는 이 회원 이력만 보고,
-          연속 처리가 필요하면 그쪽으로 넘어가 동선을 분리한다 */}
+          "통합 등록·정산" 화면으로 — 박스 없는 순수 텍스트 링크로, 여기서는
+          이 회원 이력만 보고 연속 처리가 필요하면 그쪽으로 넘어가 동선을 분리한다 */}
       <button
         onClick={() => router.push(`/trainer?tab=members&view=registration&member=${memberId}`)}
-        className="tap-haptic self-start font-cond font-bold text-[11px] leading-none text-ink-3 hover:text-ink-1 underline underline-offset-2 -mt-1"
+        className="tap-haptic self-start font-cond text-[11px] leading-none text-ink-3 hover:text-ink-1 -mt-1"
       >
         통합 등록·정산에서 이어서 처리 →
       </button>
 
-      {/* 세션 현황 — 헤더 "잔여"·수강기간과 동일한 모수(consumedCount: 완료+결석,
-          스케줄 탭(RosterCard)과 동일한 소진 기준)를 그대로 써서 어긋나지 않게 한다.
-          전부 "지금까지 누적" 기준이며 특정 달로 끊어 보는 값이 아니다 — 자세한
-          설명은 캡션 대신 "진행" 라벨에 title 툴팁으로만 짧게 둔다 */}
-      <div className="flex items-center justify-between gap-3 text-[11px] font-cond text-ink-3 leading-none">
-        <span>
-          <span title="완료 + 결석 처리된 회차를 합친 누적 수치입니다">진행</span>{" "}
-          <b className="text-ink-1 tabular-nums">{consumedCount}</b>회
-        </span>
-        <span>전체 <b className="text-ink-1 tabular-nums">{member.total_sessions}</b>회</span>
-        <span>
-          잔여{" "}
-          <b className="tabular-nums" style={{ color: remaining === 0 ? "var(--danger)" : "var(--ink-1)" }}>
-            {remaining}
-          </b>회
-        </span>
-        <span>진행률 <b className="text-ink-1 tabular-nums">{progressPct}%</b></span>
+      {/* 세션 현황 요약 카드 — 진행/전체/잔여/진행률을 공중에 뜬 텍스트 줄 대신
+          프로그레스 바 + 좌우 정렬 텍스트로 한 카드에 통합. consumedCount(완료+결석)는
+          헤더·스케줄 탭(RosterCard)과 동일한 소진 기준이라 서로 어긋나지 않는다 */}
+      <div className="rounded-2xl flex flex-col gap-2.5 px-4 py-3.5" style={{ background: "#141414", border: "1px solid rgba(255,255,255,0.06)" }}>
+        <div className="flex items-center justify-between gap-3">
+          <span className="font-cond text-ink-3 text-[11px] leading-none">
+            <span title="완료 + 결석 처리된 회차를 합친 누적 수치입니다">진행</span>{" "}
+            <b className="text-ink-0 tabular-nums">{consumedCount}</b> / <b className="text-ink-0 tabular-nums">{member.total_sessions}</b>회
+          </span>
+          <span
+            className="font-cond font-bold tabular-nums leading-none"
+            style={{ fontSize: 15, color: remaining === 0 ? "var(--danger)" : "var(--volt)" }}
+          >
+            잔여 {remaining}회
+          </span>
+        </div>
+        <div className="progress-track" style={{ height: 7 }}>
+          <div className="progress-fill" style={{ width: `${progressPct}%` }} />
+        </div>
+        <div className="flex items-center justify-between text-[10px] font-cond text-ink-4 leading-none">
+          <span>진행률 {progressPct}%</span>
+          <span>누적 등록 {sorted.length}건</span>
+        </div>
       </div>
 
       {remaining === 0 && (
@@ -613,25 +617,17 @@ function RegistrationHistorySection({
         </div>
       )}
 
-      {/* 누적 등록·결제 요약 */}
-      <div className="grid grid-cols-2 gap-2">
-        <div className="rounded-xl flex items-center justify-between px-3.5 py-3" style={{ background: "#141414", border: "1px solid rgba(255,255,255,0.06)" }}>
-          <span className="text-[11px] font-cond text-ink-3">누적 등록</span>
+      {/* 누적 결제 금액 */}
+      <div className="rounded-xl flex items-center justify-between px-3.5 py-3" style={{ background: "#141414", border: "1px solid rgba(255,255,255,0.06)" }}>
+        <span className="text-[11px] font-cond text-ink-3">총 결제 금액</span>
+        <div className="flex flex-col items-end gap-0.5">
           <span className="font-display text-ink-0 tabular-nums leading-none" style={{ fontSize: 18 }}>
-            {sorted.length}건
+            {totalPaidAmount.toLocaleString()}원
           </span>
-        </div>
-        <div className="rounded-xl flex flex-col gap-0.5 px-3.5 py-3" style={{ background: "#141414", border: "1px solid rgba(255,255,255,0.06)" }}>
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-cond text-ink-3">총 결제 금액</span>
-            <span className="font-display text-ink-0 tabular-nums leading-none" style={{ fontSize: 18 }}>
-              {totalPaidAmount.toLocaleString()}원
-            </span>
-          </div>
           {unpaidAmount > 0 && (
-            <p className="text-[10px] font-cond text-right" style={{ color: "var(--warn)" }}>
+            <span className="text-[10px] font-cond" style={{ color: "var(--warn)" }}>
               미수 {unpaidAmount.toLocaleString()}원 별도
-            </p>
+            </span>
           )}
         </div>
       </div>
@@ -794,67 +790,63 @@ function RegistrationHistorySection({
         <div className="rounded-2xl overflow-hidden border border-white/[0.06]" style={{ background: "#141414" }}>
           <div className="divide-y divide-white/[0.06]">
             {sorted.map((ev) => (
-              <div key={ev.id} className="flex items-start gap-3 px-4 py-3">
-                <div className="flex-1 min-w-0 flex flex-col gap-1.5">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-cond font-bold text-ink-0 text-sm tabular-nums shrink-0">{ev.event_date}</span>
+              <div key={ev.id} className="flex flex-col gap-2 px-4 py-3.5 min-w-0">
+                {/* 1행 — 구분·회차(좌) ↔ 결제 금액(우, 가장 강조) */}
+                <div className="flex items-center justify-between gap-3 min-w-0">
+                  <div className="flex items-baseline gap-1.5 min-w-0">
                     <span
-                      className="px-1.5 py-0.5 rounded-md font-cond font-bold text-[9px] leading-none shrink-0"
-                      style={
-                        ev.registration_type === "new"
-                          ? { background: "rgba(68,136,255,0.14)", color: "#4488ff" }
-                          : { background: "rgba(211,255,82,0.12)", color: "var(--volt)" }
-                      }
+                      className="font-cond font-semibold text-sm truncate"
+                      style={{ color: ev.registration_type === "new" ? "#4488ff" : "var(--ink-2)" }}
                     >
                       {ev.registration_type === "new" ? "신규" : "재등록"}
                     </span>
-                    <span className="font-cond text-ink-1 text-sm tabular-nums">+{ev.sessions_added}회</span>
+                    <span className="font-cond font-bold text-sm tabular-nums shrink-0" style={{ color: "var(--volt)" }}>
+                      +{ev.sessions_added}회
+                    </span>
                     {!ev.reflects_total && (
-                      <span className="px-1.5 py-0.5 rounded-md font-cond font-bold text-[9px] leading-none shrink-0" style={{ background: "rgba(255,255,255,0.06)", color: "var(--ink-3)" }}>
-                        이력만
-                      </span>
+                      <span className="text-[10px] font-cond text-ink-4 shrink-0">(이력만)</span>
                     )}
                   </div>
-                  <p className="text-[11px] font-cond text-ink-3 leading-none">
-                    수강기간 {ev.period_start || "시작일 미설정"} ~ {ev.period_end || "만료일 미설정"}
-                  </p>
-                  <p className="text-[11px] font-cond text-ink-2 leading-none flex items-center gap-1.5 flex-wrap">
-                    <span className="tabular-nums font-semibold text-ink-0">
-                      {ev.amount !== null ? `${ev.amount.toLocaleString()}원` : "금액 미입력"}
-                    </span>
-                    <span className="text-ink-4">·</span>
-                    <span>{ev.payment_method ? PAYMENT_METHOD_LABEL[ev.payment_method] : "결제수단 미입력"}</span>
+                  <span className="font-display tabular-nums leading-none shrink-0 whitespace-nowrap text-ink-0" style={{ fontSize: 19 }}>
+                    {ev.amount !== null ? `${ev.amount.toLocaleString()}원` : "금액 미입력"}
+                  </span>
+                </div>
+
+                {/* 2행 — 날짜·수단·정산상태(좌) ↔ 수강기간(우) */}
+                <div className="flex items-center justify-between gap-3 min-w-0 text-[11px] font-cond">
+                  <div className="flex items-center gap-1 min-w-0 flex-1 text-ink-3">
+                    <span className="tabular-nums shrink-0">{ev.event_date}</span>
+                    <span className="text-ink-4 shrink-0">·</span>
+                    <span className="truncate">{ev.payment_method ? PAYMENT_METHOD_LABEL[ev.payment_method] : "결제수단 미입력"}</span>
+                    <span className="text-ink-4 shrink-0">·</span>
                     <span
-                      className="px-1.5 py-0.5 rounded-md font-cond font-bold text-[9px] leading-none shrink-0"
-                      style={
-                        ev.settlement_status === "paid"
-                          ? { background: "rgba(255,255,255,0.06)", color: "var(--ink-2)" }
-                          : ev.settlement_status === "unpaid"
-                          ? { background: "rgba(255,140,0,0.14)", color: "var(--warn)" }
-                          : { background: "rgba(255,59,59,0.14)", color: "var(--danger)" }
-                      }
+                      className="shrink-0"
+                      style={{ color: ev.settlement_status === "paid" ? "var(--ink-3)" : ev.settlement_status === "unpaid" ? "var(--warn)" : "var(--danger)" }}
                     >
                       {SETTLEMENT_STATUS_LABEL[ev.settlement_status]}
                     </span>
-                  </p>
-                  {ev.memo && <p className="text-[11px] font-cond text-ink-4 italic leading-relaxed">{ev.memo}</p>}
+                  </div>
+                  <span className="text-ink-4 tabular-nums shrink-0 whitespace-nowrap">
+                    {ev.period_start || "시작일 미설정"} ~ {ev.period_end || "만료일 미설정"}
+                  </span>
                 </div>
-                <div className="flex items-center gap-1.5 shrink-0">
+
+                {ev.memo && <p className="text-[11px] font-cond text-ink-4 italic leading-relaxed">{ev.memo}</p>}
+
+                {/* 하단 액션 — 아이콘 박스 대신 텍스트 액션으로 시선 분산을 줄인다 */}
+                <div className="flex items-center justify-end gap-4 pt-2 mt-0.5" style={{ borderTop: "1px solid rgba(255,255,255,0.05)" }}>
                   <button
                     onClick={() => openEdit(ev)}
-                    aria-label="수정"
-                    className="tap-haptic w-7 h-7 rounded-lg flex items-center justify-center text-ink-3"
-                    style={{ background: "rgba(255,255,255,0.04)" }}
+                    className="tap-haptic font-cond font-semibold text-[11px] leading-none text-ink-3 hover:text-ink-1"
                   >
-                    <Pencil size={12} />
+                    수정
                   </button>
                   <button
                     onClick={() => setDeletingEvent(ev)}
-                    aria-label="삭제"
-                    className="tap-haptic w-7 h-7 rounded-lg flex items-center justify-center"
-                    style={{ background: "rgba(255,59,59,0.08)", color: "var(--danger)" }}
+                    className="tap-haptic font-cond font-semibold text-[11px] leading-none"
+                    style={{ color: "var(--danger)" }}
                   >
-                    <Trash2 size={12} />
+                    삭제
                   </button>
                 </div>
               </div>
@@ -953,7 +945,7 @@ function AdjustmentLogSection({
       </div>
 
       {sorted.length === 0 ? (
-        <p className="text-ink-3 text-sm font-cond text-center py-4 leading-relaxed">
+        <p className="text-ink-4 text-xs font-cond text-left leading-relaxed px-1 py-2">
           아직 홀딩·조정 이력이 없어요. 휴회·기간 연장이나 회차를 조정하면 여기 자동으로 기록됩니다.
         </p>
       ) : (
