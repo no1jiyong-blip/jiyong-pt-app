@@ -56,6 +56,39 @@ export function IntegratedRegistrationSection({ members, sessions, registrationE
 
   const memberNameById = useMemo(() => new Map(members.map((m) => [m.id, m.name])), [members]);
 
+  // 회원별 잔여 회차 — 스케줄 탭(RosterCard)과 동일한 소진 기준(완료+결석)으로
+  // 계산해 "재등록 임박"·"종료·0회" 빠른 선택 칩의 판단 기준으로 쓴다
+  const memberRemainingById = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const m of members) {
+      const memberSessions = sessions.filter((s) => s.member_id === m.id);
+      const { usedCount } = calculateRemainingSessions(m.total_sessions, memberSessions);
+      map.set(m.id, Math.max(m.total_sessions - usedCount, 0));
+    }
+    return map;
+  }, [members, sessions]);
+
+  // 검색어를 입력하기 전에도 재등록을 걸어야 할 회원을 바로 찾을 수 있게,
+  // 잔여 1~5회(재등록 임박)와 잔여 0회(종료·만료)로 나눠 빠른 선택 칩을 보여준다
+  const renewalSoonMembers = useMemo(
+    () =>
+      members
+        .filter((m) => {
+          const r = memberRemainingById.get(m.id) ?? 0;
+          return r >= 1 && r <= 5;
+        })
+        .sort((a, b) => (memberRemainingById.get(a.id) ?? 0) - (memberRemainingById.get(b.id) ?? 0))
+        .slice(0, 12),
+    [members, memberRemainingById]
+  );
+  const endedMembers = useMemo(
+    () =>
+      members
+        .filter((m) => m.total_sessions > 0 && (memberRemainingById.get(m.id) ?? 0) === 0)
+        .slice(0, 12),
+    [members, memberRemainingById]
+  );
+
   // 월 요약 — 선택한 월(기본 이번 달) 기준 등록 건수 / 총 결제 금액(정산완료만) / 미수 건수
   const monthEvents = useMemo(
     () => registrationEvents.filter((ev) => ev.event_date.startsWith(month)),
@@ -146,6 +179,55 @@ export function IntegratedRegistrationSection({ members, sessions, registrationE
               신규 회원
             </button>
           </div>
+
+          {/* 검색어 입력 전 빠른 선택 — 재등록을 걸어야 할 회원을 검색 없이 바로 찾는다.
+              칩을 누르면 바로 선택되며, 등록·결제 폼이 펼쳐지도록 formMode도 register로 고정한다 */}
+          {!selectedMember && !memberQuery.trim() && (renewalSoonMembers.length > 0 || endedMembers.length > 0) && (
+            <div className="flex flex-col gap-2.5">
+              {renewalSoonMembers.length > 0 && (
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-[10px] font-cond font-bold text-ink-4 uppercase tracking-wider">
+                    재등록 임박 (잔여 1~5회)
+                  </span>
+                  <div className="flex items-center gap-1.5 overflow-x-auto">
+                    {renewalSoonMembers.map((m) => (
+                      <button
+                        key={m.id}
+                        onClick={() => { setSelectedMemberId(m.id); setFormMode("register"); }}
+                        className="tap-haptic shrink-0 whitespace-nowrap flex items-center gap-1.5 rounded-full pl-3 pr-2.5 py-1.5 bg-white/[0.04]"
+                      >
+                        <span className="font-cond font-semibold text-xs text-ink-0">{m.name}</span>
+                        <span className="font-cond font-bold text-[11px] tabular-nums" style={{ color: "var(--warn)" }}>
+                          {memberRemainingById.get(m.id)}회
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {endedMembers.length > 0 && (
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-[10px] font-cond font-bold text-ink-4 uppercase tracking-wider">
+                    종료·0회 (최근 종료·만료 회원)
+                  </span>
+                  <div className="flex items-center gap-1.5 overflow-x-auto">
+                    {endedMembers.map((m) => (
+                      <button
+                        key={m.id}
+                        onClick={() => { setSelectedMemberId(m.id); setFormMode("register"); }}
+                        className="tap-haptic shrink-0 whitespace-nowrap flex items-center gap-1.5 rounded-full pl-3 pr-2.5 py-1.5 bg-white/[0.04]"
+                      >
+                        <span className="font-cond font-semibold text-xs text-ink-0">{m.name}</span>
+                        <span className="font-cond font-bold text-[11px] tabular-nums" style={{ color: "var(--danger)" }}>
+                          0회
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           {!selectedMember && searchResults.length > 0 && (
             <div className="rounded-xl divide-y divide-white/[0.06] overflow-hidden" style={{ background: "#1C1C1E" }}>
