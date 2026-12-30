@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import {
   ArrowLeft, Save, CheckCircle2, Check,
   Loader2, KeyRound, X as XIcon, ChevronLeft, ChevronRight,
-  Trash2, Pause, Copy, Camera, ImagePlus, NotebookPen,
+  Trash2, Pause, Copy, Camera, ImagePlus, NotebookPen, MoreHorizontal,
   Phone, MessageCircle, AlertTriangle,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
@@ -351,6 +351,7 @@ function RegistrationHistorySection({
   const [editingEvent, setEditingEvent] = useState<RegistrationEvent | null>(null);
   const [deletingEvent, setDeletingEvent] = useState<RegistrationEvent | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [actionMenuEvent, setActionMenuEvent] = useState<RegistrationEvent | null>(null);
   const [paymentDate, setPaymentDate] = useState(getTodayISO());
   const [sessionsAdded, setSessionsAdded] = useState("10");
   const [kind, setKind] = useState<"new" | "renewal">(registrationEvents.length === 0 ? "new" : "renewal");
@@ -372,9 +373,18 @@ function RegistrationHistorySection({
   const unpaidAmount = sorted
     .filter((ev) => ev.settlement_status === "unpaid")
     .reduce((sum, ev) => sum + (ev.amount ?? 0), 0);
-  // 이 회원에게 등록 이력으로 실제 누적된 회차 총합 — member.total_sessions는
-  // 홀딩·회차 직접 조정으로도 바뀔 수 있어서, "등록을 통해 쌓인 회차"만 따로 본다
-  const totalRegisteredSessions = sorted.reduce((sum, ev) => sum + ev.sessions_added, 0);
+  // 이 회원에게 등록 이력으로 실제 누적된 건수·회차 — 위 "진행/전체"가 쓰는
+  // member.total_sessions과 같은 기준(reflects_total=true, 즉 실제로 총
+  // 회차에 반영된 건)만 더해야 두 숫자가 서로 어긋나지 않는다. "이력만" 남긴
+  // 과거 보완 기록(reflects_total=false)은 total_sessions에 반영된 적이
+  // 없으므로 여기서도 제외한다
+  const reflectedEvents = sorted.filter((ev) => ev.reflects_total);
+  const totalRegisteredSessions = reflectedEvents.reduce((sum, ev) => sum + ev.sessions_added, 0);
+
+  const formatPeriod = (start: string | null, end: string | null) => {
+    if (!start && !end) return "기간 미정";
+    return `${start || "미정"} ~ ${end || "미정"}`;
+  };
 
   // 결제일 내림차순으로 이미 정렬된 sorted를 월(YYYY-MM) 단위로 묶어
   // "2026년 12월"처럼 그룹 헤더를 붙일 수 있게 한다
@@ -590,7 +600,7 @@ function RegistrationHistorySection({
           onClick={openAdd}
           className="tap-haptic px-3 py-1.5 rounded-lg font-cond font-semibold text-[11px] leading-none shrink-0 border border-white/[0.1] text-ink-2 hover:text-ink-0 hover:border-white/[0.18] transition-colors"
         >
-          {showAdd ? "취소" : "+ 새 등록 추가"}
+          {showAdd ? "취소" : "재등록"}
         </button>
       </div>
 
@@ -641,8 +651,11 @@ function RegistrationHistorySection({
       <div className="rounded-xl flex items-center justify-between px-3.5 py-3" style={{ background: "#141414", border: "1px solid rgba(255,255,255,0.06)" }}>
         <div className="flex flex-col gap-0.5">
           <span className="text-[11px] font-cond text-ink-3">총 결제 금액</span>
-          <span className="text-[10px] font-cond text-ink-4 tabular-nums">
-            누적 등록 {sorted.length}건 · {totalRegisteredSessions}회
+          <span
+            className="text-[10px] font-cond text-ink-4 tabular-nums"
+            title="위 '전체' 회차와 같은 기준(총 회차에 실제 반영된 등록)만 더한 값입니다 — 이력만 남긴 보완 기록은 제외"
+          >
+            누적 등록 {reflectedEvents.length}건 · {totalRegisteredSessions}회
           </span>
         </div>
         <div className="flex flex-col items-end gap-0.5">
@@ -829,10 +842,7 @@ function RegistrationHistorySection({
                         <span className="font-cond font-bold text-ink-1 text-sm tabular-nums shrink-0">
                           {ev.event_date.slice(5).replace("-", "/")}
                         </span>
-                        <span
-                          className="font-cond font-semibold text-sm truncate"
-                          style={{ color: ev.registration_type === "new" ? "#4488ff" : "var(--ink-2)" }}
-                        >
+                        <span className="font-cond font-semibold text-sm text-ink-2 truncate">
                           {ev.registration_type === "new" ? "신규" : "재등록"}
                         </span>
                         <span className="font-cond font-bold text-sm tabular-nums shrink-0" style={{ color: "var(--volt)" }}>
@@ -845,6 +855,13 @@ function RegistrationHistorySection({
                       <span className="font-display tabular-nums leading-none shrink-0 whitespace-nowrap text-ink-0" style={{ fontSize: 19 }}>
                         {ev.amount !== null ? `${ev.amount.toLocaleString()}원` : "금액 미입력"}
                       </span>
+                      <button
+                        onClick={() => setActionMenuEvent(ev)}
+                        aria-label="더 보기"
+                        className="tap-haptic shrink-0 text-ink-4 hover:text-ink-1 -mr-1"
+                      >
+                        <MoreHorizontal size={16} />
+                      </button>
                     </div>
 
                     {/* 2행 — 결제 수단·정산상태(좌) ↔ 수강기간(우) */}
@@ -860,33 +877,51 @@ function RegistrationHistorySection({
                         </span>
                       </div>
                       <span className="text-ink-4 tabular-nums shrink-0 whitespace-nowrap">
-                        {ev.period_start || "시작일 미설정"} ~ {ev.period_end || "만료일 미설정"}
+                        {formatPeriod(ev.period_start, ev.period_end)}
                       </span>
                     </div>
 
                     {ev.memo && <p className="text-[11px] font-cond text-ink-4 italic leading-relaxed">{ev.memo}</p>}
-
-                    {/* 하단 액션 — 아이콘 박스 대신 텍스트 액션으로 시선 분산을 줄인다 */}
-                    <div className="flex items-center justify-end gap-4 pt-2 mt-0.5" style={{ borderTop: "1px solid rgba(255,255,255,0.05)" }}>
-                      <button
-                        onClick={() => openEdit(ev)}
-                        className="tap-haptic font-cond font-semibold text-[11px] leading-none text-ink-3 hover:text-ink-1"
-                      >
-                        수정
-                      </button>
-                      <button
-                        onClick={() => setDeletingEvent(ev)}
-                        className="tap-haptic font-cond font-semibold text-[11px] leading-none"
-                        style={{ color: "var(--danger)" }}
-                      >
-                        삭제
-                      </button>
-                    </div>
                   </div>
                 ))}
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {/* 카드마다 늘 보이던 "수정/삭제" 줄 대신, "⋯"를 눌렀을 때만 뜨는
+          짧은 액션 시트 — 평소엔 카드 밀도를 낮게 유지한다 */}
+      {actionMenuEvent && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/70"
+          onClick={(e) => e.target === e.currentTarget && setActionMenuEvent(null)}
+        >
+          <div
+            className="w-full md:max-w-sm bg-pt-3 anim-fade-slide flex flex-col gap-1 p-2 safe-pb box-border"
+            style={{ borderRadius: "24px 24px 0 0" }}
+          >
+            <button
+              onClick={() => { openEdit(actionMenuEvent); setActionMenuEvent(null); }}
+              className="tap-haptic w-full text-left px-4 py-3.5 rounded-xl font-cond font-semibold text-sm text-ink-1 active:bg-white/[0.04]"
+            >
+              수정
+            </button>
+            <button
+              onClick={() => { setDeletingEvent(actionMenuEvent); setActionMenuEvent(null); }}
+              className="tap-haptic w-full text-left px-4 py-3.5 rounded-xl font-cond font-semibold text-sm active:bg-white/[0.04]"
+              style={{ color: "var(--danger)" }}
+            >
+              삭제
+            </button>
+            <button
+              onClick={() => setActionMenuEvent(null)}
+              className="tap-haptic w-full text-center px-4 py-3.5 rounded-xl font-cond font-semibold text-sm text-ink-3 mt-1"
+              style={{ background: "rgba(255,255,255,0.04)" }}
+            >
+              닫기
+            </button>
+          </div>
         </div>
       )}
 
@@ -992,11 +1027,7 @@ function AdjustmentLogSection({
                   <span className="font-cond font-bold text-ink-0 text-sm tabular-nums shrink-0">{log.log_date}</span>
                   <span
                     className="px-1.5 py-0.5 rounded-md font-cond font-bold text-[9px] leading-none shrink-0"
-                    style={
-                      log.kind === "hold"
-                        ? { background: "rgba(68,136,255,0.14)", color: "#4488ff" }
-                        : { background: "rgba(255,255,255,0.06)", color: "var(--ink-2)" }
-                    }
+                    style={{ background: "rgba(255,255,255,0.06)", color: "var(--ink-2)" }}
                   >
                     {ADJUSTMENT_KIND_LABEL[log.kind]}
                   </span>

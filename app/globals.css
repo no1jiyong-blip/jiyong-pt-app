@@ -535,7 +535,7 @@ html, body {
 
 /* Glassmorphism — bottom nav, modals */
 .glass {
-  background: rgba(20, 20, 20, 0.72);
+  background: rgba(14, 14, 14, 0.96);
   backdrop-filter: blur(20px) saturate(180%);
   -webkit-backdrop-filter: blur(20px) saturate(180%);
   border: 1px solid rgba(255, 255, 255, 0.06);

@@ -1,7 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Search, Check, X as XIcon, Loader2, Plus, Shuffle } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { Search, Check, X as XIcon, Loader2, Plus, Shuffle, ChevronLeft, ChevronRight } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import type { Member, RegistrationEvent, Session } from "@/lib/types";
 import { getTodayISO, addDaysISO, addMonthsISO } from "@/lib/utils";
@@ -45,6 +45,7 @@ export function IntegratedRegistrationSection({ members, sessions, registrationE
   const [showNewMemberModal, setShowNewMemberModal] = useState(false);
 
   const selectedMember = members.find((m) => m.id === selectedMemberId) ?? null;
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   const searchResults = useMemo(() => {
     const q = memberQuery.trim();
@@ -88,17 +89,33 @@ export function IntegratedRegistrationSection({ members, sessions, registrationE
         .slice(0, 12),
     [members, memberRemainingById]
   );
+  // 두 그룹을 한 줄 가로 스크롤로 합쳐서 상단 높이를 줄인다 — 0회(가장 급함)를 앞에 둔다
+  const quickPickMembers = useMemo(() => [...endedMembers, ...renewalSoonMembers], [endedMembers, renewalSoonMembers]);
 
-  // 월 요약 — 선택한 월(기본 이번 달) 기준 등록 건수 / 총 결제 금액(정산완료만) / 미수 건수
+  // 월 이동 — "YYYY-MM" 문자열을 월 단위로 ±delta, 일(day)이 없는 1일 기준
+  // 계산이라 달의 일수 차이에 영향받지 않는다
+  const shiftMonth = (ym: string, delta: number) => {
+    const [y, m] = ym.split("-").map(Number);
+    const d = new Date(y, m - 1 + delta, 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  };
+  const formatMonthTitle = (ym: string) => {
+    const [y, m] = ym.split("-");
+    return `${y}년 ${Number(m)}월`;
+  };
+
+  // 월 요약 — 완료(정산완료)·미수·환불을 셋 다 같은 기준(건수+금액)으로 집계해
+  // "건수엔 포함되는데 금액엔 빠지는" 식의 불일치가 나지 않게 한다
   const monthEvents = useMemo(
     () => registrationEvents.filter((ev) => ev.event_date.startsWith(month)),
     [registrationEvents, month]
   );
-  const monthCount = monthEvents.length;
-  const monthPaidTotal = monthEvents
-    .filter((ev) => ev.settlement_status === "paid")
-    .reduce((sum, ev) => sum + (ev.amount ?? 0), 0);
-  const monthUnpaidCount = monthEvents.filter((ev) => ev.settlement_status === "unpaid").length;
+  const monthPaidEvents = monthEvents.filter((ev) => ev.settlement_status === "paid");
+  const monthUnpaidEvents = monthEvents.filter((ev) => ev.settlement_status === "unpaid");
+  const monthRefundedEvents = monthEvents.filter((ev) => ev.settlement_status === "refunded");
+  const monthPaidTotal = monthPaidEvents.reduce((sum, ev) => sum + (ev.amount ?? 0), 0);
+  const monthUnpaidTotal = monthUnpaidEvents.reduce((sum, ev) => sum + (ev.amount ?? 0), 0);
+  const monthRefundedTotal = monthRefundedEvents.reduce((sum, ev) => sum + (ev.amount ?? 0), 0);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -118,37 +135,52 @@ export function IntegratedRegistrationSection({ members, sessions, registrationE
           통합 등록·정산
         </h2>
 
-        {/* 월 요약 — 등록 건수 / 총 결제 금액 / 미수 건수를 한 줄로 */}
-        <div className="rounded-2xl bg-white/[0.04] flex items-center justify-between px-4 py-3.5 gap-2">
-          <div className="flex flex-col gap-1.5 min-w-0">
-            <input
-              type="month"
-              value={month}
-              onChange={(e) => setMonth(e.target.value)}
-              className="bg-transparent outline-none font-cond font-bold text-ink-3 text-[11px] leading-none"
-              style={{ colorScheme: "dark" }}
-            />
+        {/* 월 요약 — 화살표로 월을 이동하고, 완료·미수·환불을 전부 같은
+            기준(건수+금액)으로 보여줘서 "건수엔 섞이는데 금액엔 빠지는"
+            불일치가 나지 않게 한다 */}
+        <div className="rounded-2xl bg-white/[0.04] flex flex-col gap-3 px-4 py-3.5">
+          <div className="flex items-center justify-between">
+            <button
+              onClick={() => setMonth((m) => shiftMonth(m, -1))}
+              aria-label="이전 달"
+              className="tap-haptic p-1 text-ink-3 hover:text-ink-0"
+            >
+              <ChevronLeft size={16} />
+            </button>
+            <span className="font-cond font-bold text-ink-0 text-sm">{formatMonthTitle(month)}</span>
+            <button
+              onClick={() => setMonth((m) => shiftMonth(m, 1))}
+              aria-label="다음 달"
+              className="tap-haptic p-1 text-ink-3 hover:text-ink-0"
+            >
+              <ChevronRight size={16} />
+            </button>
           </div>
-          <div className="flex items-center gap-4 shrink-0">
-            <span className="flex flex-col items-end gap-0.5">
-              <span className="font-display tabular-nums leading-none text-ink-0" style={{ fontSize: 17 }}>{monthCount}건</span>
-              <span className="text-[9px] font-cond text-ink-4 leading-none">등록</span>
-            </span>
-            <span className="flex flex-col items-end gap-0.5">
-              <span className="font-display tabular-nums leading-none" style={{ fontSize: 17, color: "var(--volt)" }}>
+          <div className="grid grid-cols-3 gap-2">
+            <div className="flex flex-col items-center gap-0.5">
+              <span className="font-display tabular-nums leading-none" style={{ fontSize: 16, color: "var(--volt)" }}>
                 {monthPaidTotal.toLocaleString()}원
               </span>
-              <span className="text-[9px] font-cond text-ink-4 leading-none">총 결제</span>
-            </span>
-            <span className="flex flex-col items-end gap-0.5">
+              <span className="text-[9px] font-cond text-ink-4 leading-none">완료 {monthPaidEvents.length}건</span>
+            </div>
+            <div className="flex flex-col items-center gap-0.5">
               <span
                 className="font-display tabular-nums leading-none"
-                style={{ fontSize: 17, color: monthUnpaidCount > 0 ? "var(--warn)" : "var(--ink-0)" }}
+                style={{ fontSize: 16, color: monthUnpaidEvents.length > 0 ? "var(--warn)" : "var(--ink-3)" }}
               >
-                {monthUnpaidCount}건
+                {monthUnpaidTotal.toLocaleString()}원
               </span>
-              <span className="text-[9px] font-cond text-ink-4 leading-none">미수</span>
-            </span>
+              <span className="text-[9px] font-cond text-ink-4 leading-none">미수 {monthUnpaidEvents.length}건</span>
+            </div>
+            <div className="flex flex-col items-center gap-0.5">
+              <span
+                className="font-display tabular-nums leading-none"
+                style={{ fontSize: 16, color: monthRefundedEvents.length > 0 ? "var(--danger)" : "var(--ink-3)" }}
+              >
+                {monthRefundedTotal.toLocaleString()}원
+              </span>
+              <span className="text-[9px] font-cond text-ink-4 leading-none">환불 {monthRefundedEvents.length}건</span>
+            </div>
           </div>
         </div>
 
@@ -159,6 +191,7 @@ export function IntegratedRegistrationSection({ members, sessions, registrationE
             <div className="flex-1 min-w-0 flex items-center gap-2 rounded-xl px-3.5 bg-white/[0.04]" style={{ height: 48 }}>
               <Search size={15} className="text-ink-3 shrink-0" />
               <input
+                ref={searchInputRef}
                 value={memberQuery}
                 onChange={(e) => { setMemberQuery(e.target.value); setSelectedMemberId(null); }}
                 placeholder="이름 또는 연락처로 검색"
@@ -171,6 +204,13 @@ export function IntegratedRegistrationSection({ members, sessions, registrationE
               )}
             </div>
             <button
+              onClick={() => { setFormMode("register"); searchInputRef.current?.focus(); }}
+              className="tap-haptic shrink-0 flex items-center justify-center rounded-xl px-3.5 font-cond font-bold text-sm text-ink-2 bg-white/[0.04]"
+              style={{ height: 48 }}
+            >
+              재등록
+            </button>
+            <button
               onClick={() => setShowNewMemberModal(true)}
               className="tap-haptic shrink-0 flex items-center justify-center gap-1.5 rounded-xl px-4 font-cond font-bold text-sm bg-white/[0.04]"
               style={{ color: "var(--volt)", height: 48 }}
@@ -180,52 +220,31 @@ export function IntegratedRegistrationSection({ members, sessions, registrationE
             </button>
           </div>
 
-          {/* 검색어 입력 전 빠른 선택 — 재등록을 걸어야 할 회원을 검색 없이 바로 찾는다.
-              칩을 누르면 바로 선택되며, 등록·결제 폼이 펼쳐지도록 formMode도 register로 고정한다 */}
-          {!selectedMember && !memberQuery.trim() && (renewalSoonMembers.length > 0 || endedMembers.length > 0) && (
-            <div className="flex flex-col gap-2.5">
-              {renewalSoonMembers.length > 0 && (
-                <div className="flex flex-col gap-1.5">
-                  <span className="text-[10px] font-cond font-bold text-ink-4 uppercase tracking-wider">
-                    재등록 임박 (잔여 1~5회)
-                  </span>
-                  <div className="flex items-center gap-1.5 overflow-x-auto">
-                    {renewalSoonMembers.map((m) => (
-                      <button
-                        key={m.id}
-                        onClick={() => { setSelectedMemberId(m.id); setFormMode("register"); }}
-                        className="tap-haptic shrink-0 whitespace-nowrap flex items-center gap-1.5 rounded-full pl-3 pr-2.5 py-1.5 bg-white/[0.04]"
-                      >
-                        <span className="font-cond font-semibold text-xs text-ink-0">{m.name}</span>
-                        <span className="font-cond font-bold text-[11px] tabular-nums" style={{ color: "var(--warn)" }}>
-                          {memberRemainingById.get(m.id)}회
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-              {endedMembers.length > 0 && (
-                <div className="flex flex-col gap-1.5">
-                  <span className="text-[10px] font-cond font-bold text-ink-4 uppercase tracking-wider">
-                    종료·0회 (최근 종료·만료 회원)
-                  </span>
-                  <div className="flex items-center gap-1.5 overflow-x-auto">
-                    {endedMembers.map((m) => (
-                      <button
-                        key={m.id}
-                        onClick={() => { setSelectedMemberId(m.id); setFormMode("register"); }}
-                        className="tap-haptic shrink-0 whitespace-nowrap flex items-center gap-1.5 rounded-full pl-3 pr-2.5 py-1.5 bg-white/[0.04]"
-                      >
-                        <span className="font-cond font-semibold text-xs text-ink-0">{m.name}</span>
-                        <span className="font-cond font-bold text-[11px] tabular-nums" style={{ color: "var(--danger)" }}>
-                          0회
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
+          {/* 검색어 입력 전 빠른 선택 — 재등록을 걸어야 할 회원(임박·0회)을 검색 없이
+              한 줄로 바로 찾는다. 칩을 누르면 바로 선택되며, 등록·결제 폼이
+              펼쳐지도록 formMode도 register로 고정한다 */}
+          {!selectedMember && !memberQuery.trim() && quickPickMembers.length > 0 && (
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[10px] font-cond font-bold text-ink-4 uppercase tracking-wider">
+                빠른 선택
+              </span>
+              <div className="flex items-center gap-1.5 overflow-x-auto">
+                {quickPickMembers.map((m) => {
+                  const remaining = memberRemainingById.get(m.id) ?? 0;
+                  return (
+                    <button
+                      key={m.id}
+                      onClick={() => { setSelectedMemberId(m.id); setFormMode("register"); }}
+                      className="tap-haptic shrink-0 whitespace-nowrap flex items-center gap-1.5 rounded-full pl-3 pr-2.5 py-1.5 bg-white/[0.04]"
+                    >
+                      <span className="font-cond font-semibold text-xs text-ink-0">{m.name}</span>
+                      <span className="font-cond font-bold text-[11px] tabular-nums" style={{ color: "var(--volt)" }}>
+                        {remaining}회
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           )}
 
@@ -805,8 +824,10 @@ function AdjustForm({ member, onSaved }: { member: Member; onSaved: (msg: string
 /* 최근 통합 정산 내역의 한 행 — 원탭으로 정산 상태를 바로 바꿀 수 있다 */
 function SettlementRow({ event, memberName, onUpdate }: { event: RegistrationEvent; memberName: string; onUpdate: () => void }) {
   const [updating, setUpdating] = useState(false);
+  const [showStatusMenu, setShowStatusMenu] = useState(false);
 
   const changeStatus = async (next: RegistrationEvent["settlement_status"]) => {
+    setShowStatusMenu(false);
     if (next === event.settlement_status || updating) return;
     setUpdating(true);
     try {
@@ -817,6 +838,9 @@ function SettlementRow({ event, memberName, onUpdate }: { event: RegistrationEve
       setUpdating(false);
     }
   };
+
+  const statusColor =
+    event.settlement_status === "paid" ? "var(--ink-3)" : event.settlement_status === "unpaid" ? "var(--warn)" : "var(--danger)";
 
   return (
     <div className="flex flex-col gap-1.5 px-4 py-3 min-w-0">
@@ -836,43 +860,52 @@ function SettlementRow({ event, memberName, onUpdate }: { event: RegistrationEve
         </span>
       </div>
 
-      {/* 2행 — 날짜·수단·정산상태(좌하) ↔ 원탭 상태 변경(우하) */}
+      {/* 2행 — 날짜·수단(좌하) ↔ 현재 정산 상태 1개(우하, 탭하면 변경 시트) */}
       <div className="flex items-center justify-between gap-3 min-w-0">
         <div className="flex items-center gap-1 min-w-0 text-[11px] font-cond text-ink-3">
           <span className="tabular-nums shrink-0">{event.event_date}</span>
           <span className="text-ink-4 shrink-0">·</span>
           <span className="truncate">{event.payment_method ? PAYMENT_METHOD_LABEL[event.payment_method] : "결제수단 미입력"}</span>
-          <span className="text-ink-4 shrink-0">·</span>
-          <span
-            className="shrink-0"
-            style={{ color: event.settlement_status === "paid" ? "var(--ink-3)" : event.settlement_status === "unpaid" ? "var(--warn)" : "var(--danger)" }}
-          >
-            {SETTLEMENT_STATUS_LABEL[event.settlement_status]}
-          </span>
         </div>
-        <div className="flex items-center gap-1 shrink-0">
-          {updating && <Loader2 size={12} className="animate-spin text-ink-4 mr-1" />}
-          {(Object.keys(SETTLEMENT_STATUS_LABEL) as RegistrationEvent["settlement_status"][]).map((s) => (
-            <button
-              key={s}
-              onClick={() => changeStatus(s)}
-              disabled={updating}
-              className="tap-haptic px-2 py-1 rounded-md font-cond font-bold text-[10px] leading-none"
-              style={
-                event.settlement_status === s
-                  ? s === "paid"
-                    ? { background: "rgba(211,255,82,0.12)", color: "var(--volt)" }
-                    : s === "unpaid"
-                    ? { background: "rgba(255,140,0,0.12)", color: "var(--warn)" }
-                    : { background: "rgba(255,59,59,0.12)", color: "var(--danger)" }
-                  : { background: "rgba(255,255,255,0.04)", color: "var(--ink-4)" }
-              }
-            >
-              {SETTLEMENT_STATUS_LABEL[s]}
-            </button>
-          ))}
-        </div>
+        <button
+          onClick={() => setShowStatusMenu(true)}
+          disabled={updating}
+          className="tap-haptic shrink-0 flex items-center gap-0.5 font-cond font-bold text-[11px] leading-none"
+          style={{ color: statusColor }}
+        >
+          {updating && <Loader2 size={11} className="animate-spin mr-0.5" />}
+          {SETTLEMENT_STATUS_LABEL[event.settlement_status]}
+          <ChevronRight size={11} />
+        </button>
       </div>
+
+      {showStatusMenu && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/70"
+          onClick={(e) => e.target === e.currentTarget && setShowStatusMenu(false)}
+        >
+          <div className="w-full md:max-w-sm bg-pt-3 anim-fade-slide flex flex-col gap-1 p-2 safe-pb box-border" style={{ borderRadius: "24px 24px 0 0" }}>
+            <span className="px-4 pt-2 pb-1 font-cond text-ink-4 text-[11px]">{memberName} · 정산 상태 변경</span>
+            {(Object.keys(SETTLEMENT_STATUS_LABEL) as RegistrationEvent["settlement_status"][]).map((s) => (
+              <button
+                key={s}
+                onClick={() => changeStatus(s)}
+                className="tap-haptic w-full flex items-center justify-between px-4 py-3.5 rounded-xl font-cond font-semibold text-sm text-ink-1 active:bg-white/[0.04]"
+              >
+                {SETTLEMENT_STATUS_LABEL[s]}
+                {event.settlement_status === s && <Check size={16} className="text-volt" />}
+              </button>
+            ))}
+            <button
+              onClick={() => setShowStatusMenu(false)}
+              className="tap-haptic w-full text-center px-4 py-3.5 rounded-xl font-cond font-semibold text-sm text-ink-3 mt-1"
+              style={{ background: "rgba(255,255,255,0.04)" }}
+            >
+              닫기
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
