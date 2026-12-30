@@ -1109,11 +1109,33 @@ function MemberCalendarSection({
   const [dayBefore, setDayBefore] = useState(member.notify_day_before);
   const [sameDayComplete, setSameDayComplete] = useState(member.notify_same_day_complete);
   const [copiedType, setCopiedType] = useState<KakaoNotifyType | null>(null);
+  const [lastNotifiedAt, setLastNotifiedAt] = useState<Partial<Record<KakaoNotifyType, string>>>({});
+  const [copyToast, setCopyToast] = useState<string | null>(null);
 
   useEffect(() => {
     setDayBefore(member.notify_day_before);
     setSameDayComplete(member.notify_same_day_complete);
   }, [member.notify_day_before, member.notify_same_day_complete]);
+
+  // 템플릿별 "마지막 복사/안내 시각" — 회원 상세를 다시 열어도 이어서 보이도록
+  // notification_logs에서 타입별 최신 기록 시각을 조회해 둔다
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const { data } = await supabase
+        .from("notification_logs")
+        .select("notify_type, created_at")
+        .eq("member_id", memberId)
+        .order("created_at", { ascending: false });
+      if (cancelled || !data) return;
+      const latest: Partial<Record<KakaoNotifyType, string>> = {};
+      for (const row of data as { notify_type: KakaoNotifyType; created_at: string }[]) {
+        if (!latest[row.notify_type]) latest[row.notify_type] = row.created_at;
+      }
+      setLastNotifiedAt(latest);
+    })();
+    return () => { cancelled = true; };
+  }, [memberId]);
 
   const year = current.getFullYear();
   const month = current.getMonth();
@@ -1132,10 +1154,11 @@ function MemberCalendarSection({
     sessionsByDate.get(s.date)!.push(s);
   });
 
-  const nextUpcomingId =
+  const nextUpcomingSession =
     [...sessions]
       .filter((s) => s.status === "scheduled" && s.date >= today)
-      .sort((a, b) => a.date.localeCompare(b.date))[0]?.id ?? null;
+      .sort((a, b) => a.date.localeCompare(b.date) || (a.time ?? "").localeCompare(b.time ?? ""))[0] ?? null;
+  const nextUpcomingId = nextUpcomingSession?.id ?? null;
 
   const dayStatus = (list: Session[] | undefined): DayStatus | null => {
     if (!list || list.length === 0) return null;
@@ -1162,7 +1185,7 @@ function MemberCalendarSection({
   const attendanceRate = consumedCount > 0 ? Math.round((completedCount / consumedCount) * 100) : null;
   const fourWeeksAgo = addDaysISO(today, -27);
   const recentCompletedCount = sessions.filter((s) => s.status === "completed" && s.date >= fourWeeksAgo).length;
-  const weeklyPace = Math.round((recentCompletedCount / 4) * 10) / 10;
+  const weeklyPace = (recentCompletedCount / 4).toFixed(1);
 
   const addSession = async () => {
     setSavingSession(true);
@@ -1229,26 +1252,45 @@ function MemberCalendarSection({
   };
 
   const remaining = Math.max(member.total_sessions - consumedCount, 0);
-  const dayBeforeMessage = buildKakaoMessage("day_before", {
-    memberName: member.name,
-    sessionDate: selectedDate,
-    sessionTime: selectedSession?.time ?? null,
-    sessionNumber: selectedSession?.session_number ?? null,
-    remainingSessions: null,
-  });
-  const sameDayMessage = buildKakaoMessage("same_day_complete", {
-    memberName: member.name,
-    sessionDate: selectedDate,
-    sessionTime: selectedSession?.time ?? null,
-    sessionNumber: selectedSession?.session_number ?? null,
-    remainingSessions: remaining,
-  });
+  // 선택한 날짜에 예정/완료 수업이 있을 때만 실제 문구로 미리보기를 만든다 —
+  // 수업이 없는 날짜에서는 메시지 자체를 만들지 않고 빈 상태를 보여준다
+  const dayBeforeMessage = selectedSession
+    ? buildKakaoMessage("day_before", {
+        memberName: member.name,
+        sessionDate: selectedDate,
+        sessionTime: selectedSession.time,
+        sessionNumber: selectedSession.session_number,
+        remainingSessions: null,
+      })
+    : null;
+  const sameDayMessage = selectedSession
+    ? buildKakaoMessage("same_day_complete", {
+        memberName: member.name,
+        sessionDate: selectedDate,
+        sessionTime: selectedSession.time,
+        sessionNumber: selectedSession.session_number,
+        remainingSessions: remaining,
+        nextSessionDate: nextUpcomingSession?.date ?? null,
+        nextSessionTime: nextUpcomingSession?.time ?? null,
+      })
+    : null;
+
+  const formatLastNotified = (iso: string) => {
+    const d = new Date(iso);
+    const hh = String(d.getHours()).padStart(2, "0");
+    const mm = String(d.getMinutes()).padStart(2, "0");
+    return `${d.getMonth() + 1}/${d.getDate()} ${hh}:${mm}`;
+  };
 
   const copyMessage = async (type: KakaoNotifyType, text: string) => {
     try {
       await navigator.clipboard.writeText(text);
+      const now = new Date().toISOString();
       setCopiedType(type);
+      setLastNotifiedAt((prev) => ({ ...prev, [type]: now }));
+      setCopyToast("문구를 복사했어요. 카카오톡에 붙여넣어 전달해 주세요.");
       setTimeout(() => setCopiedType((v) => (v === type ? null : v)), 1800);
+      setTimeout(() => setCopyToast((v) => (v === "문구를 복사했어요. 카카오톡에 붙여넣어 전달해 주세요." ? null : v)), 2600);
       await recordCopiedNotification(memberId, type, text);
     } catch {
       alert("복사에 실패했습니다. 직접 선택해 복사해 주세요.");
@@ -1348,7 +1390,7 @@ function MemberCalendarSection({
                 <button
                   key={iso}
                   onClick={() => { setSelectedDate(iso); setShowAdd(false); }}
-                  className="h-10 rounded-full font-cond font-bold text-sm transition-all relative leading-none"
+                  className="w-9 h-9 rounded-full mx-auto flex items-center justify-center font-cond font-bold text-sm transition-all relative leading-none"
                   style={{
                     // 선택 상태는 다른 선택 칩들과 같은 중립 대비(흰 배경 + 검정 글자)로
                     // 통일 — 볼트 그라데이션+글로우는 너무 밝아 과한 강조였다
@@ -1531,7 +1573,7 @@ function MemberCalendarSection({
         </div>
         {([
           { key: "notify_day_before" as const, label: "하루 전 수업 알림", on: dayBefore, type: "day_before" as const, message: dayBeforeMessage },
-          { key: "notify_same_day_complete" as const, label: "당일 수업 완료 알림", on: sameDayComplete, type: "same_day_complete" as const, message: sameDayMessage },
+          { key: "notify_same_day_complete" as const, label: "출석 완료 안내", on: sameDayComplete, type: "same_day_complete" as const, message: sameDayMessage },
         ]).map((row) => (
           <div key={row.key} className="rounded-xl flex flex-col gap-2 p-3" style={{ background: "rgba(255,255,255,0.03)" }}>
             <div className="flex items-center justify-between gap-3">
@@ -1547,21 +1589,52 @@ function MemberCalendarSection({
                 />
               </button>
             </div>
-            <p className="text-[11px] font-cond text-ink-3 leading-relaxed whitespace-pre-line">{row.message}</p>
-            <button
-              onClick={() => copyMessage(row.type, row.message)}
-              className="tap-haptic self-start flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg font-cond font-bold text-[10px] leading-none"
-              style={{ background: "rgba(255,255,255,0.06)", color: "var(--ink-1)" }}
-            >
-              <Copy size={10} />
-              {copiedType === row.type ? "복사됨!" : "문구 복사"}
-            </button>
+            {row.message ? (
+              <>
+                <p className="text-[11px] font-cond text-ink-3 leading-relaxed whitespace-pre-line">{row.message}</p>
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    onClick={() => copyMessage(row.type, row.message as string)}
+                    className="tap-haptic flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg font-cond font-bold text-[10px] leading-none"
+                    style={{ background: "rgba(255,255,255,0.06)", color: "var(--ink-1)" }}
+                  >
+                    <Copy size={10} />
+                    {copiedType === row.type ? "복사됨!" : "문구 복사"}
+                  </button>
+                  {lastNotifiedAt[row.type] && (
+                    <span className="text-[9px] font-cond text-ink-4 tabular-nums leading-none">
+                      마지막 복사 {formatLastNotified(lastNotifiedAt[row.type]!)}
+                    </span>
+                  )}
+                </div>
+              </>
+            ) : (
+              <p className="text-[11px] font-cond text-ink-4 leading-relaxed py-1">
+                이 날짜엔 예정·완료된 수업이 없어 미리보기를 표시할 수 없습니다.
+              </p>
+            )}
           </div>
         ))}
         <p className="text-[9px] font-cond text-ink-4 leading-relaxed">
-          토글은 설정만 저장되며, 실제 발송 API 연동 전까지는 전송되지 않습니다.
+          ⚠ 자동 발송이 아닙니다 — 위 토글은 설정만 저장하고, "문구 복사"로 복사한 내용을 카카오톡에서 직접 붙여넣어 보내야 합니다.
+          실제 알림톡 API 연동 후에는 이 화면 변경 없이 자동 발송으로 전환됩니다.
         </p>
       </div>
+
+      {copyToast && (
+        <div
+          className="fixed left-1/2 z-50 flex w-[calc(100%-32px)] max-w-md -translate-x-1/2 items-center gap-2.5 rounded-2xl px-4 py-3.5 anim-fade-slide"
+          style={{
+            bottom: "calc(124px + env(safe-area-inset-bottom))",
+            background: "#19191F",
+            border: "1px solid rgba(255,255,255,0.08)",
+            boxShadow: "0 12px 32px rgba(0,0,0,0.4)",
+          }}
+        >
+          <Check size={16} style={{ color: "var(--volt)" }} className="shrink-0" />
+          <span className="font-cond text-sm text-ink-0">{copyToast}</span>
+        </div>
+      )}
     </section>
   );
 }
