@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { Search, Check, X as XIcon, Loader2, Plus, Shuffle } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import type { Member, RegistrationEvent, Session } from "@/lib/types";
@@ -27,6 +27,9 @@ type AdjustMode = "hold" | "count";
 type HoldMode = "extend" | "direct";
 type SettlementFilter = "all" | RegistrationEvent["settlement_status"];
 
+// 폼 내부 인풋 공통 — 토스 스타일로 테두리 없이 배경 명도 차이만으로 구분
+const FLAT_INPUT = "!border-0 !bg-white/[0.05]";
+
 /* [통합 등록·정산] 화면 — 회원 상세를 거치지 않고 이 한 화면에서 회원을 검색해
    바로 등록·결제·홀딩·회차 조정을 연속 처리한다. DB 저장 로직은 회원 상세의
    등록·정산(RegistrationHistorySection)·홀딩(HoldModal)·세션 수정(SessionEditModal)과
@@ -40,7 +43,6 @@ export function IntegratedRegistrationSection({ members, sessions, registrationE
   const [toast, setToast] = useState<string | null>(null);
   const [listFilter, setListFilter] = useState<SettlementFilter>("all");
   const [showNewMemberModal, setShowNewMemberModal] = useState(false);
-  const searchInputRef = useRef<HTMLInputElement>(null);
 
   const selectedMember = members.find((m) => m.id === selectedMemberId) ?? null;
 
@@ -77,14 +79,14 @@ export function IntegratedRegistrationSection({ members, sessions, registrationE
   const filteredEvents = listFilter === "all" ? sortedEvents : sortedEvents.filter((ev) => ev.settlement_status === listFilter);
 
   return (
-    <div className="section-stack mt-12 flex flex-col gap-6">
+    <div className="section-stack mt-12 flex flex-col gap-6 pb-28">
       <section className="px-6 flex flex-col gap-4">
         <h2 className="font-cond font-bold text-ink-0" style={{ fontSize: 17 }}>
           통합 등록·정산
         </h2>
 
         {/* 월 요약 — 등록 건수 / 총 결제 금액 / 미수 건수를 한 줄로 */}
-        <div className="rounded-2xl border border-white/[0.06] flex items-center justify-between px-4 py-3.5 gap-2" style={{ background: "#141414" }}>
+        <div className="rounded-2xl bg-white/[0.04] flex items-center justify-between px-4 py-3.5 gap-2">
           <div className="flex flex-col gap-1.5 min-w-0">
             <input
               type="month"
@@ -117,38 +119,25 @@ export function IntegratedRegistrationSection({ members, sessions, registrationE
           </div>
         </div>
 
-        {/* 바로 작업 시작 — 신규 회원은 등록+첫 결제를 한 번에, 기존 회원은 아래 검색으로 바로 */}
-        <div className="grid grid-cols-2 gap-3">
-          <button
-            onClick={() => setShowNewMemberModal(true)}
-            className="tap-haptic flex items-center justify-center gap-1.5 rounded-xl py-3 font-cond font-bold text-sm"
-            style={{ background: "rgba(211,255,82,0.1)", color: "var(--volt)", border: "1px solid var(--volt-glow-2)" }}
-          >
-            <Plus size={14} strokeWidth={3} />
-            신규 회원 등록
-          </button>
-          <button
-            onClick={() => { searchInputRef.current?.focus(); searchInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }); }}
-            className="tap-haptic flex items-center justify-center gap-1.5 rounded-xl py-3 font-cond font-bold text-sm border border-white/[0.06]"
-            style={{ background: "rgba(255,255,255,0.03)", color: "var(--ink-1)" }}
-          >
-            <Plus size={14} strokeWidth={3} />
-            결제·등록 추가
-          </button>
-        </div>
+        {/* 신규 회원은 등록+첫 결제를 한 번에 — 기존 회원 결제·조정은 바로
+            아래 검색에서 회원을 선택하면 그 자리에서 작업 폼이 열린다 */}
+        <button
+          onClick={() => setShowNewMemberModal(true)}
+          className="tap-haptic flex items-center justify-center gap-1.5 rounded-xl py-3 font-cond font-bold text-sm bg-white/[0.04]"
+          style={{ color: "var(--volt)" }}
+        >
+          <Plus size={14} strokeWidth={3} />
+          신규 회원 등록
+        </button>
 
         {/* 회원 검색·선택 */}
         <div className="flex flex-col gap-2">
-          <div
-            className="flex items-center gap-2 rounded-xl px-3.5 border border-white/[0.06]"
-            style={{ background: "#141414", height: 44 }}
-          >
+          <div className="flex items-center gap-2 rounded-xl px-3.5 bg-white/[0.04]" style={{ height: 44 }}>
             <Search size={15} className="text-ink-3 shrink-0" />
             <input
-              ref={searchInputRef}
               value={memberQuery}
               onChange={(e) => { setMemberQuery(e.target.value); setSelectedMemberId(null); }}
-              placeholder="이름 또는 연락처로 회원 검색"
+              placeholder="이름 또는 연락처로 회원 검색 — 선택하면 바로 결제·조정 폼이 열려요"
               className="flex-1 bg-transparent outline-none font-cond text-sm text-ink-0 placeholder:text-ink-4"
             />
             {memberQuery && (
@@ -159,7 +148,7 @@ export function IntegratedRegistrationSection({ members, sessions, registrationE
           </div>
 
           {!selectedMember && searchResults.length > 0 && (
-            <div className="rounded-xl border border-white/[0.06] divide-y divide-white/[0.06] overflow-hidden" style={{ background: "#141414" }}>
+            <div className="rounded-xl divide-y divide-white/[0.06] overflow-hidden" style={{ background: "#1C1C1E" }}>
               {searchResults.map((m) => (
                 <button
                   key={m.id}
@@ -189,7 +178,7 @@ export function IntegratedRegistrationSection({ members, sessions, registrationE
         {/* 작업 폼 전환 */}
         {selectedMember && (
           <>
-            <div className="flex items-center gap-1.5 rounded-xl p-1" style={{ background: "#141414", border: "1px solid rgba(255,255,255,0.06)" }}>
+            <div className="flex items-center gap-1.5 rounded-xl p-1 bg-white/[0.04]">
               {([
                 ["register", "등록·결제"],
                 ["adjust", "홀딩·회차 조정"],
@@ -236,7 +225,7 @@ export function IntegratedRegistrationSection({ members, sessions, registrationE
               <button
                 key={key}
                 onClick={() => setListFilter(key)}
-                className={`tap-haptic rounded-full px-3 py-1.5 font-cond font-bold text-[11px] leading-none transition-colors border ${active ? "" : "border-white/[0.06]"}`}
+                className="tap-haptic rounded-full px-3 py-1.5 font-cond font-bold text-[11px] leading-none transition-colors"
                 style={active ? { background: "var(--ink-0)", color: "var(--pt-0)" } : { background: "transparent", color: "var(--ink-3)" }}
               >
                 {label}
@@ -245,7 +234,7 @@ export function IntegratedRegistrationSection({ members, sessions, registrationE
           })}
         </div>
 
-        <div className="rounded-2xl border border-white/[0.06] overflow-hidden" style={{ background: "#141414" }}>
+        <div className="rounded-2xl overflow-hidden" style={{ background: "#1C1C1E" }}>
           {filteredEvents.length === 0 ? (
             <div className="text-center py-9">
               <p className="text-ink-3 font-cond text-sm">해당하는 정산 내역이 없습니다</p>
@@ -290,7 +279,7 @@ function SelectedMemberRow({ member, sessions, onClear }: { member: Member; sess
   const { usedCount } = calculateRemainingSessions(member.total_sessions, memberSessions);
   const remaining = Math.max(member.total_sessions - usedCount, 0);
   return (
-    <div className="rounded-xl border border-white/[0.06] flex items-center justify-between gap-2 px-3.5 py-3" style={{ background: "rgba(211,255,82,0.05)" }}>
+    <div className="rounded-xl flex items-center justify-between gap-2 px-3.5 py-3" style={{ background: "rgba(211,255,82,0.06)" }}>
       <div className="flex items-center gap-2 min-w-0">
         <span className="font-cond font-bold text-sm text-ink-0 truncate">{member.name}</span>
         <span className="text-[11px] font-cond text-ink-3 tabular-nums shrink-0 whitespace-nowrap">
@@ -381,15 +370,22 @@ function RegisterForm({ member, onSaved }: { member: Member; onSaved: (msg: stri
     }
   };
 
+  const amountNum = amount.trim() === "" ? null : Number(amount);
+  const saveLabel = saving
+    ? "저장 중..."
+    : amountNum !== null && !Number.isNaN(amountNum) && amountNum > 0
+    ? `${amountNum.toLocaleString()}원 저장하기`
+    : "등록·결제 저장";
+
   return (
-    <div className="rounded-2xl border border-white/[0.06] flex flex-col gap-4 p-4" style={{ background: "#141414" }}>
+    <div className="rounded-2xl flex flex-col gap-4 p-4" style={{ background: "#1C1C1E" }}>
       <div className="grid grid-cols-2 gap-2">
         {([["new", "신규"], ["renewal", "재등록"]] as [typeof kind, string][]).map(([key, label]) => (
           <button
             key={key}
             onClick={() => setKind(key)}
             className="tap-haptic rounded-xl py-2.5 font-cond font-bold text-xs"
-            style={kind === key ? { background: "rgba(211,255,82,0.12)", color: "var(--volt)", border: "1px solid var(--volt-glow-2)" } : { background: "rgba(255,255,255,0.03)", color: "var(--ink-2)", border: "1px solid rgba(255,255,255,0.06)" }}
+            style={kind === key ? { background: "rgba(211,255,82,0.14)", color: "var(--volt)" } : { background: "transparent", color: "var(--ink-3)" }}
           >
             {label}
           </button>
@@ -399,7 +395,7 @@ function RegisterForm({ member, onSaved }: { member: Member; onSaved: (msg: stri
       <div className="grid grid-cols-2 gap-2">
         <div className="flex flex-col gap-1.5">
           <label className="text-[9px] font-cond text-ink-3 uppercase leading-none">결제일</label>
-          <DateField value={paymentDate} onChange={setPaymentDate} placeholder="결제일 선택" />
+          <DateField value={paymentDate} onChange={setPaymentDate} placeholder="결제일 선택" className={FLAT_INPUT} />
         </div>
         <div className="flex flex-col gap-1.5">
           <label className="text-[9px] font-cond text-ink-3 uppercase leading-none">추가 회차</label>
@@ -409,6 +405,7 @@ function RegisterForm({ member, onSaved }: { member: Member; onSaved: (msg: stri
             value={sessionsAdded}
             onChange={(e) => setSessionsAdded(e.target.value.replace(/[^0-9]/g, ""))}
             onFocus={(e) => e.target.select()}
+            className={FLAT_INPUT}
           />
         </div>
       </div>
@@ -422,6 +419,7 @@ function RegisterForm({ member, onSaved }: { member: Member; onSaved: (msg: stri
           value={amount}
           onChange={(e) => setAmount(e.target.value.replace(/[^0-9]/g, ""))}
           onFocus={(e) => e.target.select()}
+          className={FLAT_INPUT}
         />
       </div>
 
@@ -430,7 +428,7 @@ function RegisterForm({ member, onSaved }: { member: Member; onSaved: (msg: stri
         <select
           value={paymentMethod}
           onChange={(e) => setPaymentMethod(e.target.value as typeof paymentMethod)}
-          className="pt-input"
+          className={`pt-input ${FLAT_INPUT}`}
           style={{ colorScheme: "dark" }}
         >
           {(Object.keys(PAYMENT_METHOD_LABEL) as (keyof typeof PAYMENT_METHOD_LABEL)[]).map((key) => (
@@ -449,8 +447,8 @@ function RegisterForm({ member, onSaved }: { member: Member; onSaved: (msg: stri
               className="tap-haptic rounded-xl py-2 font-cond font-bold text-xs"
               style={
                 settlementStatus === s
-                  ? { background: "rgba(211,255,82,0.12)", color: "var(--volt)", border: "1px solid var(--volt-glow-2)" }
-                  : { background: "rgba(255,255,255,0.03)", color: "var(--ink-2)", border: "1px solid rgba(255,255,255,0.06)" }
+                  ? { background: "rgba(211,255,82,0.14)", color: "var(--volt)" }
+                  : { background: "transparent", color: "var(--ink-3)" }
               }
             >
               {SETTLEMENT_STATUS_LABEL[s]}
@@ -472,22 +470,27 @@ function RegisterForm({ member, onSaved }: { member: Member; onSaved: (msg: stri
       <div className="grid grid-cols-2 gap-2">
         <div className="flex flex-col gap-1.5">
           <label className="text-[9px] font-cond text-ink-3 uppercase leading-none">수강 시작일</label>
-          <DateField value={periodStart} onChange={setPeriodStart} placeholder="시작일 선택" />
+          <DateField value={periodStart} onChange={setPeriodStart} placeholder="시작일 선택" className={FLAT_INPUT} />
         </div>
         <div className="flex flex-col gap-1.5">
           <label className="text-[9px] font-cond text-ink-3 uppercase leading-none">수강 만료일</label>
-          <DateField value={periodEnd} onChange={setPeriodEnd} placeholder="만료일 선택" />
+          <DateField value={periodEnd} onChange={setPeriodEnd} placeholder="만료일 선택" className={FLAT_INPUT} />
         </div>
       </div>
 
       <div className="flex flex-col gap-1.5">
         <label className="text-[9px] font-cond text-ink-3 uppercase leading-none">메모</label>
-        <Input placeholder="예: 12개월 패키지 10% 할인" value={memo} onChange={(e) => setMemo(e.target.value)} />
+        <Input placeholder="예: 12개월 패키지 10% 할인" value={memo} onChange={(e) => setMemo(e.target.value)} className={FLAT_INPUT} />
       </div>
 
-      <button onClick={save} disabled={saving} className="btn-volt" style={{ minHeight: 48 }}>
-        {saving ? <Loader2 size={14} className="animate-spin" /> : null}
-        {saving ? "저장 중..." : "등록·결제 저장"}
+      <button
+        onClick={save}
+        disabled={saving}
+        className="tap-haptic w-full h-[52px] rounded-2xl font-cond font-semibold text-[15px] flex items-center justify-center gap-2 transition-opacity disabled:opacity-50"
+        style={{ background: "var(--volt)", color: "#000" }}
+      >
+        {saving && <Loader2 size={15} className="animate-spin" />}
+        {saveLabel}
       </button>
     </div>
   );
@@ -600,14 +603,14 @@ function AdjustForm({ member, onSaved }: { member: Member; onSaved: (msg: string
   };
 
   return (
-    <div className="rounded-2xl border border-white/[0.06] flex flex-col gap-4 p-4" style={{ background: "#141414" }}>
+    <div className="rounded-2xl flex flex-col gap-4 p-4" style={{ background: "#1C1C1E" }}>
       <div className="grid grid-cols-2 gap-2">
         {([["hold", "홀딩(기간 연장)"], ["count", "회차 직접 조정"]] as [AdjustMode, string][]).map(([key, label]) => (
           <button
             key={key}
             onClick={() => setAdjustMode(key)}
             className="tap-haptic rounded-xl py-2.5 font-cond font-bold text-xs"
-            style={adjustMode === key ? { background: "rgba(211,255,82,0.12)", color: "var(--volt)", border: "1px solid var(--volt-glow-2)" } : { background: "rgba(255,255,255,0.03)", color: "var(--ink-2)", border: "1px solid rgba(255,255,255,0.06)" }}
+            style={adjustMode === key ? { background: "rgba(211,255,82,0.14)", color: "var(--volt)" } : { background: "transparent", color: "var(--ink-3)" }}
           >
             {label}
           </button>
@@ -616,7 +619,7 @@ function AdjustForm({ member, onSaved }: { member: Member; onSaved: (msg: string
 
       {adjustMode === "hold" ? (
         <>
-          <div className="flex items-center gap-1.5 rounded-xl p-1" style={{ background: "rgba(255,255,255,0.03)" }}>
+          <div className="flex items-center gap-1.5 rounded-xl p-1 bg-white/[0.04]">
             {([["extend", "연장 일수로"], ["direct", "날짜 직접 입력"]] as [HoldMode, string][]).map(([key, label]) => (
               <button
                 key={key}
@@ -638,6 +641,7 @@ function AdjustForm({ member, onSaved }: { member: Member; onSaved: (msg: string
                 value={extendDays}
                 onChange={(e) => setExtendDays(e.target.value.replace(/[^0-9]/g, ""))}
                 onFocus={(e) => e.target.select()}
+                className={FLAT_INPUT}
               />
               <p className="text-[10px] font-cond text-ink-4">
                 현재 만료일({member.membership_end_date || "미설정"})에서 입력한 일수만큼 뒤로 미룹니다.
@@ -647,22 +651,27 @@ function AdjustForm({ member, onSaved }: { member: Member; onSaved: (msg: string
             <div className="grid grid-cols-2 gap-2">
               <div className="flex flex-col gap-1.5">
                 <label className="text-[9px] font-cond text-ink-3 uppercase leading-none">수강 시작일</label>
-                <DateField value={directStart} onChange={setDirectStart} placeholder="시작일 선택" />
+                <DateField value={directStart} onChange={setDirectStart} placeholder="시작일 선택" className={FLAT_INPUT} />
               </div>
               <div className="flex flex-col gap-1.5">
                 <label className="text-[9px] font-cond text-ink-3 uppercase leading-none">수강 만료일</label>
-                <DateField value={directEnd} onChange={setDirectEnd} placeholder="만료일 선택" />
+                <DateField value={directEnd} onChange={setDirectEnd} placeholder="만료일 선택" className={FLAT_INPUT} />
               </div>
             </div>
           )}
 
           <div className="flex flex-col gap-1.5">
             <label className="text-[9px] font-cond text-ink-3 uppercase leading-none">사유 (선택)</label>
-            <Input placeholder="예: 부상으로 2주 홀딩" value={reason} onChange={(e) => setReason(e.target.value)} />
+            <Input placeholder="예: 부상으로 2주 홀딩" value={reason} onChange={(e) => setReason(e.target.value)} className={FLAT_INPUT} />
           </div>
 
-          <button onClick={saveHold} disabled={saving} className="btn-volt" style={{ minHeight: 48 }}>
-            {saving ? <Loader2 size={14} className="animate-spin" /> : null}
+          <button
+            onClick={saveHold}
+            disabled={saving}
+            className="tap-haptic w-full h-[52px] rounded-2xl font-cond font-semibold text-[15px] flex items-center justify-center gap-2 transition-opacity disabled:opacity-50"
+            style={{ background: "var(--volt)", color: "#000" }}
+          >
+            {saving && <Loader2 size={15} className="animate-spin" />}
             {saving ? "저장 중..." : "홀딩 저장"}
           </button>
         </>
@@ -677,6 +686,7 @@ function AdjustForm({ member, onSaved }: { member: Member; onSaved: (msg: string
                 value={totalSessions}
                 onChange={(e) => setTotalSessions(e.target.value.replace(/[^0-9]/g, ""))}
                 onFocus={(e) => e.target.select()}
+                className={FLAT_INPUT}
               />
             </div>
             <div className="flex flex-col gap-1.5">
@@ -687,15 +697,21 @@ function AdjustForm({ member, onSaved }: { member: Member; onSaved: (msg: string
                 value={usedSessions}
                 onChange={(e) => setUsedSessions(e.target.value.replace(/[^0-9]/g, ""))}
                 onFocus={(e) => e.target.select()}
+                className={FLAT_INPUT}
               />
             </div>
           </div>
           <div className="flex flex-col gap-1.5">
             <label className="text-[9px] font-cond text-ink-3 uppercase leading-none">사유 (선택 — 홀딩·회차 조정 이력에 함께 기록됩니다)</label>
-            <Input placeholder="예: 입력 실수 정정, 이벤트 보너스 1회 지급" value={reason} onChange={(e) => setReason(e.target.value)} />
+            <Input placeholder="예: 입력 실수 정정, 이벤트 보너스 1회 지급" value={reason} onChange={(e) => setReason(e.target.value)} className={FLAT_INPUT} />
           </div>
-          <button onClick={saveCounts} disabled={saving} className="btn-volt" style={{ minHeight: 48 }}>
-            {saving ? <Loader2 size={14} className="animate-spin" /> : null}
+          <button
+            onClick={saveCounts}
+            disabled={saving}
+            className="tap-haptic w-full h-[52px] rounded-2xl font-cond font-semibold text-[15px] flex items-center justify-center gap-2 transition-opacity disabled:opacity-50"
+            style={{ background: "var(--volt)", color: "#000" }}
+          >
+            {saving && <Loader2 size={15} className="animate-spin" />}
             {saving ? "저장 중..." : "회차 조정 저장"}
           </button>
         </>
@@ -850,7 +866,7 @@ function NewMemberWithPaymentModal({ onClose, onSaved }: { onClose: () => void; 
         reflects_total: false,
       });
       if (evError) {
-        setError(`회원 계정은 생성됐지만 결제 이력 저장에 실패했어요: ${toKoreanErrorMessage(evError)} 아래쪽 "결제·등록 추가"에서 ${name.trim()}님을 검색해 다시 등록해 주세요.`);
+        setError(`회원 계정은 생성됐지만 결제 이력 저장에 실패했어요: ${toKoreanErrorMessage(evError)} 아래쪽 회원 검색에서 ${name.trim()}님을 찾아 다시 등록해 주세요.`);
         onSaved(`${name.trim()}님 회원 등록은 완료됐어요.`);
         return;
       }
@@ -863,6 +879,13 @@ function NewMemberWithPaymentModal({ onClose, onSaved }: { onClose: () => void; 
       setSaving(false);
     }
   };
+
+  const amountNum = amount.trim() === "" ? null : Number(amount);
+  const saveLabel = saving
+    ? "등록 중..."
+    : amountNum !== null && !Number.isNaN(amountNum) && amountNum > 0
+    ? `${amountNum.toLocaleString()}원 저장하기`
+    : "등록·결제 저장";
 
   return (
     <div
@@ -877,21 +900,21 @@ function NewMemberWithPaymentModal({ onClose, onSaved }: { onClose: () => void; 
           신규 회원 등록
         </h3>
 
-        <Input placeholder="이름 *" value={name} onChange={(e) => setName(e.target.value)} className="w-full min-w-0 box-border" />
+        <Input placeholder="이름 *" value={name} onChange={(e) => setName(e.target.value)} className={`w-full min-w-0 box-border ${FLAT_INPUT}`} />
 
         <div className="grid grid-cols-2 gap-3 w-full min-w-0 max-w-full overflow-hidden box-border">
           <Input
             placeholder="아이디 *"
             value={username}
             onChange={(e) => setUsername(e.target.value)}
-            className="w-full min-w-0 max-w-full box-border"
+            className={`w-full min-w-0 max-w-full box-border ${FLAT_INPUT}`}
           />
           <div className="flex flex-col gap-1.5 min-w-0">
             <Input
               placeholder="비밀번호 *"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full min-w-0 max-w-full box-border"
+              className={`w-full min-w-0 max-w-full box-border ${FLAT_INPUT}`}
             />
             <button
               type="button"
@@ -911,7 +934,7 @@ function NewMemberWithPaymentModal({ onClose, onSaved }: { onClose: () => void; 
             <select
               value={gender}
               onChange={(e) => setGender(e.target.value as "male" | "female" | "")}
-              className="pt-input w-full min-w-0 max-w-full box-border"
+              className={`pt-input w-full min-w-0 max-w-full box-border ${FLAT_INPUT}`}
             >
               <option value="">선택안함</option>
               <option value="male">남성</option>
@@ -924,7 +947,7 @@ function NewMemberWithPaymentModal({ onClose, onSaved }: { onClose: () => void; 
               type="date"
               value={birthDate}
               onChange={(e) => setBirthDate(e.target.value)}
-              className="w-full min-w-0 max-w-full box-border"
+              className={`w-full min-w-0 max-w-full box-border ${FLAT_INPUT}`}
               style={{ colorScheme: "dark" }}
             />
           </div>
@@ -943,11 +966,11 @@ function NewMemberWithPaymentModal({ onClose, onSaved }: { onClose: () => void; 
                   key={key}
                   type="button"
                   onClick={() => setProgramTrack(key)}
-                  className="tap-haptic flex-1 rounded-xl py-2.5 font-cond font-bold text-sm transition-colors border"
+                  className="tap-haptic flex-1 rounded-xl py-2.5 font-cond font-bold text-sm transition-colors"
                   style={
                     active
-                      ? { background: "rgba(211,255,82,0.1)", color: "var(--volt)", borderColor: "var(--volt-glow-2)" }
-                      : { background: "transparent", color: "var(--ink-3)", borderColor: "var(--pt-5)" }
+                      ? { background: "rgba(211,255,82,0.14)", color: "var(--volt)" }
+                      : { background: "rgba(255,255,255,0.04)", color: "var(--ink-3)" }
                   }
                 >
                   {label}
@@ -957,8 +980,8 @@ function NewMemberWithPaymentModal({ onClose, onSaved }: { onClose: () => void; 
           </div>
         </div>
 
-        <Input placeholder="전화번호" value={phone} onChange={(e) => setPhone(e.target.value)} className="w-full min-w-0 box-border" />
-        <Input placeholder="운동 목표" value={goal} onChange={(e) => setGoal(e.target.value)} className="w-full min-w-0 box-border" />
+        <Input placeholder="전화번호" value={phone} onChange={(e) => setPhone(e.target.value)} className={`w-full min-w-0 box-border ${FLAT_INPUT}`} />
+        <Input placeholder="운동 목표" value={goal} onChange={(e) => setGoal(e.target.value)} className={`w-full min-w-0 box-border ${FLAT_INPUT}`} />
 
         <div className="grid grid-cols-2 gap-3 w-full min-w-0 max-w-full overflow-hidden box-border">
           <div className="flex flex-col gap-2.5 min-w-0">
@@ -969,11 +992,11 @@ function NewMemberWithPaymentModal({ onClose, onSaved }: { onClose: () => void; 
                   key={n}
                   type="button"
                   onClick={() => setTotalSessions(String(n))}
-                  className="tap-haptic px-2 py-1 rounded-md font-cond font-bold text-[10px] leading-none transition-colors border"
+                  className="tap-haptic px-2 py-1 rounded-md font-cond font-bold text-[10px] leading-none transition-colors"
                   style={
                     totalSessions === String(n)
-                      ? { background: "rgba(211,255,82,0.1)", color: "var(--volt)", borderColor: "var(--volt-glow-2)" }
-                      : { background: "transparent", color: "var(--ink-3)", borderColor: "var(--pt-5)" }
+                      ? { background: "rgba(211,255,82,0.14)", color: "var(--volt)" }
+                      : { background: "rgba(255,255,255,0.04)", color: "var(--ink-3)" }
                   }
                 >
                   {n}회
@@ -986,7 +1009,7 @@ function NewMemberWithPaymentModal({ onClose, onSaved }: { onClose: () => void; 
               value={totalSessions}
               onChange={(e) => handleTotalSessionsChange(e.target.value)}
               onFocus={(e) => e.target.select()}
-              className="w-full min-w-0 max-w-full box-border"
+              className={`w-full min-w-0 max-w-full box-border ${FLAT_INPUT}`}
             />
           </div>
           <div className="flex flex-col gap-2.5 min-w-0 overflow-hidden">
@@ -995,7 +1018,7 @@ function NewMemberWithPaymentModal({ onClose, onSaved }: { onClose: () => void; 
               type="date"
               value={startDate}
               onChange={(e) => setStartDate(e.target.value)}
-              className="w-full min-w-0 max-w-full box-border"
+              className={`w-full min-w-0 max-w-full box-border ${FLAT_INPUT}`}
               style={{ colorScheme: "dark" }}
             />
           </div>
@@ -1013,8 +1036,8 @@ function NewMemberWithPaymentModal({ onClose, onSaved }: { onClose: () => void; 
                 key={months}
                 type="button"
                 onClick={() => setMembershipEndDate(addMonthsISO(startDate, months))}
-                className="tap-haptic px-3 py-1.5 rounded-full font-cond font-bold text-[11px] leading-none transition-colors border border-white/[0.06]"
-                style={{ background: "transparent", color: "var(--ink-3)" }}
+                className="tap-haptic px-3 py-1.5 rounded-full font-cond font-bold text-[11px] leading-none transition-colors bg-white/[0.04]"
+                style={{ color: "var(--ink-3)" }}
               >
                 {label}
               </button>
@@ -1034,24 +1057,24 @@ function NewMemberWithPaymentModal({ onClose, onSaved }: { onClose: () => void; 
               type="date"
               value={membershipEndDate}
               onChange={(e) => setMembershipEndDate(e.target.value)}
-              className="w-full min-w-0 max-w-full box-border"
+              className={`w-full min-w-0 max-w-full box-border ${FLAT_INPUT}`}
               style={{ colorScheme: "dark" }}
             />
           </div>
         </div>
 
         <div className="flex flex-col gap-2">
-          <Input placeholder="특이사항 / 부상 이력" value={notes} onChange={(e) => setNotes(e.target.value)} className="w-full min-w-0 box-border" />
+          <Input placeholder="특이사항 / 부상 이력" value={notes} onChange={(e) => setNotes(e.target.value)} className={`w-full min-w-0 box-border ${FLAT_INPUT}`} />
           <p className="text-[10px] font-cond text-ink-4 leading-none">회원에게 보이지 않는 트레이너 전용 비공개 메모로 저장됩니다</p>
         </div>
 
         {/* 결제 정보 — 신규 등록과 첫 결제를 한 번에 기록 */}
-        <div className="flex flex-col gap-3 rounded-xl border border-white/[0.06] p-3.5" style={{ background: "rgba(255,255,255,0.02)" }}>
+        <div className="flex flex-col gap-3 rounded-xl p-3.5" style={{ background: "#1C1C1E" }}>
           <p className="text-[10px] font-cond font-bold text-ink-3 uppercase tracking-wider leading-none">결제 정보</p>
           <div className="grid grid-cols-2 gap-3 w-full min-w-0 max-w-full overflow-hidden box-border">
             <div className="flex flex-col gap-1.5 min-w-0">
               <label className="text-[9px] font-cond text-ink-3 uppercase leading-none">결제일</label>
-              <DateField value={paymentDate} onChange={setPaymentDate} placeholder="결제일 선택" />
+              <DateField value={paymentDate} onChange={setPaymentDate} placeholder="결제일 선택" className={FLAT_INPUT} />
             </div>
             <div className="flex flex-col gap-1.5 min-w-0">
               <label className="text-[9px] font-cond text-ink-3 uppercase leading-none">결제 금액</label>
@@ -1062,7 +1085,7 @@ function NewMemberWithPaymentModal({ onClose, onSaved }: { onClose: () => void; 
                 value={amount}
                 onChange={(e) => setAmount(e.target.value.replace(/[^0-9]/g, ""))}
                 onFocus={(e) => e.target.select()}
-                className="w-full min-w-0 max-w-full box-border"
+                className={`w-full min-w-0 max-w-full box-border ${FLAT_INPUT}`}
               />
             </div>
           </div>
@@ -1071,7 +1094,7 @@ function NewMemberWithPaymentModal({ onClose, onSaved }: { onClose: () => void; 
             <select
               value={paymentMethod}
               onChange={(e) => setPaymentMethod(e.target.value as typeof paymentMethod)}
-              className="pt-input w-full min-w-0 max-w-full box-border"
+              className={`pt-input w-full min-w-0 max-w-full box-border ${FLAT_INPUT}`}
               style={{ colorScheme: "dark" }}
             >
               {(Object.keys(PAYMENT_METHOD_LABEL) as (keyof typeof PAYMENT_METHOD_LABEL)[]).map((key) => (
@@ -1090,8 +1113,8 @@ function NewMemberWithPaymentModal({ onClose, onSaved }: { onClose: () => void; 
                   className="tap-haptic rounded-xl py-2 font-cond font-bold text-xs"
                   style={
                     settlementStatus === s
-                      ? { background: "rgba(211,255,82,0.12)", color: "var(--volt)", border: "1px solid var(--volt-glow-2)" }
-                      : { background: "rgba(255,255,255,0.03)", color: "var(--ink-2)", border: "1px solid rgba(255,255,255,0.06)" }
+                      ? { background: "rgba(211,255,82,0.14)", color: "var(--volt)" }
+                      : { background: "transparent", color: "var(--ink-3)" }
                   }
                 >
                   {SETTLEMENT_STATUS_LABEL[s]}
@@ -1102,17 +1125,25 @@ function NewMemberWithPaymentModal({ onClose, onSaved }: { onClose: () => void; 
         </div>
 
         {error && (
-          <div className="text-sm text-danger font-cond bg-danger-soft border border-danger px-4 py-3 rounded-xl">
+          <div className="text-sm text-danger font-cond bg-danger-soft px-4 py-3 rounded-xl">
             {error}
           </div>
         )}
 
         <div className="grid grid-cols-2 gap-3 pt-2">
-          <button onClick={save} disabled={saving} className="btn-volt" style={{ minHeight: 56 }}>
-            {saving ? <Loader2 size={14} className="animate-spin" /> : null}
-            {saving ? "등록 중..." : "등록·결제 저장"}
+          <button
+            onClick={save}
+            disabled={saving}
+            className="tap-haptic h-[52px] rounded-2xl font-cond font-semibold text-[15px] flex items-center justify-center gap-2 transition-opacity disabled:opacity-50"
+            style={{ background: "var(--volt)", color: "#000" }}
+          >
+            {saving && <Loader2 size={15} className="animate-spin" />}
+            {saveLabel}
           </button>
-          <button onClick={onClose} className="btn-ghost" style={{ minHeight: 56 }}>
+          <button
+            onClick={onClose}
+            className="tap-haptic h-[52px] rounded-2xl font-cond font-semibold text-[15px] bg-white/[0.06] text-ink-1"
+          >
             취소
           </button>
         </div>
