@@ -17,6 +17,9 @@ interface Props {
   sessions: Session[];
   registrationEvents: RegistrationEvent[];
   onUpdate: () => void;
+  // 회원 상세 "등록·정산에서 이어서 처리" 링크로 넘어왔을 때, 검색 없이
+  // 바로 그 회원이 선택된 채로 시작할 수 있게 하는 딥링크용 초기값
+  initialMemberId?: string | null;
 }
 
 type FormMode = "register" | "adjust";
@@ -28,11 +31,11 @@ type SettlementFilter = "all" | RegistrationEvent["settlement_status"];
    바로 등록·결제·홀딩·회차 조정을 연속 처리한다. DB 저장 로직은 회원 상세의
    등록·정산(RegistrationHistorySection)·홀딩(HoldModal)·세션 수정(SessionEditModal)과
    완전히 같은 테이블·같은 필드를 그대로 쓴다 — 데이터 소스가 둘로 갈라지지 않는다 */
-export function IntegratedRegistrationSection({ members, sessions, registrationEvents, onUpdate }: Props) {
+export function IntegratedRegistrationSection({ members, sessions, registrationEvents, onUpdate, initialMemberId }: Props) {
   const today = getTodayISO();
   const [month, setMonth] = useState(today.slice(0, 7)); // "YYYY-MM"
   const [memberQuery, setMemberQuery] = useState("");
-  const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
+  const [selectedMemberId, setSelectedMemberId] = useState<string | null>(initialMemberId ?? null);
   const [formMode, setFormMode] = useState<FormMode>("register");
   const [toast, setToast] = useState<string | null>(null);
   const [listFilter, setListFilter] = useState<SettlementFilter>("all");

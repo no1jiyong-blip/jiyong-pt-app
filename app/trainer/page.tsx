@@ -61,6 +61,8 @@ export default function TrainerDashboard() {
   const [ageGroupFilter, setAgeGroupFilter] = useState<string | null>(null);
   // `회원` 탭 상단 뷰 전환 — 개별 회원 확인(목록) vs 한 화면 연속 등록·정산 처리
   const [membersView, setMembersView] = useState<"roster" | "registration">("roster");
+  // 회원 상세 "통합 등록·정산에서 이어서 처리" 딥링크로 넘어왔을 때 미리 선택할 회원
+  const [registrationPreselectId, setRegistrationPreselectId] = useState<string | null>(null);
   // 회원 리스트에서 바로 회차 충전/재등록 처리 — 상세 페이지로 이동하지 않고도 처리 가능하게 함
 
   const loadData = useCallback(async () => {
@@ -99,11 +101,14 @@ export default function TrainerDashboard() {
     });
   }, [router, loadData]);
 
-  /* 회원 상세(캘린더·출석)에서 "운동일지 작성"/"스케줄에서 관리·수정"으로
-     넘어올 때의 딥링크 — /trainer?tab=journal&member=<id>&session=<id> 또는
-     /trainer?tab=schedule&date=<date>. useSearchParams 대신 window.location을
-     직접 읽어 Suspense 경계 없이도 한 번만 처리하고, 처리 후 URL을 정리해
-     새로고침/뒤로가기 시 다시 트리거되지 않게 한다 */
+  /* 회원 상세(캘린더·출석/등록·정산)에서 "운동일지 작성"/"스케줄에서
+     관리·수정"/"통합 등록·정산에서 이어서 처리"로 넘어올 때의 딥링크 —
+     /trainer?tab=journal&member=<id>&session=<id>,
+     /trainer?tab=schedule&date=<date>,
+     /trainer?tab=members&view=registration&member=<id>.
+     useSearchParams 대신 window.location을 직접 읽어 Suspense 경계 없이도
+     한 번만 처리하고, 처리 후 URL을 정리해 새로고침/뒤로가기 시 다시
+     트리거되지 않게 한다 */
   useEffect(() => {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
@@ -119,6 +124,13 @@ export default function TrainerDashboard() {
       setActiveTab("schedule");
       const dateParam = params.get("date");
       if (dateParam) setSelectedDate(dateParam);
+      window.history.replaceState(null, "", "/trainer");
+    } else if (tab === "members") {
+      setActiveTab("members");
+      if (params.get("view") === "registration") {
+        setMembersView("registration");
+        if (memberParam) setRegistrationPreselectId(memberParam);
+      }
       window.history.replaceState(null, "", "/trainer");
     }
   }, []);
@@ -303,6 +315,7 @@ export default function TrainerDashboard() {
                 sessions={sessions}
                 registrationEvents={registrationEvents}
                 onUpdate={loadData}
+                initialMemberId={registrationPreselectId}
               />
             ) : (
             <div className="section-stack">

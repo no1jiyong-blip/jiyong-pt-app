@@ -346,8 +346,11 @@ function RegistrationHistorySection({
   registrationEvents: RegistrationEvent[];
   onUpdate: () => void;
 }) {
+  const router = useRouter();
   const [showAdd, setShowAdd] = useState(false);
   const [editingEvent, setEditingEvent] = useState<RegistrationEvent | null>(null);
+  const [deletingEvent, setDeletingEvent] = useState<RegistrationEvent | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [paymentDate, setPaymentDate] = useState(getTodayISO());
   const [sessionsAdded, setSessionsAdded] = useState("10");
   const [kind, setKind] = useState<"new" | "renewal">(registrationEvents.length === 0 ? "new" : "renewal");
@@ -535,22 +538,27 @@ function RegistrationHistorySection({
     }
   };
 
-  const deleteRegistration = async (ev: RegistrationEvent) => {
-    const confirmMsg = ev.reflects_total
-      ? `이 등록 이력을 삭제할까요?\n총 등록 회차에서도 ${ev.sessions_added}회가 함께 차감됩니다.`
-      : "이 등록 이력을 삭제할까요?";
-    if (!confirm(confirmMsg)) return;
+  // 실수로 결제 이력을 지워버리는 사고를 막기 위해 네이티브 confirm 대신
+  // 전용 모달로 한 번 더 확인한다 — 환불/취소 처리가 필요하면 삭제 대신
+  // 정산 상태를 "환불"로 바꾸는 쪽을 권장 문구로 안내한다
+  const confirmDelete = async () => {
+    if (!deletingEvent) return;
+    setDeleting(true);
+    try {
+      const { error: evError } = await supabase.from("registration_events").delete().eq("id", deletingEvent.id);
+      if (evError) { alert(`삭제 실패: ${toKoreanErrorMessage(evError)}`); return; }
 
-    const { error: evError } = await supabase.from("registration_events").delete().eq("id", ev.id);
-    if (evError) { alert(`삭제 실패: ${toKoreanErrorMessage(evError)}`); return; }
-
-    if (ev.reflects_total) {
-      await supabase
-        .from("members")
-        .update({ total_sessions: Math.max(0, member.total_sessions - ev.sessions_added) })
-        .eq("id", memberId);
+      if (deletingEvent.reflects_total) {
+        await supabase
+          .from("members")
+          .update({ total_sessions: Math.max(0, member.total_sessions - deletingEvent.sessions_added) })
+          .eq("id", memberId);
+      }
+      setDeletingEvent(null);
+      onUpdate();
+    } finally {
+      setDeleting(false);
     }
-    onUpdate();
   };
 
   return (
@@ -569,11 +577,25 @@ function RegistrationHistorySection({
         </button>
       </div>
 
+      {/* 다른 회원을 바로 이어서 등록·정산하고 싶을 때 트레이너 메인의
+          "통합 등록·정산" 화면으로 — 여기서는 이 회원 이력만 보고,
+          연속 처리가 필요하면 그쪽으로 넘어가 동선을 분리한다 */}
+      <button
+        onClick={() => router.push(`/trainer?tab=members&view=registration&member=${memberId}`)}
+        className="tap-haptic self-start font-cond font-bold text-[11px] leading-none text-ink-3 hover:text-ink-1 underline underline-offset-2 -mt-1"
+      >
+        통합 등록·정산에서 이어서 처리 →
+      </button>
+
       {/* 세션 현황 — 헤더 "잔여"·수강기간과 동일한 모수(consumedCount: 완료+결석,
           스케줄 탭(RosterCard)과 동일한 소진 기준)를 그대로 써서 어긋나지 않게 한다.
-          전부 "지금까지 누적" 기준이며 특정 달로 끊어 보는 값이 아니다 */}
+          전부 "지금까지 누적" 기준이며 특정 달로 끊어 보는 값이 아니다 — 자세한
+          설명은 캡션 대신 "진행" 라벨에 title 툴팁으로만 짧게 둔다 */}
       <div className="flex items-center justify-between gap-3 text-[11px] font-cond text-ink-3 leading-none">
-        <span>진행 <b className="text-ink-1 tabular-nums">{consumedCount}</b>회</span>
+        <span>
+          <span title="완료 + 결석 처리된 회차를 합친 누적 수치입니다">진행</span>{" "}
+          <b className="text-ink-1 tabular-nums">{consumedCount}</b>회
+        </span>
         <span>전체 <b className="text-ink-1 tabular-nums">{member.total_sessions}</b>회</span>
         <span>
           잔여{" "}
@@ -583,9 +605,6 @@ function RegistrationHistorySection({
         </span>
         <span>진행률 <b className="text-ink-1 tabular-nums">{progressPct}%</b></span>
       </div>
-      <p className="text-[9px] font-cond text-ink-4 leading-none -mt-2">
-        누적 기준 (진행 = 완료+결석 처리된 회차)
-      </p>
 
       {remaining === 0 && (
         <div className="rounded-xl flex items-center gap-2 px-3.5 py-2.5" style={{ background: "rgba(255,59,59,0.08)", border: "1px solid rgba(255,59,59,0.3)" }}>
@@ -797,17 +816,25 @@ function RegistrationHistorySection({
                     )}
                   </div>
                   <p className="text-[11px] font-cond text-ink-3 leading-none">
-                    수강기간 {ev.period_start || "—"} ~ {ev.period_end || "—"}
+                    수강기간 {ev.period_start || "시작일 미설정"} ~ {ev.period_end || "만료일 미설정"}
                   </p>
-                  <p className="text-[11px] font-cond text-ink-2 leading-none flex items-center gap-1.5">
+                  <p className="text-[11px] font-cond text-ink-2 leading-none flex items-center gap-1.5 flex-wrap">
                     <span className="tabular-nums font-semibold text-ink-0">
                       {ev.amount !== null ? `${ev.amount.toLocaleString()}원` : "금액 미입력"}
                     </span>
                     <span className="text-ink-4">·</span>
                     <span>{ev.payment_method ? PAYMENT_METHOD_LABEL[ev.payment_method] : "결제수단 미입력"}</span>
-                    <span className="text-ink-4">·</span>
-                    <span style={{ color: ev.settlement_status === "paid" ? "var(--ink-2)" : ev.settlement_status === "unpaid" ? "var(--warn)" : "var(--danger)" }}>
-                      정산 {SETTLEMENT_STATUS_LABEL[ev.settlement_status]}
+                    <span
+                      className="px-1.5 py-0.5 rounded-md font-cond font-bold text-[9px] leading-none shrink-0"
+                      style={
+                        ev.settlement_status === "paid"
+                          ? { background: "rgba(255,255,255,0.06)", color: "var(--ink-2)" }
+                          : ev.settlement_status === "unpaid"
+                          ? { background: "rgba(255,140,0,0.14)", color: "var(--warn)" }
+                          : { background: "rgba(255,59,59,0.14)", color: "var(--danger)" }
+                      }
+                    >
+                      {SETTLEMENT_STATUS_LABEL[ev.settlement_status]}
                     </span>
                   </p>
                   {ev.memo && <p className="text-[11px] font-cond text-ink-4 italic leading-relaxed">{ev.memo}</p>}
@@ -822,7 +849,7 @@ function RegistrationHistorySection({
                     <Pencil size={12} />
                   </button>
                   <button
-                    onClick={() => deleteRegistration(ev)}
+                    onClick={() => setDeletingEvent(ev)}
                     aria-label="삭제"
                     className="tap-haptic w-7 h-7 rounded-lg flex items-center justify-center"
                     style={{ background: "rgba(255,59,59,0.08)", color: "var(--danger)" }}
@@ -832,6 +859,55 @@ function RegistrationHistorySection({
                 </div>
               </div>
             ))}
+          </div>
+        </div>
+      )}
+
+      {deletingEvent && (
+        <div
+          className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/85 backdrop-blur-sm"
+          onClick={(e) => e.target === e.currentTarget && !deleting && setDeletingEvent(null)}
+        >
+          <div
+            className="w-full md:max-w-sm bg-pt-3 anim-fade-slide flex flex-col gap-4 p-6 safe-pb box-border"
+            style={{ border: "1px solid rgba(255,59,59,0.3)", borderRadius: "24px 24px 0 0" }}
+          >
+            <div className="flex items-center gap-2">
+              <AlertTriangle size={18} className="text-danger shrink-0" />
+              <h3 className="font-cond font-bold text-ink-0 text-base leading-none">이 등록 이력을 삭제할까요?</h3>
+            </div>
+            <div className="rounded-xl flex flex-col gap-1.5 px-3.5 py-3" style={{ background: "rgba(255,255,255,0.03)" }}>
+              <p className="text-xs font-cond text-ink-2 leading-relaxed">
+                {deletingEvent.event_date} · {deletingEvent.registration_type === "new" ? "신규" : "재등록"} · +{deletingEvent.sessions_added}회
+                {deletingEvent.amount !== null && ` · ${deletingEvent.amount.toLocaleString()}원`}
+              </p>
+              {deletingEvent.reflects_total && (
+                <p className="text-xs font-cond leading-relaxed" style={{ color: "var(--danger)" }}>
+                  삭제하면 총 등록 회차에서도 {deletingEvent.sessions_added}회가 함께 차감됩니다.
+                </p>
+              )}
+            </div>
+            <p className="text-[11px] font-cond text-ink-4 leading-relaxed">
+              결제가 취소·환불된 경우라면 이력을 지우기보다 "수정"에서 정산 상태를 <b className="text-ink-2">환불</b>로 바꿔 기록을 남겨두는 걸 권장합니다. 삭제는 입력 실수 등으로 이력 자체가 잘못됐을 때만 사용하세요.
+            </p>
+            <div className="grid grid-cols-2 gap-3 pt-1">
+              <button
+                onClick={() => setDeletingEvent(null)}
+                disabled={deleting}
+                className="btn-ghost"
+                style={{ minHeight: 48 }}
+              >
+                취소
+              </button>
+              <button
+                onClick={confirmDelete}
+                disabled={deleting}
+                className="tap-haptic rounded-xl font-cond font-bold text-sm"
+                style={{ minHeight: 48, background: "rgba(255,59,59,0.14)", color: "var(--danger)", border: "1px solid rgba(255,59,59,0.35)" }}
+              >
+                {deleting ? "삭제 중..." : "삭제"}
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -877,7 +953,9 @@ function AdjustmentLogSection({
       </div>
 
       {sorted.length === 0 ? (
-        <p className="text-ink-3 text-sm font-cond text-center py-4">홀딩·회차 조정 이력이 없습니다</p>
+        <p className="text-ink-3 text-sm font-cond text-center py-4 leading-relaxed">
+          아직 홀딩·조정 이력이 없어요. 휴회·기간 연장이나 회차를 조정하면 여기 자동으로 기록됩니다.
+        </p>
       ) : (
         <div className="rounded-2xl overflow-hidden border border-white/[0.06]" style={{ background: "#141414" }}>
           <div className="divide-y divide-white/[0.06]">
