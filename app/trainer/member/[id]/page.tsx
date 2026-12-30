@@ -363,13 +363,32 @@ function RegistrationHistorySection({
   const [reflectsTotal, setReflectsTotal] = useState(true);
   const [saving, setSaving] = useState(false);
 
-  const sorted = [...registrationEvents].sort((a, b) => b.event_date.localeCompare(a.event_date));
+  const sorted = [...registrationEvents].sort(
+    (a, b) => b.event_date.localeCompare(a.event_date) || b.created_at.localeCompare(a.created_at)
+  );
   const totalPaidAmount = sorted
     .filter((ev) => ev.settlement_status === "paid")
     .reduce((sum, ev) => sum + (ev.amount ?? 0), 0);
   const unpaidAmount = sorted
     .filter((ev) => ev.settlement_status === "unpaid")
     .reduce((sum, ev) => sum + (ev.amount ?? 0), 0);
+  // 이 회원에게 등록 이력으로 실제 누적된 회차 총합 — member.total_sessions는
+  // 홀딩·회차 직접 조정으로도 바뀔 수 있어서, "등록을 통해 쌓인 회차"만 따로 본다
+  const totalRegisteredSessions = sorted.reduce((sum, ev) => sum + ev.sessions_added, 0);
+
+  // 결제일 내림차순으로 이미 정렬된 sorted를 월(YYYY-MM) 단위로 묶어
+  // "2026년 12월"처럼 그룹 헤더를 붙일 수 있게 한다
+  const monthGroups: { month: string; events: RegistrationEvent[] }[] = [];
+  for (const ev of sorted) {
+    const month = ev.event_date.slice(0, 7);
+    const last = monthGroups[monthGroups.length - 1];
+    if (last && last.month === month) last.events.push(ev);
+    else monthGroups.push({ month, events: [ev] });
+  }
+  const formatMonthLabel = (ym: string) => {
+    const [y, m] = ym.split("-");
+    return `${y}년 ${Number(m)}월`;
+  };
 
   const remaining = Math.max(member.total_sessions - consumedCount, 0);
   const progressPct = member.total_sessions > 0
@@ -604,9 +623,8 @@ function RegistrationHistorySection({
         <div className="progress-track" style={{ height: 7 }}>
           <div className="progress-fill" style={{ width: `${progressPct}%` }} />
         </div>
-        <div className="flex items-center justify-between text-[10px] font-cond text-ink-4 leading-none">
-          <span>진행률 {progressPct}%</span>
-          <span>누적 등록 {sorted.length}건</span>
+        <div className="text-[10px] font-cond text-ink-4 leading-none">
+          진행률 {progressPct}%
         </div>
       </div>
 
@@ -617,9 +635,16 @@ function RegistrationHistorySection({
         </div>
       )}
 
-      {/* 누적 결제 금액 */}
+      {/* 누적 결제 금액 — 위 진행 바가 "지금 소진 상태"를 보여준다면, 여기는
+          "이 회원에게 지금까지 등록을 몇 번, 몇 회차 쌓았고 얼마를 받았는지"를
+          보여줘서 역할이 겹치지 않게 한다 */}
       <div className="rounded-xl flex items-center justify-between px-3.5 py-3" style={{ background: "#141414", border: "1px solid rgba(255,255,255,0.06)" }}>
-        <span className="text-[11px] font-cond text-ink-3">총 결제 금액</span>
+        <div className="flex flex-col gap-0.5">
+          <span className="text-[11px] font-cond text-ink-3">총 결제 금액</span>
+          <span className="text-[10px] font-cond text-ink-4 tabular-nums">
+            누적 등록 {sorted.length}건 · {totalRegisteredSessions}회
+          </span>
+        </div>
         <div className="flex flex-col items-end gap-0.5">
           <span className="font-display text-ink-0 tabular-nums leading-none" style={{ fontSize: 18 }}>
             {totalPaidAmount.toLocaleString()}원
@@ -788,70 +813,80 @@ function RegistrationHistorySection({
         </div>
       ) : (
         <div className="rounded-2xl overflow-hidden border border-white/[0.06]" style={{ background: "#141414" }}>
-          <div className="divide-y divide-white/[0.06]">
-            {sorted.map((ev) => (
-              <div key={ev.id} className="flex flex-col gap-2 px-4 py-3.5 min-w-0">
-                {/* 1행 — 구분·회차(좌) ↔ 결제 금액(우, 가장 강조) */}
-                <div className="flex items-center justify-between gap-3 min-w-0">
-                  <div className="flex items-baseline gap-1.5 min-w-0">
-                    <span
-                      className="font-cond font-semibold text-sm truncate"
-                      style={{ color: ev.registration_type === "new" ? "#4488ff" : "var(--ink-2)" }}
-                    >
-                      {ev.registration_type === "new" ? "신규" : "재등록"}
-                    </span>
-                    <span className="font-cond font-bold text-sm tabular-nums shrink-0" style={{ color: "var(--volt)" }}>
-                      +{ev.sessions_added}회
-                    </span>
-                    {!ev.reflects_total && (
-                      <span className="text-[10px] font-cond text-ink-4 shrink-0">(이력만)</span>
-                    )}
-                  </div>
-                  <span className="font-display tabular-nums leading-none shrink-0 whitespace-nowrap text-ink-0" style={{ fontSize: 19 }}>
-                    {ev.amount !== null ? `${ev.amount.toLocaleString()}원` : "금액 미입력"}
-                  </span>
-                </div>
-
-                {/* 2행 — 날짜·수단·정산상태(좌) ↔ 수강기간(우) */}
-                <div className="flex items-center justify-between gap-3 min-w-0 text-[11px] font-cond">
-                  <div className="flex items-center gap-1 min-w-0 flex-1 text-ink-3">
-                    <span className="tabular-nums shrink-0">{ev.event_date}</span>
-                    <span className="text-ink-4 shrink-0">·</span>
-                    <span className="truncate">{ev.payment_method ? PAYMENT_METHOD_LABEL[ev.payment_method] : "결제수단 미입력"}</span>
-                    <span className="text-ink-4 shrink-0">·</span>
-                    <span
-                      className="shrink-0"
-                      style={{ color: ev.settlement_status === "paid" ? "var(--ink-3)" : ev.settlement_status === "unpaid" ? "var(--warn)" : "var(--danger)" }}
-                    >
-                      {SETTLEMENT_STATUS_LABEL[ev.settlement_status]}
-                    </span>
-                  </div>
-                  <span className="text-ink-4 tabular-nums shrink-0 whitespace-nowrap">
-                    {ev.period_start || "시작일 미설정"} ~ {ev.period_end || "만료일 미설정"}
-                  </span>
-                </div>
-
-                {ev.memo && <p className="text-[11px] font-cond text-ink-4 italic leading-relaxed">{ev.memo}</p>}
-
-                {/* 하단 액션 — 아이콘 박스 대신 텍스트 액션으로 시선 분산을 줄인다 */}
-                <div className="flex items-center justify-end gap-4 pt-2 mt-0.5" style={{ borderTop: "1px solid rgba(255,255,255,0.05)" }}>
-                  <button
-                    onClick={() => openEdit(ev)}
-                    className="tap-haptic font-cond font-semibold text-[11px] leading-none text-ink-3 hover:text-ink-1"
-                  >
-                    수정
-                  </button>
-                  <button
-                    onClick={() => setDeletingEvent(ev)}
-                    className="tap-haptic font-cond font-semibold text-[11px] leading-none"
-                    style={{ color: "var(--danger)" }}
-                  >
-                    삭제
-                  </button>
-                </div>
+          {monthGroups.map((group, gi) => (
+            <div key={group.month} style={gi > 0 ? { borderTop: "1px solid rgba(255,255,255,0.08)" } : undefined}>
+              <div className="px-4 pt-3 pb-1">
+                <span className="text-[10px] font-cond font-bold text-ink-4 uppercase tracking-wider">
+                  {formatMonthLabel(group.month)}
+                </span>
               </div>
-            ))}
-          </div>
+              <div className="divide-y divide-white/[0.06]">
+                {group.events.map((ev) => (
+                  <div key={ev.id} className="flex flex-col gap-2 px-4 py-3.5 min-w-0">
+                    {/* 1행 — 결제일·구분·회차(좌) ↔ 결제 금액(우, 가장 강조) */}
+                    <div className="flex items-center justify-between gap-3 min-w-0">
+                      <div className="flex items-baseline gap-1.5 min-w-0">
+                        <span className="font-cond font-bold text-ink-1 text-sm tabular-nums shrink-0">
+                          {ev.event_date.slice(5).replace("-", "/")}
+                        </span>
+                        <span
+                          className="font-cond font-semibold text-sm truncate"
+                          style={{ color: ev.registration_type === "new" ? "#4488ff" : "var(--ink-2)" }}
+                        >
+                          {ev.registration_type === "new" ? "신규" : "재등록"}
+                        </span>
+                        <span className="font-cond font-bold text-sm tabular-nums shrink-0" style={{ color: "var(--volt)" }}>
+                          +{ev.sessions_added}회
+                        </span>
+                        {!ev.reflects_total && (
+                          <span className="text-[10px] font-cond text-ink-4 shrink-0">(이력만)</span>
+                        )}
+                      </div>
+                      <span className="font-display tabular-nums leading-none shrink-0 whitespace-nowrap text-ink-0" style={{ fontSize: 19 }}>
+                        {ev.amount !== null ? `${ev.amount.toLocaleString()}원` : "금액 미입력"}
+                      </span>
+                    </div>
+
+                    {/* 2행 — 결제 수단·정산상태(좌) ↔ 수강기간(우) */}
+                    <div className="flex items-center justify-between gap-3 min-w-0 text-[11px] font-cond">
+                      <div className="flex items-center gap-1 min-w-0 flex-1 text-ink-3">
+                        <span className="truncate">{ev.payment_method ? PAYMENT_METHOD_LABEL[ev.payment_method] : "결제수단 미입력"}</span>
+                        <span className="text-ink-4 shrink-0">·</span>
+                        <span
+                          className="shrink-0"
+                          style={{ color: ev.settlement_status === "paid" ? "var(--ink-3)" : ev.settlement_status === "unpaid" ? "var(--warn)" : "var(--danger)" }}
+                        >
+                          {SETTLEMENT_STATUS_LABEL[ev.settlement_status]}
+                        </span>
+                      </div>
+                      <span className="text-ink-4 tabular-nums shrink-0 whitespace-nowrap">
+                        {ev.period_start || "시작일 미설정"} ~ {ev.period_end || "만료일 미설정"}
+                      </span>
+                    </div>
+
+                    {ev.memo && <p className="text-[11px] font-cond text-ink-4 italic leading-relaxed">{ev.memo}</p>}
+
+                    {/* 하단 액션 — 아이콘 박스 대신 텍스트 액션으로 시선 분산을 줄인다 */}
+                    <div className="flex items-center justify-end gap-4 pt-2 mt-0.5" style={{ borderTop: "1px solid rgba(255,255,255,0.05)" }}>
+                      <button
+                        onClick={() => openEdit(ev)}
+                        className="tap-haptic font-cond font-semibold text-[11px] leading-none text-ink-3 hover:text-ink-1"
+                      >
+                        수정
+                      </button>
+                      <button
+                        onClick={() => setDeletingEvent(ev)}
+                        className="tap-haptic font-cond font-semibold text-[11px] leading-none"
+                        style={{ color: "var(--danger)" }}
+                      >
+                        삭제
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
         </div>
       )}
 
