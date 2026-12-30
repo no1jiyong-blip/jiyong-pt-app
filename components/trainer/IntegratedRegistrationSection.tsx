@@ -119,32 +119,32 @@ export function IntegratedRegistrationSection({ members, sessions, registrationE
           </div>
         </div>
 
-        {/* 신규 회원은 등록+첫 결제를 한 번에 — 기존 회원 결제·조정은 바로
-            아래 검색에서 회원을 선택하면 그 자리에서 작업 폼이 열린다 */}
-        <button
-          onClick={() => setShowNewMemberModal(true)}
-          className="tap-haptic flex items-center justify-center gap-1.5 rounded-xl py-3 font-cond font-bold text-sm bg-white/[0.04]"
-          style={{ color: "var(--volt)" }}
-        >
-          <Plus size={14} strokeWidth={3} />
-          신규 회원 등록
-        </button>
-
-        {/* 회원 검색·선택 */}
+        {/* 회원 검색 + 신규 회원 등록을 한 줄로 — 기존 회원 결제·조정은
+            검색에서 회원을 선택하면 그 자리에서 작업 폼이 열린다 */}
         <div className="flex flex-col gap-2">
-          <div className="flex items-center gap-2 rounded-xl px-3.5 bg-white/[0.04]" style={{ height: 44 }}>
-            <Search size={15} className="text-ink-3 shrink-0" />
-            <input
-              value={memberQuery}
-              onChange={(e) => { setMemberQuery(e.target.value); setSelectedMemberId(null); }}
-              placeholder="이름 또는 연락처로 회원 검색 — 선택하면 바로 결제·조정 폼이 열려요"
-              className="flex-1 bg-transparent outline-none font-cond text-sm text-ink-0 placeholder:text-ink-4"
-            />
-            {memberQuery && (
-              <button onClick={() => setMemberQuery("")} className="tap-haptic text-ink-4 hover:text-ink-1 shrink-0">
-                <XIcon size={14} />
-              </button>
-            )}
+          <div className="flex items-center gap-2">
+            <div className="flex-1 min-w-0 flex items-center gap-2 rounded-xl px-3.5 bg-white/[0.04]" style={{ height: 48 }}>
+              <Search size={15} className="text-ink-3 shrink-0" />
+              <input
+                value={memberQuery}
+                onChange={(e) => { setMemberQuery(e.target.value); setSelectedMemberId(null); }}
+                placeholder="이름 또는 연락처로 검색"
+                className="flex-1 min-w-0 bg-transparent outline-none font-cond text-sm text-ink-0 placeholder:text-ink-4"
+              />
+              {memberQuery && (
+                <button onClick={() => setMemberQuery("")} className="tap-haptic text-ink-4 hover:text-ink-1 shrink-0">
+                  <XIcon size={14} />
+                </button>
+              )}
+            </div>
+            <button
+              onClick={() => setShowNewMemberModal(true)}
+              className="tap-haptic shrink-0 flex items-center justify-center gap-1.5 rounded-xl px-4 font-cond font-bold text-sm bg-white/[0.04]"
+              style={{ color: "var(--volt)", height: 48 }}
+            >
+              <Plus size={14} strokeWidth={3} />
+              신규 회원
+            </button>
           </div>
 
           {!selectedMember && searchResults.length > 0 && (
@@ -213,7 +213,7 @@ export function IntegratedRegistrationSection({ members, sessions, registrationE
             최근 통합 정산 내역
           </h3>
         </div>
-        <div className="flex items-center gap-1.5 flex-wrap">
+        <div className="flex items-center gap-1.5 overflow-x-auto">
           {([
             ["all", "전체"],
             ["paid", "완료"],
@@ -225,7 +225,7 @@ export function IntegratedRegistrationSection({ members, sessions, registrationE
               <button
                 key={key}
                 onClick={() => setListFilter(key)}
-                className="tap-haptic rounded-full px-3 py-1.5 font-cond font-bold text-[11px] leading-none transition-colors"
+                className="tap-haptic shrink-0 whitespace-nowrap rounded-full px-3 py-1.5 font-cond font-bold text-[11px] leading-none transition-colors"
                 style={active ? { background: "var(--ink-0)", color: "var(--pt-0)" } : { background: "transparent", color: "var(--ink-3)" }}
               >
                 {label}
@@ -737,39 +737,59 @@ function SettlementRow({ event, memberName, onUpdate }: { event: RegistrationEve
   };
 
   return (
-    <div className="flex items-center justify-between gap-3 px-4 py-3">
-      <div className="flex flex-col gap-0.5 min-w-0">
-        <div className="flex items-center gap-1.5 min-w-0">
+    <div className="flex flex-col gap-1.5 px-4 py-3 min-w-0">
+      {/* 1행 — 회원명·구분·회차(좌상) ↔ 결제 금액(우상) */}
+      <div className="flex items-center justify-between gap-3 min-w-0">
+        <div className="flex items-baseline gap-1.5 min-w-0">
           <span className="font-cond font-bold text-sm text-ink-0 truncate">{memberName}</span>
-          <span className="text-[10px] font-cond text-ink-4 tabular-nums shrink-0">{event.event_date}</span>
+          <span className="font-cond text-ink-3 text-xs shrink-0">
+            {event.registration_type === "new" ? "신규" : "재등록"}
+          </span>
+          <span className="font-cond font-bold text-xs tabular-nums shrink-0" style={{ color: "var(--volt)" }}>
+            +{event.sessions_added}회
+          </span>
         </div>
-        <span className="text-[11px] font-cond text-ink-3 tabular-nums">
-          {event.registration_type === "new" ? "신규" : "재등록"} · {event.sessions_added}회
-          {event.amount != null && ` · ${event.amount.toLocaleString()}원`}
-          {event.payment_method && ` · ${PAYMENT_METHOD_LABEL[event.payment_method]}`}
+        <span className="font-display tabular-nums leading-none shrink-0 whitespace-nowrap text-ink-0" style={{ fontSize: 16 }}>
+          {event.amount != null ? `${event.amount.toLocaleString()}원` : "금액 미입력"}
         </span>
       </div>
-      <div className="flex items-center gap-1 shrink-0">
-        {updating && <Loader2 size={12} className="animate-spin text-ink-4 mr-1" />}
-        {(Object.keys(SETTLEMENT_STATUS_LABEL) as RegistrationEvent["settlement_status"][]).map((s) => (
-          <button
-            key={s}
-            onClick={() => changeStatus(s)}
-            disabled={updating}
-            className="tap-haptic px-2 py-1 rounded-md font-cond font-bold text-[10px] leading-none"
-            style={
-              event.settlement_status === s
-                ? s === "paid"
-                  ? { background: "rgba(211,255,82,0.12)", color: "var(--volt)" }
-                  : s === "unpaid"
-                  ? { background: "rgba(255,140,0,0.12)", color: "var(--warn)" }
-                  : { background: "rgba(255,59,59,0.12)", color: "var(--danger)" }
-                : { background: "rgba(255,255,255,0.04)", color: "var(--ink-4)" }
-            }
+
+      {/* 2행 — 날짜·수단·정산상태(좌하) ↔ 원탭 상태 변경(우하) */}
+      <div className="flex items-center justify-between gap-3 min-w-0">
+        <div className="flex items-center gap-1 min-w-0 text-[11px] font-cond text-ink-3">
+          <span className="tabular-nums shrink-0">{event.event_date}</span>
+          <span className="text-ink-4 shrink-0">·</span>
+          <span className="truncate">{event.payment_method ? PAYMENT_METHOD_LABEL[event.payment_method] : "결제수단 미입력"}</span>
+          <span className="text-ink-4 shrink-0">·</span>
+          <span
+            className="shrink-0"
+            style={{ color: event.settlement_status === "paid" ? "var(--ink-3)" : event.settlement_status === "unpaid" ? "var(--warn)" : "var(--danger)" }}
           >
-            {SETTLEMENT_STATUS_LABEL[s]}
-          </button>
-        ))}
+            {SETTLEMENT_STATUS_LABEL[event.settlement_status]}
+          </span>
+        </div>
+        <div className="flex items-center gap-1 shrink-0">
+          {updating && <Loader2 size={12} className="animate-spin text-ink-4 mr-1" />}
+          {(Object.keys(SETTLEMENT_STATUS_LABEL) as RegistrationEvent["settlement_status"][]).map((s) => (
+            <button
+              key={s}
+              onClick={() => changeStatus(s)}
+              disabled={updating}
+              className="tap-haptic px-2 py-1 rounded-md font-cond font-bold text-[10px] leading-none"
+              style={
+                event.settlement_status === s
+                  ? s === "paid"
+                    ? { background: "rgba(211,255,82,0.12)", color: "var(--volt)" }
+                    : s === "unpaid"
+                    ? { background: "rgba(255,140,0,0.12)", color: "var(--warn)" }
+                    : { background: "rgba(255,59,59,0.12)", color: "var(--danger)" }
+                  : { background: "rgba(255,255,255,0.04)", color: "var(--ink-4)" }
+              }
+            >
+              {SETTLEMENT_STATUS_LABEL[s]}
+            </button>
+          ))}
+        </div>
       </div>
     </div>
   );
