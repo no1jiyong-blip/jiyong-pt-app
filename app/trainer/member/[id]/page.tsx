@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import {
   ArrowLeft, Plus, Save, CheckCircle2, Check,
   Loader2, KeyRound, X as XIcon, ChevronLeft, ChevronRight,
-  Pencil, Trash2, Pause, Copy, Camera, ImagePlus, Undo2, NotebookPen,
+  Pencil, Trash2, Pause, Copy, Camera, ImagePlus, NotebookPen,
   Phone, MessageCircle, AlertTriangle,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
@@ -17,7 +17,7 @@ import type {
 import { getAge } from "@/lib/types";
 import { formatKoreanDate, getTodayISO, daysUntilISO, addDaysISO } from "@/lib/utils";
 import { parseMemo } from "@/lib/workoutMemo";
-import { calculateRemainingSessions, isSessionConsumingQuota } from "@/lib/sessionQuota";
+import { calculateRemainingSessions } from "@/lib/sessionQuota";
 import { buildKakaoMessage, recordCopiedNotification, type KakaoNotifyType } from "@/lib/kakaoNotify";
 import { uploadMemberStatusImage, getMemberStatusImageUrl, deleteMemberStatusImage } from "@/lib/statusImageStorage";
 import { toKoreanErrorMessage } from "@/lib/errorMessages";
@@ -1100,11 +1100,6 @@ function MemberCalendarSection({
   const today = getTodayISO();
   const [current, setCurrent] = useState(new Date());
   const [selectedDate, setSelectedDate] = useState(today);
-  const [showAdd, setShowAdd] = useState(false);
-  const [newTime, setNewTime] = useState("10:00");
-  const [newTitle, setNewTitle] = useState("");
-  const [savingSession, setSavingSession] = useState(false);
-  const [completingId, setCompletingId] = useState<string | null>(null);
 
   const [dayBefore, setDayBefore] = useState(member.notify_day_before);
   const [sameDayComplete, setSameDayComplete] = useState(member.notify_same_day_complete);
@@ -1187,57 +1182,16 @@ function MemberCalendarSection({
   const recentCompletedCount = sessions.filter((s) => s.status === "completed" && s.date >= fourWeeksAgo).length;
   const weeklyPace = (recentCompletedCount / 4).toFixed(1);
 
-  const addSession = async () => {
-    setSavingSession(true);
-    try {
-      const { data: existing } = await supabase
-        .from("sessions").select("session_number").eq("member_id", memberId)
-        .order("session_number", { ascending: false }).limit(1);
-      const nextNum = existing && existing.length > 0 ? (existing[0].session_number ?? 0) + 1 : 1;
-      const { error } = await supabase.from("sessions").insert({
-        member_id: memberId, date: selectedDate, time: newTime,
-        title: newTitle.trim() || null, status: "scheduled", session_number: nextNum,
-      });
-      if (error) { alert(`저장 실패: ${toKoreanErrorMessage(error)}`); return; }
-      setShowAdd(false);
-      setNewTitle("");
-      onUpdate();
-    } finally {
-      setSavingSession(false);
-    }
-  };
-
-  /* 출석 상태 변경(예정→완료/결석, 완료→되돌리기) — 스케줄 탭(RosterCard)과
-     동일하게 lib/sessionQuota.ts의 "완료·결석 둘 다 회차 소진" 기준을 쓴다.
-     상대적으로 +1/-1 하는 대신, 변경 후 상태를 반영한 세션 목록을 기준으로
-     소진 횟수를 처음부터 다시 계산해 저장한다 — 과거에 저장값이 실제 이력과
-     어긋나 있었더라도 상태를 바꿀 때마다 정답으로 자동 보정(자가 치유)된다 */
-  const updateStatus = async (session: Session, newStatus: "completed" | "cancelled" | "scheduled") => {
-    if (session.status === newStatus) return;
-    if (newStatus === "cancelled") {
-      const msg = isSessionConsumingQuota(session)
-        ? "결석 처리하시겠습니까?"
-        : "결석 처리하시겠습니까? 세션 1회가 차감됩니다.";
-      if (!confirm(msg)) return;
-    }
-    setCompletingId(session.id);
-    try {
-      const { error: sessionError } = await supabase.from("sessions").update({ status: newStatus }).eq("id", session.id);
-      if (sessionError) { alert(`저장 실패: ${toKoreanErrorMessage(sessionError)}`); return; }
-      const updatedSessions = sessions.map((s) => (s.id === session.id ? { ...s, status: newStatus } : s));
-      const { usedCount } = calculateRemainingSessions(member.total_sessions, updatedSessions);
-      const { error: memberError } = await supabase.from("members").update({ used_sessions: usedCount }).eq("id", member.id);
-      if (memberError) { alert(`회원 정보 반영 실패: ${toKoreanErrorMessage(memberError)}`); return; }
-      onUpdate();
-    } finally {
-      setCompletingId(null);
-    }
-  };
-
   // 운동일지 탭에서 이 회차를 바로 이어서 기록할 수 있도록 딥링크 —
   // /trainer가 마운트 시 쿼리를 읽어 해당 회원·세션으로 바로 진입한다
   const goToJournal = (sessionId: string) => {
     router.push(`/trainer?tab=journal&member=${memberId}&session=${sessionId}`);
+  };
+
+  // 출결 상태 변경·수업 추가는 이 화면에서 직접 하지 않고 스케줄 탭으로
+  // 안내만 한다 — 캘린더·출석 탭은 조회 중심으로 단순화
+  const goToSchedule = (dateISO: string) => {
+    router.push(`/trainer?tab=schedule&date=${dateISO}`);
   };
 
   const toggleNotify = async (key: "notify_day_before" | "notify_same_day_complete", next: boolean) => {
@@ -1389,7 +1343,7 @@ function MemberCalendarSection({
               return (
                 <button
                   key={iso}
-                  onClick={() => { setSelectedDate(iso); setShowAdd(false); }}
+                  onClick={() => setSelectedDate(iso)}
                   className="w-9 h-9 rounded-full mx-auto flex items-center justify-center font-cond font-bold text-sm transition-all relative leading-none"
                   style={{
                     // 선택 상태는 다른 선택 칩들과 같은 중립 대비(흰 배경 + 검정 글자)로
@@ -1421,143 +1375,92 @@ function MemberCalendarSection({
           </div>
         </div>
 
-        {/* 선택된 날짜 상세 — 출결 상태 + 운동 기록 요약 확인, 수업 추가·출석 처리.
-            카톡 알림 카드는 바로 아래 별도 카드로 분리돼 있다 */}
+        {/* 선택된 날짜 상세 — 조회 전용. 출결 변경·수업 추가는 스케줄 탭에서,
+            운동 기록 작성·수정은 운동일지 탭에서 처리하고 여기서는 바로가기만 제공한다 */}
         <div className="px-5 py-4 flex flex-col gap-3" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
           <div className="flex items-center justify-between gap-3">
             <p className="font-cond font-bold text-ink-0 text-sm leading-tight">{formatKoreanDate(selectedDate)}</p>
-            {selectedList.length === 0 && (
-              <button
-                onClick={() => setShowAdd((v) => !v)}
-                className="tap-haptic flex items-center gap-1 px-2.5 py-1.5 rounded-full font-cond font-bold text-[11px] leading-none shrink-0"
-                style={{ background: "rgba(211,255,82,0.1)", color: "var(--volt)", border: "1px solid var(--volt-glow-2)" }}
-              >
-                <Plus size={12} strokeWidth={3} />
-                {showAdd ? "취소" : "수업 추가"}
-              </button>
-            )}
+            <button
+              onClick={() => goToSchedule(selectedDate)}
+              className="tap-haptic shrink-0 font-cond font-bold text-[11px] leading-none text-ink-3 hover:text-ink-1 underline underline-offset-2"
+            >
+              스케줄에서 관리
+            </button>
           </div>
 
-          {showAdd && (
-            <div className="pt-card flex flex-col gap-3 anim-fade-slide" style={{ padding: 16 }}>
-              <div className="flex flex-col gap-2 min-w-0 overflow-hidden">
-                <label className="text-[9px] font-cond text-ink-3 uppercase leading-none">시간</label>
-                <Input
-                  type="time"
-                  value={newTime}
-                  onChange={(e) => setNewTime(e.target.value)}
-                  className="w-full"
-                  style={{ colorScheme: "dark" }}
-                />
-              </div>
-              <Input placeholder="수업 제목 (선택)" value={newTitle} onChange={(e) => setNewTitle(e.target.value)} />
-              <button onClick={addSession} disabled={savingSession} className="btn-volt" style={{ minHeight: 44 }}>
-                {savingSession ? "추가 중..." : "수업 추가"}
-              </button>
-            </div>
-          )}
-
-          {selectedList.length === 0 && !showAdd && (
-            <p className="text-ink-3 text-sm font-cond text-center py-3">예정된 수업이 없습니다</p>
-          )}
-
-          {selectedList.map((s) => {
-            const records = recordsBySession[s.id] ?? [];
-            return (
-              <div key={s.id} className="flex flex-col gap-2 rounded-xl p-3" style={{ background: "rgba(255,255,255,0.03)" }}>
-                <div className="flex items-center gap-2.5">
-                  {s.time && (
-                    <span className="font-cond text-ink-3 text-[11px] tabular-nums shrink-0">{s.time}</span>
-                  )}
-                  <p className="flex-1 min-w-0 text-sm font-cond font-semibold text-ink-0 truncate">
-                    {s.title || "제목 없음"}
-                  </p>
-                  <span
-                    className="px-1.5 py-0.5 rounded-md font-cond font-bold text-[9px] leading-none shrink-0"
-                    style={
-                      s.status === "completed"
-                        ? { background: "rgba(211,255,82,0.12)", color: "var(--volt)" }
-                        : s.status === "cancelled"
-                        ? { background: "rgba(255,59,59,0.12)", color: "var(--danger)" }
-                        : { background: "rgba(255,255,255,0.06)", color: "var(--ink-2)" }
-                    }
-                  >
-                    {s.status === "completed" ? "완료" : s.status === "cancelled" ? "결석·취소" : "예정"}
-                  </span>
-                  {s.status === "scheduled" ? (
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        onClick={() => updateStatus(s, "completed")}
-                        disabled={completingId === s.id}
-                        title="출석 완료"
-                        className="tap-haptic w-7 h-7 rounded-full flex items-center justify-center"
-                        style={{ background: "rgba(211,255,82,0.12)", color: "var(--volt)" }}
-                      >
-                        {completingId === s.id
-                          ? <Loader2 size={12} className="animate-spin" />
-                          : <Check size={13} strokeWidth={3} />}
-                      </button>
-                      <button
-                        onClick={() => updateStatus(s, "cancelled")}
-                        disabled={completingId === s.id}
-                        title="결석 처리"
-                        className="tap-haptic w-7 h-7 rounded-full flex items-center justify-center"
-                        style={{ background: "rgba(255,59,59,0.1)", color: "var(--danger)" }}
-                      >
-                        <XIcon size={13} strokeWidth={3} />
-                      </button>
-                    </div>
-                  ) : s.status === "completed" ? (
-                    <button
-                      onClick={() => updateStatus(s, "scheduled")}
-                      disabled={completingId === s.id}
-                      title="완료 취소"
-                      className="tap-haptic w-7 h-7 rounded-full flex items-center justify-center shrink-0 text-ink-3 hover:text-ink-1"
-                      style={{ background: "rgba(255,255,255,0.06)" }}
+          {selectedList.length === 0 ? (
+            <p className="text-ink-3 text-sm font-cond text-center py-3">등록된 수업이 없습니다</p>
+          ) : (
+            selectedList.map((s) => {
+              const records = recordsBySession[s.id] ?? [];
+              return (
+                <div key={s.id} className="flex flex-col gap-2 rounded-xl p-3" style={{ background: "rgba(255,255,255,0.03)" }}>
+                  <div className="flex items-center gap-2.5">
+                    <span className="font-cond text-ink-3 text-[11px] tabular-nums shrink-0">{s.time || "시간 미정"}</span>
+                    <p className="flex-1 min-w-0 text-sm font-cond font-semibold text-ink-0 truncate">
+                      {s.title || "PT 수업"}
+                    </p>
+                    <span
+                      className="px-1.5 py-0.5 rounded-md font-cond font-bold text-[9px] leading-none shrink-0"
+                      style={
+                        s.status === "completed"
+                          ? { background: "rgba(211,255,82,0.12)", color: "var(--volt)" }
+                          : s.status === "cancelled"
+                          ? { background: "rgba(255,59,59,0.12)", color: "var(--danger)" }
+                          : { background: "rgba(255,255,255,0.06)", color: "var(--ink-2)" }
+                      }
                     >
-                      {completingId === s.id
-                        ? <Loader2 size={12} className="animate-spin" />
-                        : <Undo2 size={12} />}
-                    </button>
-                  ) : (
-                    <XIcon size={14} className="text-ink-4 shrink-0" />
-                  )}
-                </div>
+                      {s.status === "completed" ? "완료" : s.status === "cancelled" ? "결석·취소" : "예정"}
+                    </span>
+                  </div>
 
-                {s.status === "completed" && (
-                  records.length > 0 ? (
-                    <div className="flex flex-col gap-1 pl-1">
-                      {records.map((r) => (
-                        <div key={r.id} className="flex items-center justify-between gap-3 text-xs">
-                          <span className="font-cond font-semibold text-ink-1 truncate">{r.exercise_name}</span>
-                          <span className="font-mono-num text-ink-3 tabular-nums shrink-0" style={{ fontSize: 11 }}>
-                            {r.weight ? `${r.weight}kg × ` : ""}{r.reps ?? 0}회 × {r.sets ?? 0}세트
-                          </span>
-                        </div>
-                      ))}
-                      {s.feedback && (
-                        <p className="text-[10px] font-cond text-ink-3 leading-relaxed mt-1">피드백: {s.feedback}</p>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="flex items-center justify-between gap-2 pl-1">
-                      <p className="text-[11px] font-cond" style={{ color: "var(--warn)" }}>
-                        운동 기록이 아직 없습니다
-                      </p>
+                  <div className="flex flex-col gap-1 pl-1">
+                    <span className="text-[9px] font-cond font-bold text-ink-4 uppercase tracking-wider leading-none">개인운동 기록</span>
+                    {s.status === "completed" && records.length > 0 ? (
+                      <div className="flex flex-col gap-1">
+                        {records.map((r) => (
+                          <div key={r.id} className="flex items-center justify-between gap-3 text-xs">
+                            <span className="font-cond font-semibold text-ink-1 truncate">{r.exercise_name}</span>
+                            <span className="font-mono-num text-ink-3 tabular-nums shrink-0" style={{ fontSize: 11 }}>
+                              {r.weight ? `${r.weight}kg × ` : ""}{r.reps ?? 0}회 × {r.sets ?? 0}세트
+                            </span>
+                          </div>
+                        ))}
+                        {s.feedback && (
+                          <p className="text-[10px] font-cond text-ink-3 leading-relaxed mt-1">피드백: {s.feedback}</p>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="text-[11px] font-cond text-ink-4">기록 없음</p>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-4 pt-2" style={{ borderTop: "1px solid rgba(255,255,255,0.05)" }}>
+                    <button
+                      onClick={() => goToSchedule(s.date)}
+                      className="tap-haptic font-cond font-bold text-[10px] leading-none text-ink-3 hover:text-ink-1 underline underline-offset-2"
+                    >
+                      스케줄에서 수정
+                    </button>
+                    {s.status === "completed" && (
                       <button
                         onClick={() => goToJournal(s.id)}
-                        className="tap-haptic flex items-center gap-1 px-2 py-1 rounded-lg font-cond font-bold text-[10px] leading-none shrink-0"
-                        style={{ background: "rgba(211,255,82,0.1)", color: "var(--volt)" }}
+                        className="tap-haptic flex items-center gap-1 font-cond font-bold text-[10px] leading-none"
+                        style={{ color: "var(--volt)" }}
                       >
                         <NotebookPen size={10} />
-                        운동일지 작성
+                        {records.length > 0 ? "일지 수정" : "일지 작성"}
                       </button>
-                    </div>
-                  )
-                )}
-              </div>
-            );
-          })}
+                    )}
+                  </div>
+                </div>
+              );
+            })
+          )}
+
+          <p className="text-[10px] font-cond text-ink-4 text-center leading-relaxed pt-1">
+            출결·취소 변경은 스케줄 탭에서 진행됩니다.
+          </p>
         </div>
       </div>
 
