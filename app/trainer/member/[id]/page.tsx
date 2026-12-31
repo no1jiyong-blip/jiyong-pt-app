@@ -22,6 +22,7 @@ import { buildKakaoMessage, recordCopiedNotification, type KakaoNotifyType } fro
 import { uploadMemberStatusImage, getMemberStatusImageUrl, deleteMemberStatusImage } from "@/lib/statusImageStorage";
 import { toKoreanErrorMessage } from "@/lib/errorMessages";
 import { PAYMENT_METHOD_LABEL, SETTLEMENT_STATUS_LABEL } from "@/lib/registrationLabels";
+import { MODAL_INPUT, modalCtaClass, modalCancelClass, modalDangerCtaClass, modalSegmentClass } from "@/lib/uiPresets";
 import { Input } from "@/components/ui/input";
 import { ResetMemberPasswordModal } from "@/components/trainer/ResetMemberPasswordModal";
 import { SessionEditModal } from "@/components/trainer/SessionEditModal";
@@ -681,12 +682,7 @@ function RegistrationHistorySection({
               <button
                 key={k}
                 onClick={() => setKind(k)}
-                className="tap-haptic flex-1 py-2 rounded-xl font-cond font-bold text-xs"
-                style={
-                  kind === k
-                    ? { background: "var(--volt)", color: "#000" }
-                    : { background: "var(--pt-3)", border: "1px solid var(--pt-5)", color: "var(--ink-2)" }
-                }
+                className={modalSegmentClass(kind === k, "tap-haptic flex-1 py-2 rounded-xl font-cond font-bold text-xs")}
               >
                 {k === "new" ? "신규 등록" : "재등록"}
               </button>
@@ -696,7 +692,7 @@ function RegistrationHistorySection({
           <div className="grid grid-cols-2 gap-3">
             <div className="flex flex-col gap-2 min-w-0">
               <label className="text-[9px] font-cond text-ink-3 uppercase leading-none">결제일</label>
-              <DateField value={paymentDate} onChange={setPaymentDate} placeholder="결제일 선택" />
+              <DateField value={paymentDate} onChange={setPaymentDate} placeholder="결제일 선택" className={MODAL_INPUT} />
             </div>
             <div className="flex flex-col gap-2 min-w-0">
               <label className="text-[9px] font-cond text-ink-3 uppercase leading-none">추가 회차</label>
@@ -705,7 +701,7 @@ function RegistrationHistorySection({
                 inputMode="numeric"
                 value={sessionsAdded}
                 onChange={(e) => setSessionsAdded(e.target.value)}
-                className="pt-input text-center"
+                className={`pt-input text-center ${MODAL_INPUT}`}
                 style={{ fontSize: 18 }}
               />
             </div>
@@ -720,7 +716,7 @@ function RegistrationHistorySection({
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
                 placeholder="예: 600000"
-                className="pt-input text-center"
+                className={`pt-input text-center ${MODAL_INPUT}`}
                 style={{ fontSize: 16 }}
               />
             </div>
@@ -729,7 +725,7 @@ function RegistrationHistorySection({
               <select
                 value={paymentMethod}
                 onChange={(e) => setPaymentMethod(e.target.value as NonNullable<RegistrationEvent["payment_method"]>)}
-                className="pt-input"
+                className={`pt-input ${MODAL_INPUT}`}
                 style={{ colorScheme: "dark" }}
               >
                 {(Object.keys(PAYMENT_METHOD_LABEL) as (keyof typeof PAYMENT_METHOD_LABEL)[]).map((key) => (
@@ -746,14 +742,7 @@ function RegistrationHistorySection({
                 <button
                   key={s}
                   onClick={() => setSettlementStatus(s)}
-                  className="tap-haptic flex-1 py-2 rounded-xl font-cond font-bold text-xs"
-                  style={
-                    settlementStatus === s
-                      ? s === "refunded"
-                        ? { background: "rgba(255,59,59,0.15)", color: "var(--danger)", border: "1px solid rgba(255,59,59,0.35)" }
-                        : { background: "var(--volt)", color: "#000" }
-                      : { background: "var(--pt-3)", border: "1px solid var(--pt-5)", color: "var(--ink-2)" }
-                  }
+                  className={modalSegmentClass(settlementStatus === s, "tap-haptic flex-1 py-2 rounded-xl font-cond font-bold text-xs")}
                 >
                   {SETTLEMENT_STATUS_LABEL[s]}
                 </button>
@@ -766,7 +755,7 @@ function RegistrationHistorySection({
               type="checkbox"
               checked={reflectsTotal}
               onChange={(e) => setReflectsTotal(e.target.checked)}
-              className="mt-0.5 w-4 h-4 accent-[var(--volt)] shrink-0"
+              className="mt-0.5 w-4 h-4 accent-white shrink-0"
             />
             <span>
               총 등록 회차에 반영{editingEvent ? "" : "·수강기간도 함께 갱신"}
@@ -803,8 +792,7 @@ function RegistrationHistorySection({
           <button
             onClick={editingEvent ? saveEdit : addRegistration}
             disabled={saving}
-            className="btn-volt"
-            style={{ minHeight: 48 }}
+            className={modalCtaClass(saving, "w-full")}
           >
             {saving ? "저장 중..." : editingEvent ? "수정 완료" : "등록 이력 추가"}
           </button>
@@ -953,20 +941,10 @@ function RegistrationHistorySection({
               결제가 취소·환불된 경우라면 이력을 지우기보다 "수정"에서 정산 상태를 <b className="text-ink-2">환불</b>로 바꿔 기록을 남겨두는 걸 권장합니다. 삭제는 입력 실수 등으로 이력 자체가 잘못됐을 때만 사용하세요.
             </p>
             <div className="grid grid-cols-2 gap-3 pt-1">
-              <button
-                onClick={() => setDeletingEvent(null)}
-                disabled={deleting}
-                className="btn-ghost"
-                style={{ minHeight: 48 }}
-              >
+              <button onClick={() => setDeletingEvent(null)} disabled={deleting} className={modalCancelClass()}>
                 취소
               </button>
-              <button
-                onClick={confirmDelete}
-                disabled={deleting}
-                className="tap-haptic rounded-xl font-cond font-bold text-sm"
-                style={{ minHeight: 48, background: "rgba(255,59,59,0.14)", color: "var(--danger)", border: "1px solid rgba(255,59,59,0.35)" }}
-              >
+              <button onClick={confirmDelete} disabled={deleting} className={modalDangerCtaClass(deleting)}>
                 {deleting ? "삭제 중..." : "삭제"}
               </button>
             </div>
@@ -1121,10 +1099,7 @@ function HoldModal({
       className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/85 backdrop-blur-sm"
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
-      <div
-        className="w-full md:max-w-md bg-pt-3 anim-fade-slide flex flex-col gap-5 p-7 safe-pb"
-        style={{ border: "1px solid var(--volt-glow-2)", borderRadius: "24px 24px 0 0" }}
-      >
+      <div className="w-full md:max-w-md bg-pt-3 anim-fade-slide flex flex-col gap-5 p-7 safe-pb rounded-3xl">
         <div className="flex items-center justify-between gap-3">
           <h3 className="font-display text-2xl text-ink-0 tracking-wider leading-none">홀딩 · 기간 변경</h3>
           <button
@@ -1135,7 +1110,7 @@ function HoldModal({
           </button>
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex items-center gap-1.5 rounded-xl p-1 bg-white/[0.04]">
           {([
             { key: "extend" as const, label: "연장 일수로" },
             { key: "direct" as const, label: "날짜 직접 입력" },
@@ -1143,12 +1118,7 @@ function HoldModal({
             <button
               key={m.key}
               onClick={() => setMode(m.key)}
-              className="tap-haptic flex-1 py-2 rounded-xl font-cond font-bold text-xs"
-              style={
-                mode === m.key
-                  ? { background: "var(--volt)", color: "#000" }
-                  : { background: "var(--pt-4)", border: "1px solid var(--pt-5)", color: "var(--ink-2)" }
-              }
+              className={modalSegmentClass(mode === m.key, "tap-haptic flex-1 rounded-lg py-2 font-cond font-bold text-xs")}
             >
               {m.label}
             </button>
@@ -1166,7 +1136,7 @@ function HoldModal({
               inputMode="numeric"
               value={extendDays}
               onChange={(e) => setExtendDays(e.target.value)}
-              className="pt-input text-center font-display"
+              className={`pt-input text-center font-display ${MODAL_INPUT}`}
               style={{ fontSize: 24 }}
             />
           </div>
@@ -1174,11 +1144,11 @@ function HoldModal({
           <div className="grid grid-cols-2 gap-3">
             <div className="flex flex-col gap-2 min-w-0">
               <label className="text-[9px] font-cond text-ink-3 uppercase leading-none">시작일</label>
-              <DateField value={directStart} onChange={setDirectStart} placeholder="시작일 선택" />
+              <DateField value={directStart} onChange={setDirectStart} placeholder="시작일 선택" className={MODAL_INPUT} />
             </div>
             <div className="flex flex-col gap-2 min-w-0">
               <label className="text-[9px] font-cond text-ink-3 uppercase leading-none">만료일</label>
-              <DateField value={directEnd} onChange={setDirectEnd} placeholder="만료일 선택" />
+              <DateField value={directEnd} onChange={setDirectEnd} placeholder="만료일 선택" className={MODAL_INPUT} />
             </div>
           </div>
         )}
@@ -1189,10 +1159,11 @@ function HoldModal({
             placeholder="예: 부상으로 2주 홀딩, 시작일 입력 실수 정정"
             value={reason}
             onChange={(e) => setReason(e.target.value)}
+            className={MODAL_INPUT}
           />
         </div>
 
-        <button onClick={save} disabled={saving} className="btn-volt" style={{ minHeight: 48 }}>
+        <button onClick={save} disabled={saving} className={modalCtaClass(saving)}>
           <Save size={14} />
           {saving ? "저장 중..." : "저장"}
         </button>

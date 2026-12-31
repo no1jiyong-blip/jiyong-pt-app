@@ -11,6 +11,7 @@ import { toKoreanErrorMessage } from "@/lib/errorMessages";
 import { PAYMENT_METHOD_LABEL, SETTLEMENT_STATUS_LABEL } from "@/lib/registrationLabels";
 import { Input } from "@/components/ui/input";
 import { DateField } from "@/components/trainer/DateField";
+import { MODAL_INPUT, modalCtaClass } from "@/lib/uiPresets";
 
 interface Props {
   members: Member[];
@@ -27,17 +28,9 @@ type AdjustMode = "hold" | "count";
 type HoldMode = "extend" | "direct";
 type SettlementFilter = "all" | RegistrationEvent["settlement_status"];
 
-// 폼 내부 인풋 공통 — 토스 스타일로 테두리 없이 배경 명도 차이만으로 구분
-const FLAT_INPUT = "!border-0 !rounded-xl !bg-white/[0.04]";
-
-// 저장 CTA 공통 — 등록·결제/재등록/홀딩/회차조정 전부 같은 그린 그라데이션으로
-// 통일한다. extra로 w-full 등 레이아웃별 차이만 덧붙인다
-const ctaClass = (saving: boolean, extra = "") =>
-  `tap-haptic h-[52px] rounded-2xl font-cond font-semibold text-[15px] flex items-center justify-center gap-2 transition-opacity ${extra} ${
-    saving
-      ? "bg-white/[0.08] text-neutral-500 shadow-none"
-      : "bg-gradient-to-b from-[#2FD172] to-[#169C53] text-white shadow-[0_8px_24px_rgba(22,156,83,0.28)]"
-  }`;
+// 앱 전역 모달 프리셋(lib/uiPresets)을 이 파일 기존 코드가 쓰던 이름 그대로 재사용
+const FLAT_INPUT = MODAL_INPUT;
+const ctaClass = modalCtaClass;
 
 /* [통합 등록·정산] 화면 — 회원 상세를 거치지 않고 이 한 화면에서 회원을 검색해
    바로 등록·결제·홀딩·회차 조정을 연속 처리한다. DB 저장 로직은 회원 상세의
@@ -1260,12 +1253,9 @@ function NewMemberWithPaymentModal({ onClose, onSaved }: { onClose: () => void; 
                   key={key}
                   type="button"
                   onClick={() => setProgramTrack(key)}
-                  className="tap-haptic flex-1 rounded-xl py-2.5 font-cond font-bold text-sm transition-colors"
-                  style={
-                    active
-                      ? { background: "rgba(211,255,82,0.14)", color: "var(--volt)" }
-                      : { background: "rgba(255,255,255,0.04)", color: "var(--ink-3)" }
-                  }
+                  className={`tap-haptic flex-1 rounded-xl py-2.5 font-cond font-bold text-sm transition-colors ${
+                    active ? "bg-white/[0.12] text-white" : "bg-white/[0.04] text-neutral-400"
+                  }`}
                 >
                   {label}
                 </button>
@@ -1286,12 +1276,9 @@ function NewMemberWithPaymentModal({ onClose, onSaved }: { onClose: () => void; 
                   key={n}
                   type="button"
                   onClick={() => setTotalSessions(String(n))}
-                  className="tap-haptic px-2 py-1 rounded-md font-cond font-bold text-[10px] leading-none transition-colors"
-                  style={
-                    totalSessions === String(n)
-                      ? { background: "rgba(211,255,82,0.14)", color: "var(--volt)" }
-                      : { background: "rgba(255,255,255,0.04)", color: "var(--ink-3)" }
-                  }
+                  className={`tap-haptic px-2 py-1 rounded-md font-cond font-bold text-[10px] leading-none transition-colors ${
+                    totalSessions === String(n) ? "bg-white/[0.12] text-white" : "bg-white/[0.04] text-neutral-400"
+                  }`}
                 >
                   {n}회
                 </button>
@@ -1404,12 +1391,9 @@ function NewMemberWithPaymentModal({ onClose, onSaved }: { onClose: () => void; 
                   key={s}
                   type="button"
                   onClick={() => setSettlementStatus(s)}
-                  className="tap-haptic rounded-xl py-2 font-cond font-bold text-xs"
-                  style={
-                    settlementStatus === s
-                      ? { background: "rgba(211,255,82,0.14)", color: "var(--volt)" }
-                      : { background: "transparent", color: "var(--ink-3)" }
-                  }
+                  className={`tap-haptic rounded-xl py-2 font-cond font-bold text-xs ${
+                    settlementStatus === s ? "bg-white/[0.12] text-white" : "text-neutral-400"
+                  }`}
                 >
                   {SETTLEMENT_STATUS_LABEL[s]}
                 </button>
@@ -1425,21 +1409,13 @@ function NewMemberWithPaymentModal({ onClose, onSaved }: { onClose: () => void; 
         )}
 
         <div className="grid grid-cols-2 gap-3 pt-2">
-          <button
-            onClick={save}
-            disabled={saving}
-            className={`tap-haptic h-[52px] rounded-2xl font-cond font-semibold text-[15px] flex items-center justify-center gap-2 transition-opacity ${
-              saving
-                ? "bg-white/10 text-neutral-500"
-                : "bg-gradient-to-b from-white to-neutral-200 text-[#111111] shadow-[0_8px_24px_rgba(255,255,255,0.08)]"
-            }`}
-          >
+          <button onClick={save} disabled={saving} className={ctaClass(saving)}>
             {saving && <Loader2 size={15} className="animate-spin" />}
             {saveLabel}
           </button>
           <button
             onClick={onClose}
-            className="tap-haptic h-[52px] rounded-2xl font-cond font-semibold text-[15px] bg-white/[0.06] text-neutral-300 border border-white/10"
+            className="tap-haptic h-[52px] rounded-2xl font-cond font-semibold text-[15px] bg-white/[0.06] text-neutral-300"
           >
             취소
           </button>

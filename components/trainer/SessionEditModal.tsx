@@ -5,6 +5,7 @@ import { Zap, Save, Loader2, AlertTriangle, X as XIcon } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import type { Member } from "@/lib/types";
 import { toKoreanErrorMessage } from "@/lib/errorMessages";
+import { MODAL_INPUT, modalCtaClass } from "@/lib/uiPresets";
 
 interface Props {
   member: Member;
@@ -95,10 +96,7 @@ export function SessionEditModal({ member, onClose, onSaved }: Props) {
       className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/85 backdrop-blur-sm"
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
-      <div
-        className="w-full md:max-w-md bg-pt-3 anim-fade-slide flex flex-col gap-5 p-7 safe-pb"
-        style={{ border: "1px solid var(--volt-glow-2)", borderRadius: "24px 24px 0 0" }}
-      >
+      <div className="w-full md:max-w-md bg-pt-3 anim-fade-slide flex flex-col gap-5 p-7 safe-pb rounded-3xl">
         <div className="flex items-center justify-between gap-3">
           <h3 className="font-display text-2xl text-ink-0 tracking-wider leading-none">
             세션 수정
@@ -152,7 +150,7 @@ export function SessionEditModal({ member, onClose, onSaved }: Props) {
                 inputMode="numeric"
                 value={totalSessions}
                 onChange={(e) => setTotalSessions(Number(e.target.value))}
-                className="pt-input text-center font-display"
+                className={`pt-input text-center font-display ${MODAL_INPUT}`}
                 style={{ fontSize: 24 }}
               />
             </div>
@@ -163,7 +161,7 @@ export function SessionEditModal({ member, onClose, onSaved }: Props) {
                 inputMode="numeric"
                 value={usedSessions}
                 onChange={(e) => setUsedSessions(Number(e.target.value))}
-                className="pt-input text-center font-display"
+                className={`pt-input text-center font-display ${MODAL_INPUT}`}
                 style={{ fontSize: 24 }}
               />
             </div>
@@ -188,16 +186,11 @@ export function SessionEditModal({ member, onClose, onSaved }: Props) {
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               placeholder="예: 입력 실수 정정, 이벤트 보너스 1회 지급"
-              className="pt-input"
+              className={`pt-input ${MODAL_INPUT}`}
             />
           </div>
 
-          <button
-            onClick={saveSessionCounts}
-            disabled={saving}
-            className="btn-volt"
-            style={{ minHeight: 48 }}
-          >
+          <button onClick={saveSessionCounts} disabled={saving} className={modalCtaClass(saving)}>
             <Save size={14} />
             {saving ? "저장 중..." : savedFlash ? "✓ 저장됨!" : "세션 수 저장"}
           </button>

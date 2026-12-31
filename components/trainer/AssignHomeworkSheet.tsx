@@ -6,6 +6,7 @@ import { supabase } from "@/lib/supabase";
 import type { Member } from "@/lib/types";
 import { getWeekStartISO } from "@/lib/utils";
 import { HOMEWORK_TEMPLATES, formatTemplateContent } from "@/lib/homeworkTemplates";
+import { modalCtaClass, modalCancelClass } from "@/lib/uiPresets";
 
 interface Props {
   memberId: string;
@@ -68,10 +69,7 @@ export function AssignHomeworkSheet({ memberId, programTrack, onClose, onAssigne
       className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/85 backdrop-blur-sm"
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
-      <div
-        className="w-full md:max-w-md bg-pt-3 anim-fade-slide flex flex-col gap-5 p-7 safe-pb"
-        style={{ border: "1px solid var(--volt-glow-2)", borderRadius: "24px 24px 0 0" }}
-      >
+      <div className="w-full md:max-w-md bg-pt-3 anim-fade-slide flex flex-col gap-5 p-7 safe-pb rounded-3xl">
         <div className="flex flex-col gap-1.5">
           <p className="text-[10px] font-cond font-bold text-volt uppercase tracking-wider leading-none">
             출석완료 · 다음 단계
@@ -102,16 +100,12 @@ export function AssignHomeworkSheet({ memberId, programTrack, onClose, onAssigne
                   disabled={alreadyAssigned}
                   onClick={() => toggle(content)}
                   className="tap-haptic flex items-center gap-3 px-4 py-3 rounded-xl text-left transition-colors disabled:opacity-40"
-                  style={
-                    active
-                      ? { background: "rgba(211,255,82,0.1)", border: "1px solid var(--volt-glow-2)" }
-                      : { background: "rgba(255,255,255,0.03)", border: "1px solid var(--pt-5)" }
-                  }
+                  style={active ? { background: "rgba(255,255,255,0.12)" } : { background: "rgba(255,255,255,0.03)" }}
                 >
                   <span
                     className="w-5 h-5 rounded-md flex items-center justify-center shrink-0"
                     style={{
-                      background: active ? "var(--volt)" : "transparent",
+                      background: active ? "#fff" : "transparent",
                       border: active ? "none" : "1.5px solid var(--pt-6)",
                     }}
                   >
@@ -132,15 +126,10 @@ export function AssignHomeworkSheet({ memberId, programTrack, onClose, onAssigne
         </div>
 
         <div className="grid grid-cols-2 gap-3 pt-1">
-          <button
-            onClick={assign}
-            disabled={saving}
-            className="btn-volt"
-            style={{ minHeight: 52 }}
-          >
+          <button onClick={assign} disabled={saving} className={modalCtaClass(saving)}>
             {saving ? "배정 중..." : selected.size > 0 ? `${selected.size}개 배정하기` : "건너뛰기"}
           </button>
-          <button onClick={onClose} className="btn-ghost" style={{ minHeight: 52 }}>
+          <button onClick={onClose} className={modalCancelClass()}>
             닫기
           </button>
         </div>

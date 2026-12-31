@@ -5,6 +5,7 @@ import { Shuffle } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { Input } from "@/components/ui/input";
 import { toKoreanErrorMessage } from "@/lib/errorMessages";
+import { MODAL_INPUT, modalCtaClass, modalCancelClass } from "@/lib/uiPresets";
 
 export function ResetMemberPasswordModal({
   memberId,
@@ -68,13 +69,7 @@ export function ResetMemberPasswordModal({
       className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/85 backdrop-blur-sm"
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
-      <div
-        className="w-full md:max-w-md bg-pt-3 anim-fade-slide flex flex-col gap-5 p-7 safe-pb"
-        style={{
-          border: "1px solid var(--volt-glow-2)",
-          borderRadius: "24px 24px 0 0",
-        }}
-      >
+      <div className="w-full md:max-w-md bg-pt-3 anim-fade-slide flex flex-col gap-5 p-7 safe-pb rounded-3xl">
         <h3 className="font-display text-2xl text-ink-0 tracking-wider leading-none">
           {memberName}님 비밀번호 재설정
         </h3>
@@ -84,7 +79,7 @@ export function ResetMemberPasswordModal({
             <p className="text-sm text-ink-1 font-cond leading-relaxed">
               비밀번호가 변경되었습니다. 회원에게 새 비밀번호를 전달해주세요.
             </p>
-            <button onClick={onClose} className="btn-volt" style={{ minHeight: 56 }}>
+            <button onClick={onClose} className={modalCtaClass(false)}>
               확인
             </button>
           </>
@@ -100,6 +95,7 @@ export function ResetMemberPasswordModal({
                 onChange={(e) => setNewPassword(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && save()}
                 autoFocus
+                className={MODAL_INPUT}
               />
               <div className="flex items-center justify-between gap-2">
                 <p className="text-[10px] font-cond text-ink-4 leading-none">최소 6자 이상</p>
@@ -121,15 +117,10 @@ export function ResetMemberPasswordModal({
             )}
 
             <div className="grid grid-cols-2 gap-3 pt-2">
-              <button
-                onClick={save}
-                disabled={saving}
-                className="btn-volt"
-                style={{ minHeight: 56 }}
-              >
+              <button onClick={save} disabled={saving} className={modalCtaClass(saving)}>
                 {saving ? "변경 중..." : "변경"}
               </button>
-              <button onClick={onClose} className="btn-ghost" style={{ minHeight: 56 }}>
+              <button onClick={onClose} className={modalCancelClass()}>
                 취소
               </button>
             </div>

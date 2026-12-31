@@ -4,15 +4,12 @@ import { useState } from "react";
 import { changePassword } from "@/lib/auth";
 import { Input } from "@/components/ui/input";
 import { toKoreanErrorMessage } from "@/lib/errorMessages";
+import { MODAL_INPUT, modalCtaClass, modalCancelClass } from "@/lib/uiPresets";
 
-// 토스 스타일 다크 서페이스 입력 필드 — 전역 .pt-input의 56px 높이/포커스 글로우 대신
-// 차분한 #1A1A1A 박스로 통일(새 수업 일정/운동일지 모달과 동일한 패턴)
+// 앱 전역 모달 인풋(MODAL_INPUT)에 이 모달만의 44px 컴팩트 높이를 얹는다
 const FIELD_STYLE: React.CSSProperties = {
   minHeight: 0,
   height: 44,
-  borderRadius: 12,
-  border: "1px solid rgba(255,255,255,0.08)",
-  background: "#1A1A1A",
   padding: "0 14px",
   lineHeight: "44px",
 };
@@ -56,10 +53,7 @@ export function ChangePasswordModal({ onClose }: { onClose: () => void }) {
       style={{ background: "rgba(0,0,0,0.7)", backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)" }}
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
-      <div
-        className="w-full max-w-md rounded-2xl p-6 flex flex-col gap-5 anim-fade-slide"
-        style={{ background: "#141414", border: "1px solid rgba(255,255,255,0.08)" }}
-      >
+      <div className="w-full max-w-md bg-pt-3 rounded-3xl p-6 flex flex-col gap-5 anim-fade-slide">
         <h3 className="font-display text-2xl text-ink-0 tracking-wider leading-none">
           비밀번호 변경
         </h3>
@@ -69,11 +63,7 @@ export function ChangePasswordModal({ onClose }: { onClose: () => void }) {
             <p className="text-sm text-ink-1 font-cond leading-relaxed">
               비밀번호가 변경되었습니다. 다음 로그인부터 새 비밀번호를 사용해주세요.
             </p>
-            <button
-              onClick={onClose}
-              className="tap-haptic font-cond font-bold"
-              style={{ minHeight: 44, borderRadius: 12, background: "var(--pt-5)", color: "var(--volt)" }}
-            >
+            <button onClick={onClose} className={modalCtaClass(false, "h-[44px]")}>
               확인
             </button>
           </>
@@ -88,7 +78,7 @@ export function ChangePasswordModal({ onClose }: { onClose: () => void }) {
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 autoFocus
-                className="pt-input-slim w-full"
+                className={`pt-input-slim w-full ${MODAL_INPUT}`}
                 style={FIELD_STYLE}
               />
               <p className="text-[10px] font-cond text-ink-4 leading-none">최소 6자 이상</p>
@@ -102,7 +92,7 @@ export function ChangePasswordModal({ onClose }: { onClose: () => void }) {
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && save()}
-                className="pt-input-slim w-full"
+                className={`pt-input-slim w-full ${MODAL_INPUT}`}
                 style={FIELD_STYLE}
               />
             </div>
@@ -114,15 +104,10 @@ export function ChangePasswordModal({ onClose }: { onClose: () => void }) {
             )}
 
             <div className="grid grid-cols-2 gap-2.5 pt-1">
-              <button
-                onClick={save}
-                disabled={saving}
-                className="tap-haptic font-cond font-bold disabled:opacity-40"
-                style={{ minHeight: 44, borderRadius: 12, background: "var(--pt-5)", color: "var(--volt)" }}
-              >
+              <button onClick={save} disabled={saving} className={modalCtaClass(saving, "h-[44px]")}>
                 {saving ? "변경 중..." : "변경"}
               </button>
-              <button onClick={onClose} className="btn-ghost" style={{ minHeight: 44 }}>
+              <button onClick={onClose} className={modalCancelClass("h-[44px]")}>
                 취소
               </button>
             </div>

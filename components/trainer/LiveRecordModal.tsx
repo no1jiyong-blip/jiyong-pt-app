@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { ExerciseProgramList, type ExerciseSetRow } from "@/components/trainer/ExerciseProgramList";
 import { CompactNoteField } from "@/components/trainer/CompactNoteField";
 import { insertExerciseRecordsWithFallback } from "@/lib/exerciseRecords";
+import { modalCtaClass } from "@/lib/uiPresets";
 
 /* "edit": 이미 존재하는 회차를 수정 — 저장 즉시 해당 session row를 업데이트.
    "draft": 아직 DB에 아무 것도 생성하지 않은 새 운동일지 — "저장"을 눌러야만
@@ -34,14 +35,15 @@ interface Props {
   onSaved: () => void;
 }
 
-// 전역 .pt-input(보더+min-height 56px+포커스 글로우)을 완전히 덮어써 슬림한 rounded-xl 입력란으로 —
+// 전역 .pt-input(보더+min-height 56px+포커스 글로우)을 완전히 덮어써 앱 전역 모달
+// 인풋(MODAL_INPUT)과 같은 무테 톤의 슬림한 rounded-xl 입력란으로 —
 // "운동 프로그램 제목"/"다음 수업 포커스" 입력란에서 공용으로 쓴다
 const SLIM_INPUT_STYLE: React.CSSProperties = {
   minHeight: 0,
   height: 40,
   borderRadius: 12,
   border: "none",
-  background: "var(--pt-4)",
+  background: "rgba(255,255,255,0.04)",
   padding: "0 14px",
   lineHeight: "40px",
   boxShadow: "none",
@@ -330,7 +332,7 @@ export function LiveRecordModal({
                       value={draftDate}
                       onChange={(e) => setDraftDate(e.target.value)}
                       className="pt-input-slim w-full min-w-0 max-w-full overflow-hidden appearance-none"
-                      style={{ ...SLIM_INPUT_STYLE, border: "1px solid rgba(255,255,255,0.08)", colorScheme: "dark" }}
+                      style={{ ...SLIM_INPUT_STYLE, colorScheme: "dark" }}
                     />
                   </Field>
                 </div>
@@ -342,7 +344,7 @@ export function LiveRecordModal({
                       value={time}
                       onChange={(e) => setTime(e.target.value)}
                       className="pt-input-slim w-full min-w-0 max-w-full overflow-hidden appearance-none"
-                      style={{ ...SLIM_INPUT_STYLE, border: "1px solid rgba(255,255,255,0.08)", colorScheme: "dark" }}
+                      style={{ ...SLIM_INPUT_STYLE, colorScheme: "dark" }}
                     />
                   </Field>
                 </div>
@@ -420,18 +422,7 @@ export function LiveRecordModal({
               paddingBottom: "calc(16px + env(safe-area-inset-bottom))",
             }}
           >
-            <button
-              onClick={save}
-              disabled={saving}
-              className="tap-haptic font-display tracking-wider w-full"
-              style={{
-                minHeight: 50,
-                fontSize: 15,
-                borderRadius: 12,
-                background: "var(--pt-5)",
-                color: "var(--volt)",
-              }}
-            >
+            <button onClick={save} disabled={saving} className={modalCtaClass(saving, "w-full font-display tracking-wider")}>
               {saving ? "저장 중..." : isFutureSession ? "예정으로 저장" : "저장"}
             </button>
           </div>
