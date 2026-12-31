@@ -184,7 +184,7 @@ export function IntegratedRegistrationSection({ members, sessions, registrationE
             </button>
           </div>
           <div className="flex flex-col items-center gap-1">
-            <span className="font-display tabular-nums leading-none" style={{ fontSize: 28, color: "var(--volt)" }}>
+            <span className="font-display tabular-nums leading-none text-white" style={{ fontSize: 28 }}>
               {monthPaidTotal.toLocaleString()}원
             </span>
             <span className="text-[11px] font-cond text-ink-4 leading-none tabular-nums">
@@ -659,7 +659,7 @@ function RegisterForm({ member, onSaved }: { member: Member; onSaved: (msg: stri
       </div>
 
       <label className="flex items-center gap-2 cursor-pointer">
-        <input type="checkbox" checked={reflectsTotal} onChange={(e) => setReflectsTotal(e.target.checked)} className="w-4 h-4" />
+        <input type="checkbox" checked={reflectsTotal} onChange={(e) => setReflectsTotal(e.target.checked)} className="w-4 h-4 accent-white" />
         <span className="text-xs font-cond text-ink-2">총 회차에 반영·수강기간도 함께 갱신</span>
       </label>
       {!reflectsTotal && (
@@ -687,8 +687,11 @@ function RegisterForm({ member, onSaved }: { member: Member; onSaved: (msg: stri
       <button
         onClick={save}
         disabled={saving}
-        className="tap-haptic w-full h-[52px] rounded-2xl font-cond font-semibold text-[15px] flex items-center justify-center gap-2 transition-opacity disabled:opacity-50"
-        style={{ background: "var(--volt)", color: "#000" }}
+        className={`tap-haptic w-full h-[52px] rounded-2xl font-cond font-semibold text-[15px] flex items-center justify-center gap-2 transition-opacity ${
+          saving
+            ? "bg-white/10 text-neutral-500"
+            : "bg-gradient-to-b from-white to-neutral-200 text-[#111111] shadow-[0_8px_24px_rgba(255,255,255,0.08)]"
+        }`}
       >
         {saving && <Loader2 size={15} className="animate-spin" />}
         {saveLabel}
@@ -1369,15 +1372,18 @@ function NewMemberWithPaymentModal({ onClose, onSaved }: { onClose: () => void; 
           <button
             onClick={save}
             disabled={saving}
-            className="tap-haptic h-[52px] rounded-2xl font-cond font-semibold text-[15px] flex items-center justify-center gap-2 transition-opacity disabled:opacity-50"
-            style={{ background: "var(--volt)", color: "#000" }}
+            className={`tap-haptic h-[52px] rounded-2xl font-cond font-semibold text-[15px] flex items-center justify-center gap-2 transition-opacity ${
+              saving
+                ? "bg-white/10 text-neutral-500"
+                : "bg-gradient-to-b from-white to-neutral-200 text-[#111111] shadow-[0_8px_24px_rgba(255,255,255,0.08)]"
+            }`}
           >
             {saving && <Loader2 size={15} className="animate-spin" />}
             {saveLabel}
           </button>
           <button
             onClick={onClose}
-            className="tap-haptic h-[52px] rounded-2xl font-cond font-semibold text-[15px] bg-white/[0.06] text-ink-1"
+            className="tap-haptic h-[52px] rounded-2xl font-cond font-semibold text-[15px] bg-white/[0.06] text-neutral-300 border border-white/10"
           >
             취소
           </button>
