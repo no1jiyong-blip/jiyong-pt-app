@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Search, Check, X as XIcon, Loader2, Plus, Shuffle, ChevronLeft, ChevronRight, ChevronDown } from "lucide-react";
+import { Search, Check, X as XIcon, Loader2, Shuffle, ChevronLeft, ChevronRight, ChevronDown } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import type { Member, RegistrationEvent, Session } from "@/lib/types";
 import { getTodayISO, addDaysISO, addMonthsISO } from "@/lib/utils";
@@ -47,6 +47,7 @@ export function IntegratedRegistrationSection({ members, sessions, registrationE
   // 없으면 이 시트(빠른 선택 칩 + 검색)에서 고른 뒤 바로 재등록 폼을 연다
   const [showRenewalPicker, setShowRenewalPicker] = useState(false);
   const [pickerQuery, setPickerQuery] = useState("");
+  const [showMonthDetail, setShowMonthDetail] = useState(false);
 
   const selectedMember = members.find((m) => m.id === selectedMemberId) ?? null;
 
@@ -144,6 +145,27 @@ export function IntegratedRegistrationSection({ members, sessions, registrationE
   const monthUnpaidTotal = monthUnpaidEvents.reduce((sum, ev) => sum + (ev.amount ?? 0), 0);
   const monthRefundedTotal = monthRefundedEvents.reduce((sum, ev) => sum + (ev.amount ?? 0), 0);
 
+  // "상세내역 보기" 아코디언용 — 신규·재등록 합계는 완료분(monthPaidTotal)을
+  // 그대로 둘로 쪼갠 값이라 더하면 항상 헤드라인 매출과 일치한다
+  const monthNewPaidTotal = monthPaidEvents
+    .filter((ev) => ev.registration_type === "new")
+    .reduce((sum, ev) => sum + (ev.amount ?? 0), 0);
+  const monthRenewalPaidTotal = monthPaidEvents
+    .filter((ev) => ev.registration_type === "renewal")
+    .reduce((sum, ev) => sum + (ev.amount ?? 0), 0);
+  const monthByMethod = useMemo(() => {
+    const map = new Map<NonNullable<RegistrationEvent["payment_method"]>, number>();
+    for (const ev of monthPaidEvents) {
+      if (!ev.payment_method) continue;
+      map.set(ev.payment_method, (map.get(ev.payment_method) ?? 0) + (ev.amount ?? 0));
+    }
+    return map;
+  }, [monthPaidEvents]);
+  const monthIssueEvents: RegistrationEvent[] = useMemo(
+    () => [...monthUnpaidEvents, ...monthRefundedEvents].sort((a, b) => b.event_date.localeCompare(a.event_date)),
+    [monthUnpaidEvents, monthRefundedEvents]
+  );
+
   const showToast = (msg: string) => {
     setToast(msg);
     setTimeout(() => setToast((v) => (v === msg ? null : v)), 2600);
@@ -162,9 +184,43 @@ export function IntegratedRegistrationSection({ members, sessions, registrationE
           통합 등록·정산
         </h2>
 
+        {/* 회원 검색 + 재등록/신규 회원을 최상단 한 줄로 — 기존 회원 결제·조정은
+            검색에서 회원을 선택하면 그 자리에서 작업 폼이 열린다 */}
+        <div className="flex items-center gap-2">
+          <div className="flex-1 min-w-0 flex items-center gap-2 rounded-xl px-3.5 bg-white/[0.04]" style={{ height: 48 }}>
+            <Search size={15} className="text-ink-3 shrink-0" />
+            <input
+              value={memberQuery}
+              onChange={(e) => { setMemberQuery(e.target.value); setSelectedMemberId(null); }}
+              placeholder="이름 또는 연락처로 검색"
+              className="flex-1 min-w-0 bg-transparent outline-none font-cond text-sm text-ink-0 placeholder:text-ink-4"
+            />
+            {memberQuery && (
+              <button onClick={() => setMemberQuery("")} className="tap-haptic text-ink-4 hover:text-ink-1 shrink-0">
+                <XIcon size={14} />
+              </button>
+            )}
+          </div>
+          <button
+            onClick={handleRenewalClick}
+            className="tap-haptic shrink-0 flex items-center justify-center rounded-xl px-3.5 font-cond font-bold text-sm text-ink-2 bg-white/[0.04]"
+            style={{ height: 48 }}
+          >
+            재등록
+          </button>
+          <button
+            onClick={() => setShowNewMemberModal(true)}
+            className="tap-haptic shrink-0 flex items-center justify-center rounded-xl px-3.5 font-cond font-bold text-sm text-ink-2 bg-white/[0.04]"
+            style={{ height: 48 }}
+          >
+            신규 회원
+          </button>
+        </div>
+
         {/* 월 요약 — 화살표로 월을 이동하고, 월 매출(완료 금액)을 메인으로
             가장 크게 강조. 미수·환불은 같은 기준(건수+금액)으로 집계하되
-            보조 캡션으로 작게 내려 위계를 분리한다 */}
+            보조 캡션으로 작게 내려 위계를 분리한다. "상세내역 보기"를 펼치면
+            신규/재등록 합계·결제수단별 합계·환불·미수 개별 항목을 볼 수 있다 */}
         <div className="rounded-2xl bg-white/[0.04] flex flex-col gap-2 px-4 py-3.5">
           <div className="flex items-center justify-between">
             <button
@@ -197,71 +253,67 @@ export function IntegratedRegistrationSection({ members, sessions, registrationE
               )}
             </span>
           </div>
-        </div>
 
-        {/* 회원 검색 + 신규 회원 등록을 한 줄로 — 기존 회원 결제·조정은
-            검색에서 회원을 선택하면 그 자리에서 작업 폼이 열린다 */}
-        <div className="flex flex-col gap-2">
-          <div className="flex items-center gap-2">
-            <div className="flex-1 min-w-0 flex items-center gap-2 rounded-xl px-3.5 bg-white/[0.04]" style={{ height: 48 }}>
-              <Search size={15} className="text-ink-3 shrink-0" />
-              <input
-                value={memberQuery}
-                onChange={(e) => { setMemberQuery(e.target.value); setSelectedMemberId(null); }}
-                placeholder="이름 또는 연락처로 검색"
-                className="flex-1 min-w-0 bg-transparent outline-none font-cond text-sm text-ink-0 placeholder:text-ink-4"
-              />
-              {memberQuery && (
-                <button onClick={() => setMemberQuery("")} className="tap-haptic text-ink-4 hover:text-ink-1 shrink-0">
-                  <XIcon size={14} />
-                </button>
+          <button
+            onClick={() => setShowMonthDetail((v) => !v)}
+            className="tap-haptic self-center flex items-center gap-1 mt-1 font-cond text-[11px] text-ink-3 hover:text-ink-1"
+          >
+            상세내역 보기
+            <ChevronDown size={12} style={{ transform: showMonthDetail ? "rotate(180deg)" : undefined, transition: "transform 0.15s" }} />
+          </button>
+
+          {showMonthDetail && (
+            <div className="flex flex-col gap-3 pt-3 mt-1" style={{ borderTop: "1px solid rgba(255,255,255,0.08)" }}>
+              {monthEvents.length === 0 ? (
+                <p className="text-ink-4 font-cond text-xs text-center py-1">이 달 등록·결제 내역이 없습니다</p>
+              ) : (
+                <>
+                  <div className="flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between text-[12px] font-cond">
+                      <span className="text-ink-3">신규 합계</span>
+                      <span className="text-ink-0 tabular-nums">{monthNewPaidTotal.toLocaleString()}원</span>
+                    </div>
+                    <div className="flex items-center justify-between text-[12px] font-cond">
+                      <span className="text-ink-3">재등록 합계</span>
+                      <span className="text-ink-0 tabular-nums">{monthRenewalPaidTotal.toLocaleString()}원</span>
+                    </div>
+                  </div>
+
+                  {monthByMethod.size > 0 && (
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-[10px] font-cond font-bold text-ink-4 uppercase tracking-wider">결제수단별</span>
+                      {[...monthByMethod.entries()].map(([pm, total]: [NonNullable<RegistrationEvent["payment_method"]>, number]) => (
+                        <div key={pm} className="flex items-center justify-between text-[12px] font-cond">
+                          <span className="text-ink-3">{PAYMENT_METHOD_LABEL[pm]}</span>
+                          <span className="text-ink-0 tabular-nums">{total.toLocaleString()}원</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {monthIssueEvents.length > 0 && (
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-[10px] font-cond font-bold text-ink-4 uppercase tracking-wider">환불·미수 항목</span>
+                      {monthIssueEvents.map((ev) => (
+                        <div key={ev.id} className="flex items-center justify-between gap-2 text-[12px] font-cond">
+                          <span className="text-ink-2 truncate">{memberNameById.get(ev.member_id) ?? "알 수 없음"}</span>
+                          <span
+                            className="tabular-nums shrink-0 whitespace-nowrap"
+                            style={{ color: ev.settlement_status === "unpaid" ? "var(--warn)" : "var(--danger)" }}
+                          >
+                            {SETTLEMENT_STATUS_LABEL[ev.settlement_status]} · {(ev.amount ?? 0).toLocaleString()}원
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </>
               )}
             </div>
-            <button
-              onClick={handleRenewalClick}
-              className="tap-haptic shrink-0 flex items-center justify-center rounded-xl px-3.5 font-cond font-bold text-sm text-ink-2 bg-white/[0.04]"
-              style={{ height: 48 }}
-            >
-              재등록
-            </button>
-            <button
-              onClick={() => setShowNewMemberModal(true)}
-              className="tap-haptic shrink-0 flex items-center justify-center gap-1.5 rounded-xl px-4 font-cond font-bold text-sm bg-white/[0.04]"
-              style={{ color: "var(--volt)", height: 48 }}
-            >
-              <Plus size={14} strokeWidth={3} />
-              신규 회원
-            </button>
-          </div>
-
-          {/* 검색어 입력 전 빠른 선택 — 재등록을 걸어야 할 회원(임박·0회)을 검색 없이
-              한 줄로 바로 찾는다. 칩을 누르면 바로 선택되며, 등록·결제 폼이
-              펼쳐지도록 formMode도 register로 고정한다 */}
-          {!selectedMember && !memberQuery.trim() && quickPickMembers.length > 0 && (
-            <div className="flex flex-col gap-1.5">
-              <span className="text-[10px] font-cond font-bold text-ink-4 uppercase tracking-wider">
-                빠른 선택
-              </span>
-              <div className="flex items-center gap-1.5 overflow-x-auto">
-                {quickPickMembers.map((m) => {
-                  const remaining = memberRemainingById.get(m.id) ?? 0;
-                  return (
-                    <button
-                      key={m.id}
-                      onClick={() => { setSelectedMemberId(m.id); setFormMode("register"); }}
-                      className="tap-haptic shrink-0 whitespace-nowrap flex items-center gap-1.5 rounded-full pl-3 pr-2.5 py-1.5 bg-white/[0.04]"
-                    >
-                      <span className="font-cond font-semibold text-xs text-ink-0">{m.name}</span>
-                      <span className="font-cond font-bold text-[11px] tabular-nums" style={{ color: "var(--volt)" }}>
-                        {remaining}회
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
           )}
+        </div>
 
+        <div className="flex flex-col gap-2">
           {!selectedMember && searchResults.length > 0 && (
             <div className="rounded-xl divide-y divide-white/[0.06] overflow-hidden" style={{ background: "#1C1C1E" }}>
               {searchResults.map((m) => (
@@ -954,7 +1006,7 @@ function SettlementRow({ event, memberName, onUpdate }: { event: RegistrationEve
           <span className="font-cond text-ink-3 text-xs shrink-0">
             {event.registration_type === "new" ? "신규" : "재등록"}
           </span>
-          <span className="font-cond font-bold text-xs tabular-nums shrink-0" style={{ color: "var(--volt)" }}>
+          <span className="font-cond font-bold text-xs tabular-nums text-ink-2 shrink-0">
             +{event.sessions_added}회
           </span>
         </div>
