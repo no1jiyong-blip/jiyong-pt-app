@@ -30,6 +30,15 @@ type SettlementFilter = "all" | RegistrationEvent["settlement_status"];
 // 폼 내부 인풋 공통 — 토스 스타일로 테두리 없이 배경 명도 차이만으로 구분
 const FLAT_INPUT = "!border-0 !rounded-xl !bg-white/[0.04]";
 
+// 저장 CTA 공통 — 등록·결제/재등록/홀딩/회차조정 전부 같은 그린 그라데이션으로
+// 통일한다. extra로 w-full 등 레이아웃별 차이만 덧붙인다
+const ctaClass = (saving: boolean, extra = "") =>
+  `tap-haptic h-[52px] rounded-2xl font-cond font-semibold text-[15px] flex items-center justify-center gap-2 transition-opacity ${extra} ${
+    saving
+      ? "bg-white/[0.08] text-neutral-500 shadow-none"
+      : "bg-gradient-to-b from-[#2FD172] to-[#169C53] text-white shadow-[0_8px_24px_rgba(22,156,83,0.28)]"
+  }`;
+
 /* [통합 등록·정산] 화면 — 회원 상세를 거치지 않고 이 한 화면에서 회원을 검색해
    바로 등록·결제·홀딩·회차 조정을 연속 처리한다. DB 저장 로직은 회원 상세의
    등록·정산(RegistrationHistorySection)·홀딩(HoldModal)·세션 수정(SessionEditModal)과
@@ -117,6 +126,14 @@ export function IntegratedRegistrationSection({ members, sessions, registrationE
     setSelectedMemberId(id);
     setFormMode("register");
     setShowRenewalPicker(false);
+    setPickerQuery("");
+  };
+  // 재등록 모달을 완전히 닫는다 — 모달 안에서 "다른 회원 선택"으로 돌아갈
+  // 때는 selectedMemberId만 비우고 showRenewalPicker는 true로 둬서 모달은 유지한다
+  const closeMemberWorkspace = () => {
+    setShowRenewalPicker(false);
+    setSelectedMemberId(null);
+    setMemberQuery("");
     setPickerQuery("");
   };
 
@@ -313,63 +330,25 @@ export function IntegratedRegistrationSection({ members, sessions, registrationE
           )}
         </div>
 
-        <div className="flex flex-col gap-2">
-          {!selectedMember && searchResults.length > 0 && (
-            <div className="rounded-xl divide-y divide-white/[0.06] overflow-hidden" style={{ background: "#1C1C1E" }}>
-              {searchResults.map((m) => (
-                <button
-                  key={m.id}
-                  onClick={() => { setSelectedMemberId(m.id); setMemberQuery(""); }}
-                  className="tap-haptic w-full flex items-center justify-between gap-2 px-3.5 py-2.5 text-left active:bg-white/[0.03]"
-                >
-                  <span className="font-cond font-semibold text-sm text-ink-0 truncate">{m.name}</span>
-                  <span className="text-[11px] font-cond text-ink-4 tabular-nums shrink-0">{m.phone || "연락처 미입력"}</span>
-                </button>
-              ))}
-            </div>
-          )}
+        {/* 검색 결과를 탭하면 선택 즉시 재등록 모달이 열려 작업을 이어간다
+            (인라인 폼은 더 이상 쓰지 않음 — 아래 회원 워크스페이스 모달 참고) */}
+        {!selectedMember && searchResults.length > 0 && (
+          <div className="rounded-xl divide-y divide-white/[0.06] overflow-hidden" style={{ background: "#1C1C1E" }}>
+            {searchResults.map((m) => (
+              <button
+                key={m.id}
+                onClick={() => { setSelectedMemberId(m.id); setMemberQuery(""); setFormMode("register"); }}
+                className="tap-haptic w-full flex items-center justify-between gap-2 px-3.5 py-2.5 text-left active:bg-white/[0.03]"
+              >
+                <span className="font-cond font-semibold text-sm text-ink-0 truncate">{m.name}</span>
+                <span className="text-[11px] font-cond text-ink-4 tabular-nums shrink-0">{m.phone || "연락처 미입력"}</span>
+              </button>
+            ))}
+          </div>
+        )}
 
-          {!selectedMember && memberQuery.trim() && searchResults.length === 0 && (
-            <p className="text-ink-3 font-cond text-xs text-center py-2">검색 결과가 없습니다</p>
-          )}
-
-          {selectedMember && (
-            <SelectedMemberRow
-              member={selectedMember}
-              sessions={sessions}
-              onClear={() => { setSelectedMemberId(null); setMemberQuery(""); }}
-            />
-          )}
-        </div>
-
-        {/* 작업 폼 전환 */}
-        {selectedMember && (
-          <>
-            <div className="flex items-center gap-1 rounded-xl p-1 bg-white/[0.04]">
-              {([
-                ["register", "등록·결제"],
-                ["adjust", "홀딩·회차 조정"],
-              ] as [FormMode, string][]).map(([key, label]) => {
-                const active = formMode === key;
-                return (
-                  <button
-                    key={key}
-                    onClick={() => setFormMode(key)}
-                    className="tap-haptic flex-1 rounded-lg py-2 font-cond font-bold text-xs transition-colors"
-                    style={active ? { background: "rgba(211,255,82,0.14)", color: "var(--volt)" } : { background: "transparent", color: "var(--ink-3)" }}
-                  >
-                    {label}
-                  </button>
-                );
-              })}
-            </div>
-
-            {formMode === "register" ? (
-              <RegisterForm member={selectedMember} onSaved={(msg) => { showToast(msg); onUpdate(); }} />
-            ) : (
-              <AdjustForm member={selectedMember} onSaved={(msg) => { showToast(msg); onUpdate(); }} />
-            )}
-          </>
+        {!selectedMember && memberQuery.trim() && searchResults.length === 0 && (
+          <p className="text-ink-3 font-cond text-xs text-center py-2">검색 결과가 없습니다</p>
         )}
       </section>
 
@@ -431,79 +410,124 @@ export function IntegratedRegistrationSection({ members, sessions, registrationE
         </div>
       )}
 
-      {/* "재등록" 버튼용 회원 선택 시트 — 검색창에 아직 회원을 고르지 않았을 때만 뜬다.
-          하단 탭에 가려지지 않도록 바텀시트 대신 화면 중앙 모달로 띄운다 */}
-      {showRenewalPicker && (
+      {/* 회원 워크스페이스 모달 — "재등록" 버튼, 상단 검색 결과 탭, 빠른 선택
+          칩 중 무엇으로 들어오든 이 모달 하나로 모인다. 신규 회원 등록
+          모달과 같은 구조(z-50 중앙, 최대 높이 스크롤)를 쓰고, 회원을
+          고르기 전엔 검색·빠른 선택을, 고른 뒤엔 재등록/추가결제·홀딩·조정
+          폼을 같은 박스 안에서 그대로 이어서 보여준다 */}
+      {(showRenewalPicker || selectedMember) && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4"
-          onClick={(e) => e.target === e.currentTarget && setShowRenewalPicker(false)}
+          onClick={(e) => e.target === e.currentTarget && closeMemberWorkspace()}
         >
           <div
             className="w-full md:max-w-sm bg-pt-3 anim-fade-slide flex flex-col gap-3 p-4 box-border rounded-3xl"
-            style={{ maxHeight: "75vh" }}
+            style={{ maxHeight: "85vh" }}
           >
-            <div className="flex items-center justify-between">
-              <span className="font-cond font-bold text-ink-0 text-sm">재등록할 회원 선택</span>
-              <button onClick={() => setShowRenewalPicker(false)} className="tap-haptic text-ink-4 hover:text-ink-1">
+            <div className="flex items-center justify-between shrink-0">
+              <span className="font-cond font-bold text-ink-0 text-sm truncate">
+                {selectedMember ? `${selectedMember.name} · 재등록/추가결제` : "재등록할 회원 선택"}
+              </span>
+              <button onClick={closeMemberWorkspace} className="tap-haptic text-ink-4 hover:text-ink-1 shrink-0">
                 <XIcon size={16} />
               </button>
             </div>
-            <div className="flex items-center gap-2 rounded-xl px-3.5 bg-white/[0.04] shrink-0" style={{ height: 44 }}>
-              <Search size={14} className="text-ink-3 shrink-0" />
-              <input
-                autoFocus
-                value={pickerQuery}
-                onChange={(e) => setPickerQuery(e.target.value)}
-                placeholder="이름 또는 연락처로 검색"
-                className="flex-1 min-w-0 bg-transparent outline-none font-cond text-sm text-ink-0 placeholder:text-ink-4"
-              />
-              {pickerQuery && (
-                <button onClick={() => setPickerQuery("")} className="tap-haptic text-ink-4 hover:text-ink-1 shrink-0">
-                  <XIcon size={14} />
-                </button>
-              )}
-            </div>
+
             <div className="flex flex-col gap-3 overflow-y-auto">
-              {pickerQuery.trim() ? (
-                pickerResults.length > 0 ? (
-                  <div className="rounded-xl divide-y divide-white/[0.06] overflow-hidden" style={{ background: "#1C1C1E" }}>
-                    {pickerResults.map((m) => (
-                      <button
-                        key={m.id}
-                        onClick={() => pickMemberForRenewal(m.id)}
-                        className="tap-haptic w-full flex items-center justify-between gap-2 px-3.5 py-2.5 text-left active:bg-white/[0.03]"
-                      >
-                        <span className="font-cond font-semibold text-sm text-ink-0 truncate">{m.name}</span>
-                        <span className="text-[11px] font-cond text-ink-4 tabular-nums shrink-0">{m.phone || "연락처 미입력"}</span>
+              {!selectedMember ? (
+                <>
+                  <div className="flex items-center gap-2 rounded-xl px-3.5 bg-white/[0.04] shrink-0" style={{ height: 44 }}>
+                    <Search size={14} className="text-ink-3 shrink-0" />
+                    <input
+                      autoFocus
+                      value={pickerQuery}
+                      onChange={(e) => setPickerQuery(e.target.value)}
+                      placeholder="이름 또는 연락처로 검색"
+                      className="flex-1 min-w-0 bg-transparent outline-none font-cond text-sm text-ink-0 placeholder:text-ink-4"
+                    />
+                    {pickerQuery && (
+                      <button onClick={() => setPickerQuery("")} className="tap-haptic text-ink-4 hover:text-ink-1 shrink-0">
+                        <XIcon size={14} />
                       </button>
-                    ))}
+                    )}
                   </div>
-                ) : (
-                  <p className="text-ink-3 font-cond text-xs text-center py-2">검색 결과가 없습니다</p>
-                )
-              ) : quickPickMembers.length > 0 ? (
-                <div className="flex flex-col gap-1.5">
-                  <span className="text-[10px] font-cond font-bold text-ink-4 uppercase tracking-wider">빠른 선택</span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {quickPickMembers.map((m) => {
-                      const remaining = memberRemainingById.get(m.id) ?? 0;
+
+                  {pickerQuery.trim() ? (
+                    pickerResults.length > 0 ? (
+                      <div className="rounded-xl divide-y divide-white/[0.06] overflow-hidden" style={{ background: "#1C1C1E" }}>
+                        {pickerResults.map((m) => (
+                          <button
+                            key={m.id}
+                            onClick={() => pickMemberForRenewal(m.id)}
+                            className="tap-haptic w-full flex items-center justify-between gap-2 px-3.5 py-2.5 text-left active:bg-white/[0.03]"
+                          >
+                            <span className="font-cond font-semibold text-sm text-ink-0 truncate">{m.name}</span>
+                            <span className="text-[11px] font-cond text-ink-4 tabular-nums shrink-0">{m.phone || "연락처 미입력"}</span>
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-ink-3 font-cond text-xs text-center py-2">검색 결과가 없습니다</p>
+                    )
+                  ) : quickPickMembers.length > 0 ? (
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-[10px] font-cond font-bold text-ink-4 uppercase tracking-wider">빠른 선택</span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {quickPickMembers.map((m) => {
+                          const remaining = memberRemainingById.get(m.id) ?? 0;
+                          return (
+                            <button
+                              key={m.id}
+                              onClick={() => pickMemberForRenewal(m.id)}
+                              className="tap-haptic shrink-0 whitespace-nowrap flex items-center gap-1.5 rounded-full pl-3 pr-2.5 py-1.5 bg-white/[0.04]"
+                            >
+                              <span className="font-cond font-semibold text-xs text-ink-0">{m.name}</span>
+                              <span className="font-cond font-bold text-[11px] tabular-nums" style={{ color: "var(--volt)" }}>
+                                {remaining}회
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-ink-3 font-cond text-xs text-center py-2">이름 또는 연락처를 검색해 주세요</p>
+                  )}
+                </>
+              ) : (
+                <>
+                  <SelectedMemberRow
+                    member={selectedMember}
+                    sessions={sessions}
+                    onClear={() => { setSelectedMemberId(null); setMemberQuery(""); setShowRenewalPicker(true); }}
+                  />
+
+                  <div className="flex items-center gap-1 rounded-xl p-1 bg-white/[0.04] shrink-0">
+                    {([
+                      ["register", "등록·결제"],
+                      ["adjust", "홀딩·회차 조정"],
+                    ] as [FormMode, string][]).map(([key, label]) => {
+                      const active = formMode === key;
                       return (
                         <button
-                          key={m.id}
-                          onClick={() => pickMemberForRenewal(m.id)}
-                          className="tap-haptic shrink-0 whitespace-nowrap flex items-center gap-1.5 rounded-full pl-3 pr-2.5 py-1.5 bg-white/[0.04]"
+                          key={key}
+                          onClick={() => setFormMode(key)}
+                          className={`tap-haptic flex-1 rounded-lg py-2 font-cond font-bold text-xs transition-colors ${
+                            active ? "bg-white/[0.12] text-white" : "text-neutral-400"
+                          }`}
                         >
-                          <span className="font-cond font-semibold text-xs text-ink-0">{m.name}</span>
-                          <span className="font-cond font-bold text-[11px] tabular-nums" style={{ color: "var(--volt)" }}>
-                            {remaining}회
-                          </span>
+                          {label}
                         </button>
                       );
                     })}
                   </div>
-                </div>
-              ) : (
-                <p className="text-ink-3 font-cond text-xs text-center py-2">이름 또는 연락처를 검색해 주세요</p>
+
+                  {formMode === "register" ? (
+                    <RegisterForm member={selectedMember} onSaved={(msg) => { showToast(msg); onUpdate(); }} />
+                  ) : (
+                    <AdjustForm member={selectedMember} onSaved={(msg) => { showToast(msg); onUpdate(); }} />
+                  )}
+                </>
               )}
             </div>
           </div>
@@ -525,7 +549,7 @@ function SelectedMemberRow({ member, sessions, onClear }: { member: Member; sess
   const { usedCount } = calculateRemainingSessions(member.total_sessions, memberSessions);
   const remaining = Math.max(member.total_sessions - usedCount, 0);
   return (
-    <div className="rounded-xl flex items-center justify-between gap-2 px-3.5 py-2.5" style={{ background: "rgba(211,255,82,0.06)" }}>
+    <div className="rounded-xl flex items-center justify-between gap-2 px-3.5 py-2.5 bg-white/[0.06]">
       <div className="flex items-center gap-2 min-w-0">
         <span className="font-cond font-bold text-sm text-ink-0 truncate">{member.name}</span>
         <span className="text-[11px] font-cond text-ink-3 tabular-nums shrink-0 whitespace-nowrap">
@@ -634,8 +658,7 @@ function RegisterForm({ member, onSaved }: { member: Member; onSaved: (msg: stri
           <button
             key={key}
             onClick={() => setKind(key)}
-            className="tap-haptic rounded-xl py-2.5 font-cond font-bold text-xs"
-            style={kind === key ? { background: "rgba(211,255,82,0.14)", color: "var(--volt)" } : { background: "transparent", color: "var(--ink-3)" }}
+            className={`tap-haptic rounded-xl py-2.5 font-cond font-bold text-xs ${kind === key ? "bg-white/[0.12] text-white" : "text-neutral-400"}`}
           >
             {label}
           </button>
@@ -697,12 +720,9 @@ function RegisterForm({ member, onSaved }: { member: Member; onSaved: (msg: stri
             <button
               key={s}
               onClick={() => setSettlementStatus(s)}
-              className="tap-haptic rounded-xl py-2 font-cond font-bold text-xs"
-              style={
-                settlementStatus === s
-                  ? { background: "rgba(211,255,82,0.14)", color: "var(--volt)" }
-                  : { background: "transparent", color: "var(--ink-3)" }
-              }
+              className={`tap-haptic rounded-xl py-2 font-cond font-bold text-xs ${
+                settlementStatus === s ? "bg-white/[0.12] text-white" : "text-neutral-400"
+              }`}
             >
               {SETTLEMENT_STATUS_LABEL[s]}
             </button>
@@ -736,15 +756,7 @@ function RegisterForm({ member, onSaved }: { member: Member; onSaved: (msg: stri
         <Input placeholder="예: 12개월 패키지 10% 할인" value={memo} onChange={(e) => setMemo(e.target.value)} className={FLAT_INPUT} />
       </div>
 
-      <button
-        onClick={save}
-        disabled={saving}
-        className={`tap-haptic w-full h-[52px] rounded-2xl font-cond font-semibold text-[15px] flex items-center justify-center gap-2 transition-opacity ${
-          saving
-            ? "bg-white/10 text-neutral-500"
-            : "bg-gradient-to-b from-white to-neutral-200 text-[#111111] shadow-[0_8px_24px_rgba(255,255,255,0.08)]"
-        }`}
-      >
+      <button onClick={save} disabled={saving} className={ctaClass(saving, "w-full")}>
         {saving && <Loader2 size={15} className="animate-spin" />}
         {saveLabel}
       </button>
@@ -865,8 +877,9 @@ function AdjustForm({ member, onSaved }: { member: Member; onSaved: (msg: string
           <button
             key={key}
             onClick={() => setAdjustMode(key)}
-            className="tap-haptic rounded-xl py-2.5 font-cond font-bold text-xs"
-            style={adjustMode === key ? { background: "rgba(211,255,82,0.14)", color: "var(--volt)" } : { background: "transparent", color: "var(--ink-3)" }}
+            className={`tap-haptic rounded-xl py-2.5 font-cond font-bold text-xs ${
+              adjustMode === key ? "bg-white/[0.12] text-white" : "text-neutral-400"
+            }`}
           >
             {label}
           </button>
@@ -880,8 +893,9 @@ function AdjustForm({ member, onSaved }: { member: Member; onSaved: (msg: string
               <button
                 key={key}
                 onClick={() => setHoldMode(key)}
-                className="tap-haptic flex-1 rounded-lg py-2 font-cond font-bold text-[11px]"
-                style={holdMode === key ? { background: "var(--ink-0)", color: "var(--pt-0)" } : { color: "var(--ink-3)" }}
+                className={`tap-haptic flex-1 rounded-lg py-2 font-cond font-bold text-[11px] ${
+                  holdMode === key ? "bg-white/[0.12] text-white" : "text-neutral-400"
+                }`}
               >
                 {label}
               </button>
@@ -921,12 +935,7 @@ function AdjustForm({ member, onSaved }: { member: Member; onSaved: (msg: string
             <Input placeholder="예: 부상으로 2주 홀딩" value={reason} onChange={(e) => setReason(e.target.value)} className={FLAT_INPUT} />
           </div>
 
-          <button
-            onClick={saveHold}
-            disabled={saving}
-            className="tap-haptic w-full h-[52px] rounded-2xl font-cond font-semibold text-[15px] flex items-center justify-center gap-2 transition-opacity disabled:opacity-50"
-            style={{ background: "var(--volt)", color: "#000" }}
-          >
+          <button onClick={saveHold} disabled={saving} className={ctaClass(saving, "w-full")}>
             {saving && <Loader2 size={15} className="animate-spin" />}
             {saving ? "저장 중..." : "홀딩 저장"}
           </button>
@@ -961,12 +970,7 @@ function AdjustForm({ member, onSaved }: { member: Member; onSaved: (msg: string
             <label className="text-[9px] font-cond text-ink-3 uppercase leading-none">사유 (선택 — 홀딩·회차 조정 이력에 함께 기록됩니다)</label>
             <Input placeholder="예: 입력 실수 정정, 이벤트 보너스 1회 지급" value={reason} onChange={(e) => setReason(e.target.value)} className={FLAT_INPUT} />
           </div>
-          <button
-            onClick={saveCounts}
-            disabled={saving}
-            className="tap-haptic w-full h-[52px] rounded-2xl font-cond font-semibold text-[15px] flex items-center justify-center gap-2 transition-opacity disabled:opacity-50"
-            style={{ background: "var(--volt)", color: "#000" }}
-          >
+          <button onClick={saveCounts} disabled={saving} className={ctaClass(saving, "w-full")}>
             {saving && <Loader2 size={15} className="animate-spin" />}
             {saving ? "저장 중..." : "회차 조정 저장"}
           </button>
