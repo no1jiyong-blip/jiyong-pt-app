@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Search, Check, X as XIcon, Loader2, Plus, Shuffle, ChevronLeft, ChevronRight } from "lucide-react";
+import { Search, Check, X as XIcon, Loader2, Plus, Shuffle, ChevronLeft, ChevronRight, ChevronDown } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import type { Member, RegistrationEvent, Session } from "@/lib/types";
 import { getTodayISO, addDaysISO, addMonthsISO } from "@/lib/utils";
@@ -28,7 +28,7 @@ type HoldMode = "extend" | "direct";
 type SettlementFilter = "all" | RegistrationEvent["settlement_status"];
 
 // 폼 내부 인풋 공통 — 토스 스타일로 테두리 없이 배경 명도 차이만으로 구분
-const FLAT_INPUT = "!border-0 !bg-white/[0.05]";
+const FLAT_INPUT = "!border-0 !rounded-xl !bg-white/[0.04]";
 
 /* [통합 등록·정산] 화면 — 회원 상세를 거치지 않고 이 한 화면에서 회원을 검색해
    바로 등록·결제·홀딩·회차 조정을 연속 처리한다. DB 저장 로직은 회원 상세의
@@ -293,7 +293,7 @@ export function IntegratedRegistrationSection({ members, sessions, registrationE
         {/* 작업 폼 전환 */}
         {selectedMember && (
           <>
-            <div className="flex items-center gap-1.5 rounded-xl p-1 bg-white/[0.04]">
+            <div className="flex items-center gap-1 rounded-xl p-1 bg-white/[0.04]">
               {([
                 ["register", "등록·결제"],
                 ["adjust", "홀딩·회차 조정"],
@@ -304,7 +304,7 @@ export function IntegratedRegistrationSection({ members, sessions, registrationE
                     key={key}
                     onClick={() => setFormMode(key)}
                     className="tap-haptic flex-1 rounded-lg py-2 font-cond font-bold text-xs transition-colors"
-                    style={active ? { background: "var(--ink-0)", color: "var(--pt-0)" } : { color: "var(--ink-3)" }}
+                    style={active ? { background: "rgba(211,255,82,0.14)", color: "var(--volt)" } : { background: "transparent", color: "var(--ink-3)" }}
                   >
                     {label}
                   </button>
@@ -379,15 +379,16 @@ export function IntegratedRegistrationSection({ members, sessions, registrationE
         </div>
       )}
 
-      {/* "재등록" 버튼용 회원 선택 시트 — 검색창에 아직 회원을 고르지 않았을 때만 뜬다 */}
+      {/* "재등록" 버튼용 회원 선택 시트 — 검색창에 아직 회원을 고르지 않았을 때만 뜬다.
+          하단 탭에 가려지지 않도록 바텀시트 대신 화면 중앙 모달로 띄운다 */}
       {showRenewalPicker && (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/70"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4"
           onClick={(e) => e.target === e.currentTarget && setShowRenewalPicker(false)}
         >
           <div
-            className="w-full md:max-w-sm bg-pt-3 anim-fade-slide flex flex-col gap-3 p-4 safe-pb box-border"
-            style={{ borderRadius: "24px 24px 0 0", maxHeight: "75vh" }}
+            className="w-full md:max-w-sm bg-pt-3 anim-fade-slide flex flex-col gap-3 p-4 box-border rounded-3xl"
+            style={{ maxHeight: "75vh" }}
           >
             <div className="flex items-center justify-between">
               <span className="font-cond font-bold text-ink-0 text-sm">재등록할 회원 선택</span>
@@ -472,7 +473,7 @@ function SelectedMemberRow({ member, sessions, onClear }: { member: Member; sess
   const { usedCount } = calculateRemainingSessions(member.total_sessions, memberSessions);
   const remaining = Math.max(member.total_sessions - usedCount, 0);
   return (
-    <div className="rounded-xl flex items-center justify-between gap-2 px-3.5 py-3" style={{ background: "rgba(211,255,82,0.06)" }}>
+    <div className="rounded-xl flex items-center justify-between gap-2 px-3.5 py-2.5" style={{ background: "rgba(211,255,82,0.06)" }}>
       <div className="flex items-center gap-2 min-w-0">
         <span className="font-cond font-bold text-sm text-ink-0 truncate">{member.name}</span>
         <span className="text-[11px] font-cond text-ink-3 tabular-nums shrink-0 whitespace-nowrap">
@@ -568,12 +569,16 @@ function RegisterForm({ member, onSaved }: { member: Member; onSaved: (msg: stri
     ? "저장 중..."
     : amountNum !== null && !Number.isNaN(amountNum) && amountNum > 0
     ? `${amountNum.toLocaleString()}원 저장하기`
-    : "등록·결제 저장";
+    : "재등록 저장하기";
 
   return (
     <div className="rounded-2xl flex flex-col gap-4 p-4" style={{ background: "#1C1C1E" }}>
+      {/* DB registration_type 값(new/renewal)은 그대로 두고, 회원 상세 화면에서
+          늘 "기존 회원"을 다루는 이 폼의 실제 쓰임에 맞게 라벨만 재등록/추가
+          결제로 통일한다 — history 목록의 "신규/재등록" 표기는 과거 기록
+          그대로라 건드리지 않는다 */}
       <div className="grid grid-cols-2 gap-2">
-        {([["new", "신규"], ["renewal", "재등록"]] as [typeof kind, string][]).map(([key, label]) => (
+        {([["renewal", "재등록"], ["new", "추가 결제"]] as [typeof kind, string][]).map(([key, label]) => (
           <button
             key={key}
             onClick={() => setKind(key)}
@@ -618,16 +623,19 @@ function RegisterForm({ member, onSaved }: { member: Member; onSaved: (msg: stri
 
       <div className="flex flex-col gap-1.5">
         <label className="text-[9px] font-cond text-ink-3 uppercase leading-none">결제 수단</label>
-        <select
-          value={paymentMethod}
-          onChange={(e) => setPaymentMethod(e.target.value as typeof paymentMethod)}
-          className={`pt-input ${FLAT_INPUT}`}
-          style={{ colorScheme: "dark" }}
-        >
-          {(Object.keys(PAYMENT_METHOD_LABEL) as (keyof typeof PAYMENT_METHOD_LABEL)[]).map((key) => (
-            <option key={key} value={key}>{PAYMENT_METHOD_LABEL[key]}</option>
-          ))}
-        </select>
+        <div className="relative">
+          <select
+            value={paymentMethod}
+            onChange={(e) => setPaymentMethod(e.target.value as typeof paymentMethod)}
+            className={`pt-input appearance-none ${FLAT_INPUT}`}
+            style={{ colorScheme: "dark" }}
+          >
+            {(Object.keys(PAYMENT_METHOD_LABEL) as (keyof typeof PAYMENT_METHOD_LABEL)[]).map((key) => (
+              <option key={key} value={key}>{PAYMENT_METHOD_LABEL[key]}</option>
+            ))}
+          </select>
+          <ChevronDown size={14} className="absolute right-4 top-1/2 -translate-y-1/2 text-ink-3 pointer-events-none" />
+        </div>
       </div>
 
       <div className="flex flex-col gap-1.5">
