@@ -1708,6 +1708,25 @@ function ProfileSection({
   const [gender, setGender] = useState<"male" | "female" | "">(member.gender ?? "");
   const [goal, setGoal] = useState(member.goal ?? "");
   const [programTrack, setProgramTrack] = useState<Member["program_track"]>(member.program_track);
+  const [togglingActive, setTogglingActive] = useState(false);
+
+  // 회원 목록 노출 여부 — 잔여 세션 0과 무관한 별개 플래그라 로컬 편집 상태 없이
+  // member.is_active를 바로 쓰고, 토글 즉시 저장한다(일괄 저장 대상이 아님)
+  const isActive = member.is_active !== false;
+  const toggleActiveStatus = async () => {
+    if (isActive) {
+      const ok = confirm(`${member.name} 회원을 비활성으로 전환할까요?\n회원 목록에서 보이지 않게 되고, "비활성" 필터에서 다시 확인할 수 있습니다.`);
+      if (!ok) return;
+    }
+    setTogglingActive(true);
+    try {
+      const { error } = await supabase.from("members").update({ is_active: !isActive }).eq("id", member.id);
+      if (error) { alert(`상태 변경 실패: ${toKoreanErrorMessage(error)}`); return; }
+      onUpdate();
+    } finally {
+      setTogglingActive(false);
+    }
+  };
 
   useEffect(() => {
     setPhone(member.phone ?? "");
@@ -1778,16 +1797,30 @@ function ProfileSection({
 
   return (
     <section className="px-5 flex flex-col gap-5">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2">
         <h2 className="font-cond font-bold text-ink-0" style={{ fontSize: 17 }}>
           회원 정보 · CS
         </h2>
-        <button
-          onClick={toggleEditingBasic}
-          className="tap-haptic px-3 py-1.5 rounded-lg font-cond font-semibold text-[11px] leading-none shrink-0 border border-white/[0.1] text-ink-2 hover:text-ink-0 hover:border-white/[0.18] transition-colors"
-        >
-          {editingBasic ? "취소" : "수정"}
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            onClick={toggleActiveStatus}
+            disabled={togglingActive}
+            className="tap-haptic px-3 py-1.5 rounded-lg font-cond font-semibold text-[11px] leading-none border transition-colors disabled:opacity-60"
+            style={
+              isActive
+                ? { borderColor: "rgba(255,255,255,0.1)", color: "var(--ink-2)" }
+                : { borderColor: "rgba(255,59,59,0.35)", color: "var(--danger)", background: "rgba(255,59,59,0.08)" }
+            }
+          >
+            {isActive ? "비활성 처리" : "비활성 회원 — 활성으로 전환"}
+          </button>
+          <button
+            onClick={toggleEditingBasic}
+            className="tap-haptic px-3 py-1.5 rounded-lg font-cond font-semibold text-[11px] leading-none shrink-0 border border-white/[0.1] text-ink-2 hover:text-ink-0 hover:border-white/[0.18] transition-colors"
+          >
+            {editingBasic ? "취소" : "수정"}
+          </button>
+        </div>
       </div>
 
       {editingBasic ? (

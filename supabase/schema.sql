@@ -52,6 +52,9 @@ alter table members add column if not exists renewal_status text not null defaul
 alter table members drop constraint if exists members_renewal_status_check;
 alter table members add constraint members_renewal_status_check
   check (renewal_status in ('not_contacted', 'in_discussion', 'confirmed', 'on_hold'));
+-- 회원 목록 활성/비활성 — 트레이너가 회원 상세에서 명시적으로 전환하는 플래그.
+-- 잔여 세션 0(만료)과는 별개 개념이라 재등록 전에 회원이 목록에서 사라지지 않음
+alter table members add column if not exists is_active boolean not null default true;
 alter table members disable row level security;
 
 -- ─── 2. users : 로그인 계정 ────────────────────────────────────

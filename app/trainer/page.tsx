@@ -57,6 +57,9 @@ export default function TrainerDashboard() {
   const [memberSearch, setMemberSearch] = useState("");
   const [trackFilter, setTrackFilter] = useState<"all" | "rehab_senior" | "strength">("all");
   const [imminentOnly, setImminentOnly] = useState(false);
+  // 기본은 활성 회원만 — "비활성" 칩을 눌렀을 때만 명시적으로 비활성 처리된
+  // 회원 목록으로 전환된다(잔여 0회만으로는 비활성으로 보지 않음)
+  const [showInactive, setShowInactive] = useState(false);
   // 통계 탭의 성별/나이 분포 항목을 탭하면 회원 탭으로 넘어와 해당 조건으로 바로 좁혀볼 수 있게 함
   const [genderFilter, setGenderFilter] = useState<"all" | "male" | "female" | "unknown">("all");
   const [ageGroupFilter, setAgeGroupFilter] = useState<string | null>(null);
@@ -151,13 +154,20 @@ export default function TrainerDashboard() {
     setJournalMemberId((firstActive ?? members[0]).id);
   }, [activeTab, journalMemberId, members]);
 
+  // 활성/비활성은 트레이너가 명시적으로 전환한 is_active 플래그만 본다 — 잔여
+  // 세션이 0(만료)이어도 is_active가 false로 바뀌어 있지 않은 한 활성으로 남겨
+  // 재등록을 깜빡하고 놓치지 않게 한다
+  const activeMembers = useMemo(() => members.filter((m) => m.is_active !== false), [members]);
+  const inactiveMembers = useMemo(() => members.filter((m) => m.is_active === false), [members]);
+
   const filteredMembers = useMemo(() => {
     const q = memberSearch.trim().toLowerCase();
     const currentYear = new Date().getFullYear();
-    return members.filter((m) => {
+    const pool = showInactive ? inactiveMembers : activeMembers;
+    return pool.filter((m) => {
       if (trackFilter !== "all" && m.program_track !== trackFilter) return false;
       if (q && !matchesMemberNameOrChosung(m.name, q)) return false;
-      if (imminentOnly) {
+      if (!showInactive && imminentOnly) {
         const remaining = m.total_sessions - m.used_sessions;
         const expSoon = m.membership_end_date ? daysUntilISO(m.membership_end_date) <= 7 : false;
         if (remaining > 2 && !expSoon) return false;
@@ -172,7 +182,7 @@ export default function TrainerDashboard() {
       }
       return true;
     });
-  }, [members, memberSearch, trackFilter, imminentOnly, genderFilter, ageGroupFilter]);
+  }, [activeMembers, inactiveMembers, showInactive, memberSearch, trackFilter, imminentOnly, genderFilter, ageGroupFilter]);
 
   const handleLogout = async () => {
     await logout();
@@ -322,10 +332,10 @@ export default function TrainerDashboard() {
             <div className="section-stack">
             <section className="px-6 flex flex-col gap-6">
               <div className="flex items-center justify-between gap-3">
-                <h2 className="flex items-baseline gap-2 font-cond font-bold leading-none text-ink-0" style={{ fontSize: 17 }}>
-                  전체 회원
-                  <span className="font-cond font-bold leading-none text-ink-3" style={{ fontSize: 17 }}>
-                    {filteredMembers.length}명
+                <h2 className="flex items-baseline gap-1.5 font-cond font-bold leading-none text-ink-0" style={{ fontSize: 17 }}>
+                  활성 {activeMembers.length}명
+                  <span className="font-cond font-semibold leading-none text-ink-4" style={{ fontSize: 12 }}>
+                    전체 {members.length}명
                   </span>
                 </h2>
                 <button
@@ -353,15 +363,15 @@ export default function TrainerDashboard() {
                 </div>
                 <div className="flex items-center gap-1.5 flex-wrap">
                   {([
-                    ["all", "전체"],
+                    ["all", "활성"],
                     ["rehab_senior", "시니어·재활"],
                     ["strength", "근력"],
                   ] as [typeof trackFilter, string][]).map(([key, label]) => {
-                    const active = trackFilter === key;
+                    const active = !showInactive && trackFilter === key;
                     return (
                       <button
                         key={key}
-                        onClick={() => setTrackFilter(key)}
+                        onClick={() => { setShowInactive(false); setTrackFilter(key); }}
                         className={`tap-haptic rounded-full px-3 py-1.5 font-cond font-bold text-[11px] leading-none transition-colors border ${active ? "" : "border-white/[0.06]"}`}
                         style={
                           active
@@ -375,7 +385,8 @@ export default function TrainerDashboard() {
                   })}
                   <button
                     onClick={() => setImminentOnly((v) => !v)}
-                    className={`tap-haptic rounded-full px-3 py-1.5 font-cond font-bold text-[11px] leading-none transition-colors border ${imminentOnly ? "" : "border-white/[0.06]"}`}
+                    disabled={showInactive}
+                    className={`tap-haptic rounded-full px-3 py-1.5 font-cond font-bold text-[11px] leading-none transition-colors border disabled:opacity-40 ${imminentOnly ? "" : "border-white/[0.06]"}`}
                     style={
                       imminentOnly
                         ? { background: "rgba(255,59,59,0.1)", color: "var(--danger)", borderColor: "rgba(255,59,59,0.35)" }
@@ -383,6 +394,17 @@ export default function TrainerDashboard() {
                     }
                   >
                     재등록 임박만
+                  </button>
+                  <button
+                    onClick={() => setShowInactive((v) => !v)}
+                    className={`tap-haptic rounded-full px-3 py-1.5 font-cond font-bold text-[11px] leading-none transition-colors border ${showInactive ? "" : "border-white/[0.06]"}`}
+                    style={
+                      showInactive
+                        ? { background: "var(--ink-0)", color: "var(--pt-0)" }
+                        : { background: "transparent", color: "var(--ink-3)" }
+                    }
+                  >
+                    비활성 ({inactiveMembers.length})
                   </button>
                 </div>
 
@@ -410,7 +432,9 @@ export default function TrainerDashboard() {
               <div className="rounded-2xl overflow-hidden border border-white/[0.06]" style={{ background: "#141414" }}>
                 {filteredMembers.length === 0 ? (
                   <div className="text-center py-9">
-                    <p className="text-ink-3 font-cond text-sm">조건에 맞는 회원이 없습니다</p>
+                    <p className="text-ink-3 font-cond text-sm">
+                      {showInactive ? "비활성 회원이 없습니다" : "조건에 맞는 회원이 없습니다"}
+                    </p>
                   </div>
                 ) : (
                 <div className="divide-y divide-white/[0.06]">

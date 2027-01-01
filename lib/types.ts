@@ -37,6 +37,9 @@ export interface Member {
   notify_same_day_complete: boolean;
   // 재등록 상담 상태(CS) — 세션/수강기간의 "홀딩"과는 별개 개념
   renewal_status: "not_contacted" | "in_discussion" | "confirmed" | "on_hold";
+  // 회원 목록 노출 여부 — 트레이너가 명시적으로 전환하는 플래그. 잔여 세션이
+  // 0이 됐다고 자동으로 false가 되지 않음(재등록 누락 방지) — 기본값 true
+  is_active: boolean;
   created_at: string;
 }
 
