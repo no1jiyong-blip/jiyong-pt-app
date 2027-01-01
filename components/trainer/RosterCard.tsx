@@ -40,7 +40,7 @@ export function RosterCard({
   const [newTime, setNewTime] = useState(session.time ?? "10:00");
   const [busy, setBusy] = useState<string | null>(null);
 
-  const remaining = member.total_sessions - member.used_sessions;
+  const remaining = Math.max(0, member.total_sessions - member.used_sessions);
 
   /* 운동 프로그램 버튼에 "n종목 기록됨"을 가볍게 보여주기 위한 카운트 + 상세 모달용 종목명 목록 */
   const [recordCount, setRecordCount] = useState(0);
@@ -99,14 +99,12 @@ export function RosterCard({
       .eq("id", session.id);
 
     if (!wasConsuming && willConsume) {
+      // total_sessions 한도에서 증가를 멈추면, 한도를 넘겨 진행한 수업이 실제 진행
+      // 횟수에서 조용히 빠져 이후 재등록 시 잔여가 실제보다 많아 보이게 된다 —
+      // 한도와 무관하게 그대로 누적하고, 잔여 표시 쪽에서만 0 미만을 막는다
       await supabase
         .from("members")
-        .update({
-          used_sessions: Math.min(
-            member.total_sessions,
-            member.used_sessions + 1
-          ),
-        })
+        .update({ used_sessions: member.used_sessions + 1 })
         .eq("id", member.id);
     } else if (wasConsuming && !willConsume) {
       await supabase
@@ -156,7 +154,17 @@ export function RosterCard({
   const deleteSession = async () => {
     if (!confirm("이 수업을 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.")) return;
     setBusy("delete");
+    // 완료·결석으로 이미 소진 처리된 수업을 삭제하면, 그 회차만큼 차감됐던
+    // 잔여 세션도 함께 복구해야 한다 — 안 그러면 새로 등록을 이어가도
+    // used_sessions만 실제보다 많은 채로 남아 잔여 횟수가 계속 어긋난다
+    const wasConsuming = isSessionConsumingQuota(session);
     await supabase.from("sessions").delete().eq("id", session.id);
+    if (wasConsuming) {
+      await supabase
+        .from("members")
+        .update({ used_sessions: Math.max(0, member.used_sessions - 1) })
+        .eq("id", member.id);
+    }
     setBusy(null);
     onUpdate();
   };

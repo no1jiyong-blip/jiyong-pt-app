@@ -415,7 +415,7 @@ export default function TrainerDashboard() {
                 ) : (
                 <div className="divide-y divide-white/[0.06]">
                   {filteredMembers.map((m) => {
-                    const remaining = m.total_sessions - m.used_sessions;
+                    const remaining = Math.max(0, m.total_sessions - m.used_sessions);
                     return (
                     <button
                       key={m.id}

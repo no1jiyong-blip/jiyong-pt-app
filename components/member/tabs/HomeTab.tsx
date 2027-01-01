@@ -35,10 +35,10 @@ export function HomeTab({ member, sessions, recordsBySession, personalLogs, onUp
     });
     return map;
   }, [sessions, recordsBySession]);
-  const remaining = member.total_sessions - member.used_sessions;
+  const remaining = Math.max(0, member.total_sessions - member.used_sessions);
   const used = member.used_sessions;
   const total = member.total_sessions;
-  const progressPct = total > 0 ? Math.round((used / total) * 100) : 0;
+  const progressPct = total > 0 ? Math.min(100, Math.round((used / total) * 100)) : 0;
 
   const isLow = remaining <= 5;
   const isCritical = remaining <= 3;

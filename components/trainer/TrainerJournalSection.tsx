@@ -141,7 +141,6 @@ export function TrainerJournalSection({
           memberId={selectedMember.id}
           memberName={selectedMember.name}
           memberUsedSessions={selectedMember.used_sessions}
-          memberTotalSessions={selectedMember.total_sessions}
           memberSessions={memberSessions}
           memberRecordsBySession={recordsBySession}
           onClose={() => setModalMode(null)}

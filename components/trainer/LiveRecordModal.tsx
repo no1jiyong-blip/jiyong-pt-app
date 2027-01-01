@@ -25,7 +25,6 @@ interface Props {
   memberId: string;
   memberName: string;
   memberUsedSessions: number;
-  memberTotalSessions: number;
   // "새 운동일지(draft)"에서 "직전 루틴 불러오기" 버튼을 띄우기 위한 해당 회원의 전체 세션/기록 —
   // 호출 쪽(TrainerJournalSection)이 이미 들고 있는 데이터를 그대로 넘겨받아 추가 조회 없이 계산한다.
   // edit 모드만 쓰는 호출 쪽(회원 상세 페이지)에서는 생략 가능
@@ -63,7 +62,7 @@ const emptyRow = (): ExerciseSetRow => ({
    세션 전체 공통 피드백(공개)·특이사항(비공개, 테스트 메모 포함), 근육 케어(비공개)만 다룬다.
    초기 평가/테스트·트레이너 계획 메모·숙제 배정은 운동일지 탭/회원 상세의 다른 화면이 전담 */
 export function LiveRecordModal({
-  mode, memberId, memberName, memberUsedSessions, memberTotalSessions,
+  mode, memberId, memberName, memberUsedSessions,
   memberSessions = [], memberRecordsBySession = {}, onClose, onSaved,
 }: Props) {
   const [rows, setRows] = useState<ExerciseSetRow[]>([]);
@@ -216,7 +215,12 @@ export function LiveRecordModal({
         return;
       }
       sessionId = mode.session.id;
-      if (shouldAutoComplete && memberUsedSessions < memberTotalSessions) {
+      // total_sessions 한도에 딱 맞춰 증가를 멈추면, 한도를 넘겨 먼저 진행한 수업이
+      // used_sessions에 반영되지 않은 채 조용히 빠진다 — 이후 재등록으로 total_sessions이
+      // 늘어나도 이미 진행한 만큼이 잔여에서 빠지지 않아 실제보다 잔여가 많아 보이게 됨.
+      // 그래서 한도와 무관하게 실제 진행 횟수를 그대로 누적하고, 잔여 표시 쪽에서만
+      // 0 미만이 되지 않게 막는다(calculateRemainingSessions와 동일한 원칙)
+      if (shouldAutoComplete) {
         const { error: usedSessionsError } = await supabase
           .from("members").update({ used_sessions: memberUsedSessions + 1 }).eq("id", memberId);
         if (usedSessionsError) {
@@ -252,8 +256,9 @@ export function LiveRecordModal({
         return;
       }
       sessionId = (newSession as Session).id;
-      // 미래 예정 회차는 아직 진행 전이므로 세션을 차감하지 않음
-      if (!isFutureSession && memberUsedSessions < memberTotalSessions) {
+      // 미래 예정 회차는 아직 진행 전이므로 세션을 차감하지 않음. 한도 초과 여부와
+      // 무관하게 실제 진행 횟수를 그대로 누적(위 edit 분기와 같은 이유)
+      if (!isFutureSession) {
         const { error: usedSessionsError } = await supabase
           .from("members").update({ used_sessions: memberUsedSessions + 1 }).eq("id", memberId);
         if (usedSessionsError) {
