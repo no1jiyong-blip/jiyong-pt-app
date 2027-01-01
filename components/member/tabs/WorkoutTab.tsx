@@ -17,6 +17,7 @@ import { useTactilePress, type FeedbackTier } from "@/lib/tactileFeedback";
 import { computeTodayWorkoutState, isPendingWorkoutMemo, DURATION_LATER_LABEL } from "@/lib/todayWorkoutState";
 import { FEELING_CHOICES, PAIN_AREAS, parseMemo, type FeelingValue } from "@/lib/workoutMemo";
 import { Confetti } from "@/components/shared/Confetti";
+import { modalCtaClass } from "@/lib/uiPresets";
 import { PersonalWorkoutModal } from "@/components/shared/PersonalWorkoutModal";
 import { TabHeader } from "@/components/member/TabHeader";
 import { MemberExerciseItemsView } from "@/components/member/MemberExerciseItemsView";
@@ -847,14 +848,14 @@ function QuickLogCard({
             <PressableButton
               onClick={handleAttend}
               disabled={saving}
-              className="w-full h-12 rounded-xl flex items-center justify-center px-5 font-cond font-bold text-sm bg-gradient-to-b from-[#D3FF52]/20 to-[#D3FF52]/07 border border-[#D3FF52]/35 text-[var(--volt)] shadow-[inset_0_1px_0_rgba(255,255,255,0.15)] relative"
+              className={modalCtaClass(saving, "w-full px-5 relative")}
             >
               {(pressed) => (
                 <>
                   <span className="flex items-center gap-2.5">
                     <span
                       className="w-6 h-6 rounded-full flex items-center justify-center shrink-0 transition-transform duration-150"
-                      style={{ background: "rgba(211,255,82,0.2)", transform: pressed ? "scale(0.95)" : "scale(1)" }}
+                      style={{ background: "rgba(255,255,255,0.2)", transform: pressed ? "scale(0.95)" : "scale(1)" }}
                     >
                       {saving ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} strokeWidth={3} />}
                     </span>

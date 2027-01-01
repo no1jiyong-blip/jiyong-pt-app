@@ -9,6 +9,7 @@ import {
 } from "@/lib/types";
 import { getTodayISO } from "@/lib/utils";
 import { useTactilePress, type FeedbackTier } from "@/lib/tactileFeedback";
+import { modalCtaClass } from "@/lib/uiPresets";
 import {
   type SetEntry, type LoggedExerciseDraft,
   genEntryId, formatWeightLabel, normalizeExerciseName,
@@ -627,8 +628,8 @@ export function PersonalWorkoutModal({
             onClick={save}
             disabled={saving || (!exerciseName.trim() && draftExercises.length === 0)}
             tier="complete"
-            className="rounded-2xl flex items-center justify-center gap-2 font-cond font-bold bg-gradient-to-b from-[#D3FF52]/20 to-[#D3FF52]/07 border border-[#D3FF52]/35 text-[var(--volt)] shadow-[inset_0_1px_0_rgba(255,255,255,0.15)]"
-            style={{ flex: 2, height: 52, fontSize: 15 }}
+            className={modalCtaClass(saving)}
+            style={{ flex: 2 }}
           >
             {saving ? (
               <>

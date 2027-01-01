@@ -131,8 +131,7 @@ export function Calendar({ sessions, selectedDate, onSelectDate, onAddSession }:
         </div>
         <button
           onClick={onAddSession}
-          className="tap-haptic shrink-0 flex items-center gap-1 px-3 py-2 rounded-xl font-cond font-bold text-xs transition-colors"
-          style={{ background: "rgba(211,255,82,0.1)", color: "var(--volt)", border: "1px solid var(--volt-glow-2)" }}
+          className="tap-haptic shrink-0 flex items-center gap-1 px-3 py-2 rounded-xl font-cond font-bold text-xs transition-colors bg-white/[0.04] text-ink-2"
         >
           <Plus size={14} />
           추가

@@ -357,6 +357,51 @@ html, body {
 }
 .btn-ghost:hover { background-color: var(--pt-5); color: var(--ink-0); }
 
+/* 저장·등록·확인·완료 CTA 전역 토큰 — 트레이너/회원 앱을 통틀어 모든
+   저장·등록·확인 버튼이 이 한 클래스로 수렴한다. 레이아웃(w-full 등)은
+   계속 className으로 덧붙이고, 색·타이포·쉐도우만 여기서 강제한다 */
+.btn-cta-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 52px;
+  border-radius: 16px;
+  font-family: var(--f-cond);
+  font-weight: 600;
+  font-size: 15px;
+  background: linear-gradient(180deg, #2FD172 0%, #169C53 100%);
+  color: #FFFFFF;
+  box-shadow: 0 8px 24px rgba(22, 156, 83, 0.28);
+  transition: filter 0.15s, box-shadow 0.15s;
+}
+.btn-cta-primary:hover { filter: brightness(1.05); }
+.btn-cta-primary:active { transform: scale(0.98); }
+.btn-cta-primary:disabled {
+  background: rgba(255, 255, 255, 0.08);
+  color: #737373;
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+/* 취소·닫기 등 보조 버튼 — 저장 CTA와 나란히 둘 때 쓰는 무채색 톤 */
+.btn-cta-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 52px;
+  border-radius: 16px;
+  font-family: var(--f-cond);
+  font-weight: 600;
+  font-size: 15px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #D4D4D4;
+  transition: background-color 0.15s;
+}
+.btn-cta-secondary:hover { background: rgba(255, 255, 255, 0.1); }
+.btn-cta-secondary:active { transform: scale(0.98); }
+
 
 /* ════════════════════════════════════════════════════════════════
    TAB PILL

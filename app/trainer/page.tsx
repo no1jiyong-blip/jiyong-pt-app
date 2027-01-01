@@ -18,6 +18,7 @@ import { ChangePasswordModal } from "@/components/shared/ChangePasswordModal";
 import { TrainerBottomNav, type TrainerTabKey } from "@/components/trainer/TrainerBottomNav";
 import { StatsDashboard } from "@/components/trainer/StatsDashboard";
 import { Input } from "@/components/ui/input";
+import { MODAL_INPUT, modalCtaClass, modalCancelClass, modalSegmentClass } from "@/lib/uiPresets";
 
 /* 만료일 D-day 배지 — 설정 안 됨: 표시 안 함 / 지남: 만료 / 7일 이내: 임박 강조 / 그 외: 조용한 날짜 표기 */
 function ExpiryBadge({ membershipEndDate }: { membershipEndDate: string | null }) {
@@ -329,8 +330,7 @@ export default function TrainerDashboard() {
                 </h2>
                 <button
                   onClick={() => setShowAddMember(true)}
-                  className="tap-haptic shrink-0 flex items-center gap-1 px-3 py-1.5 rounded-full font-cond font-bold text-[11px] leading-none"
-                  style={{ background: "var(--pt-2)", color: "var(--volt)" }}
+                  className="tap-haptic shrink-0 flex items-center gap-1 px-3 py-1.5 rounded-full font-cond font-bold text-[11px] leading-none bg-white/[0.04] text-ink-2"
                 >
                   <Plus size={12} strokeWidth={3} />
                   새 회원
@@ -688,19 +688,10 @@ function AddSessionModal({
         </div>
 
         <div className="grid grid-cols-2 gap-2.5 pt-1">
-          <button
-            onClick={save}
-            disabled={saving}
-            className="tap-haptic font-cond font-bold disabled:opacity-40"
-            style={{ minHeight: 44, borderRadius: 12, background: "var(--pt-5)", color: "var(--volt)" }}
-          >
+          <button onClick={save} disabled={saving} className={modalCtaClass(saving)}>
             {saving ? "추가 중..." : "추가"}
           </button>
-          <button
-            onClick={onClose}
-            className="btn-ghost"
-            style={{ minHeight: 44 }}
-          >
+          <button onClick={onClose} className={modalCancelClass()}>
             취소
           </button>
         </div>
@@ -811,13 +802,7 @@ function AddMemberModal({
       className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/85 backdrop-blur-sm"
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
-      <div
-        className="w-full md:max-w-md max-h-[92vh] overflow-y-auto overflow-x-hidden bg-pt-3 anim-fade-slide flex flex-col gap-4 p-7 safe-pb box-border"
-        style={{
-          border: "1px solid var(--volt-glow-2)",
-          borderRadius: "24px 24px 0 0",
-        }}
-      >
+      <div className="w-full md:max-w-md max-h-[92vh] overflow-y-auto overflow-x-hidden bg-pt-3 anim-fade-slide flex flex-col gap-4 p-7 safe-pb box-border border border-white/10 rounded-3xl">
         <h3 className="font-display text-2xl text-ink-0 tracking-wider leading-none">
           새 회원 등록
         </h3>
@@ -826,6 +811,7 @@ function AddMemberModal({
           placeholder="이름 *"
           value={name}
           onChange={(e) => setName(e.target.value)}
+          className={MODAL_INPUT}
         />
 
         <div className="grid grid-cols-2 gap-3 w-full min-w-0 max-w-full overflow-hidden box-border">
@@ -833,14 +819,14 @@ function AddMemberModal({
             placeholder="아이디 *"
             value={username}
             onChange={(e) => setUsername(e.target.value)}
-            className="w-full min-w-0 max-w-full box-border"
+            className={`w-full min-w-0 max-w-full box-border ${MODAL_INPUT}`}
           />
           <div className="flex flex-col gap-1.5 min-w-0">
             <Input
               placeholder="비밀번호 *"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full min-w-0 max-w-full box-border"
+              className={`w-full min-w-0 max-w-full box-border ${MODAL_INPUT}`}
             />
             <button
               type="button"
@@ -865,7 +851,7 @@ function AddMemberModal({
             <select
               value={gender}
               onChange={(e) => setGender(e.target.value as "male" | "female" | "")}
-              className="pt-input w-full min-w-0 max-w-full box-border"
+              className={`pt-input w-full min-w-0 max-w-full box-border ${MODAL_INPUT}`}
             >
               <option value="">선택안함</option>
               <option value="male">남성</option>
@@ -880,7 +866,7 @@ function AddMemberModal({
               type="date"
               value={birthDate}
               onChange={(e) => setBirthDate(e.target.value)}
-              className="w-full min-w-0 max-w-full box-border"
+              className={`w-full min-w-0 max-w-full box-border ${MODAL_INPUT}`}
               style={{ colorScheme: "dark" }}
             />
           </div>
@@ -902,12 +888,7 @@ function AddMemberModal({
                   key={key}
                   type="button"
                   onClick={() => setProgramTrack(key)}
-                  className="tap-haptic flex-1 rounded-xl py-2.5 font-cond font-bold text-sm transition-colors border"
-                  style={
-                    active
-                      ? { background: "rgba(211,255,82,0.1)", color: "var(--volt)", borderColor: "var(--volt-glow-2)" }
-                      : { background: "transparent", color: "var(--ink-3)", borderColor: "var(--pt-5)" }
-                  }
+                  className={modalSegmentClass(active, "tap-haptic flex-1 rounded-xl py-2.5 font-cond font-bold text-sm transition-colors")}
                 >
                   {label}
                 </button>
@@ -920,11 +901,13 @@ function AddMemberModal({
           placeholder="전화번호"
           value={phone}
           onChange={(e) => setPhone(e.target.value)}
+          className={MODAL_INPUT}
         />
         <Input
           placeholder="운동 목표"
           value={goal}
           onChange={(e) => setGoal(e.target.value)}
+          className={MODAL_INPUT}
         />
 
         <div className="grid grid-cols-2 gap-3 w-full min-w-0 max-w-full overflow-hidden box-border">
@@ -938,12 +921,7 @@ function AddMemberModal({
                   key={n}
                   type="button"
                   onClick={() => setTotalSessions(String(n))}
-                  className="tap-haptic px-2 py-1 rounded-md font-cond font-bold text-[10px] leading-none transition-colors border"
-                  style={
-                    totalSessions === String(n)
-                      ? { background: "rgba(211,255,82,0.1)", color: "var(--volt)", borderColor: "var(--volt-glow-2)" }
-                      : { background: "transparent", color: "var(--ink-3)", borderColor: "var(--pt-5)" }
-                  }
+                  className={modalSegmentClass(totalSessions === String(n), "tap-haptic px-2 py-1 rounded-md font-cond font-bold text-[10px] leading-none transition-colors")}
                 >
                   {n}회
                 </button>
@@ -955,7 +933,7 @@ function AddMemberModal({
               value={totalSessions}
               onChange={(e) => handleTotalSessionsChange(e.target.value)}
               onFocus={(e) => e.target.select()}
-              className="w-full min-w-0 max-w-full box-border"
+              className={`w-full min-w-0 max-w-full box-border ${MODAL_INPUT}`}
             />
           </div>
           <div className="flex flex-col gap-2.5 min-w-0 overflow-hidden">
@@ -966,7 +944,7 @@ function AddMemberModal({
               type="date"
               value={startDate}
               onChange={(e) => setStartDate(e.target.value)}
-              className="w-full min-w-0 max-w-full box-border"
+              className={`w-full min-w-0 max-w-full box-border ${MODAL_INPUT}`}
               style={{ colorScheme: "dark" }}
             />
           </div>
@@ -1008,7 +986,7 @@ function AddMemberModal({
               type="date"
               value={membershipEndDate}
               onChange={(e) => setMembershipEndDate(e.target.value)}
-              className="w-full min-w-0 max-w-full box-border"
+              className={`w-full min-w-0 max-w-full box-border ${MODAL_INPUT}`}
               style={{ colorScheme: "dark" }}
             />
           </div>
@@ -1019,6 +997,7 @@ function AddMemberModal({
             placeholder="특이사항 / 부상 이력"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
+            className={MODAL_INPUT}
           />
           <p className="text-[10px] font-cond text-ink-4 leading-none">
             회원에게 보이지 않는 트레이너 전용 비공개 메모로 저장됩니다
@@ -1032,19 +1011,10 @@ function AddMemberModal({
         )}
 
         <div className="grid grid-cols-2 gap-3 pt-2">
-          <button
-            onClick={save}
-            disabled={saving}
-            className="btn-volt"
-            style={{ minHeight: 56 }}
-          >
+          <button onClick={save} disabled={saving} className={modalCtaClass(saving)}>
             {saving ? "등록 중..." : "등록"}
           </button>
-          <button
-            onClick={onClose}
-            className="btn-ghost"
-            style={{ minHeight: 56 }}
-          >
+          <button onClick={onClose} className={modalCancelClass()}>
             취소
           </button>
         </div>

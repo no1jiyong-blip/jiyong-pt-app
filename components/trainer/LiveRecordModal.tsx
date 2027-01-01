@@ -422,7 +422,7 @@ export function LiveRecordModal({
               paddingBottom: "calc(16px + env(safe-area-inset-bottom))",
             }}
           >
-            <button onClick={save} disabled={saving} className={modalCtaClass(saving, "w-full font-display tracking-wider")}>
+            <button onClick={save} disabled={saving} className={modalCtaClass(saving, "w-full")}>
               {saving ? "저장 중..." : isFutureSession ? "예정으로 저장" : "저장"}
             </button>
           </div>

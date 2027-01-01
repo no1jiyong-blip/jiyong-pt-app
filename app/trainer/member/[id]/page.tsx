@@ -1888,19 +1888,7 @@ function ProfileSection({
         />
       </div>
 
-      <button
-        onClick={save}
-        disabled={saving}
-        className="tap-haptic rounded-2xl flex items-center justify-center gap-2.5 font-display tracking-wider"
-        style={{
-          minHeight: 52, fontSize: 15,
-          background: savedFlash
-            ? "linear-gradient(135deg, rgba(74,222,128,0.20) 0%, rgba(74,222,128,0.07) 100%)"
-            : "linear-gradient(135deg, rgba(211,255,82,0.15) 0%, rgba(211,255,82,0.05) 100%)",
-          border: `1px solid ${savedFlash ? "rgba(74,222,128,0.35)" : "rgba(211,255,82,0.35)"}`,
-          color: savedFlash ? "#4ade80" : "var(--volt)",
-        }}
-      >
+      <button onClick={save} disabled={saving} className={modalCtaClass(saving)}>
         {saving ? <Loader2 size={16} className="animate-spin" /> : savedFlash ? <CheckCircle2 size={16} /> : <Save size={16} />}
         {saving ? "저장 중..." : savedFlash ? "✓ 저장됨" : "정보 저장"}
       </button>
@@ -2239,12 +2227,7 @@ function StatusImageSection({
             <button
               onClick={togglePrimary}
               disabled={settingPrimary}
-              className="tap-haptic py-2 rounded-xl font-cond font-bold text-xs"
-              style={
-                openImage.is_primary
-                  ? { background: "rgba(211,255,82,0.12)", color: "var(--volt)", border: "1px solid var(--volt-glow-2)" }
-                  : { background: "rgba(255,255,255,0.06)", color: "var(--ink-1)" }
-              }
+              className={modalSegmentClass(openImage.is_primary, "tap-haptic py-2 rounded-xl font-cond font-bold text-xs")}
             >
               {settingPrimary ? "변경 중..." : openImage.is_primary ? "대표 해제" : "대표로 지정"}
             </button>

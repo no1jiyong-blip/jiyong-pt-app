@@ -1179,10 +1179,7 @@ function NewMemberWithPaymentModal({ onClose, onSaved }: { onClose: () => void; 
       className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/85 backdrop-blur-sm"
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
-      <div
-        className="w-full md:max-w-md max-h-[92vh] overflow-y-auto overflow-x-hidden bg-pt-3 anim-fade-slide flex flex-col gap-4 p-7 safe-pb box-border"
-        style={{ border: "1px solid var(--volt-glow-2)", borderRadius: "24px 24px 0 0" }}
-      >
+      <div className="w-full md:max-w-md max-h-[92vh] overflow-y-auto overflow-x-hidden bg-pt-3 anim-fade-slide flex flex-col gap-4 p-7 safe-pb box-border border border-white/10 rounded-3xl">
         <h3 className="font-display text-2xl text-ink-0 tracking-wider leading-none">
           신규 회원 등록
         </h3>

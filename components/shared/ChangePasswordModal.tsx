@@ -63,7 +63,7 @@ export function ChangePasswordModal({ onClose }: { onClose: () => void }) {
             <p className="text-sm text-ink-1 font-cond leading-relaxed">
               비밀번호가 변경되었습니다. 다음 로그인부터 새 비밀번호를 사용해주세요.
             </p>
-            <button onClick={onClose} className={modalCtaClass(false, "h-[44px]")}>
+            <button onClick={onClose} className={modalCtaClass(false)}>
               확인
             </button>
           </>
@@ -104,10 +104,10 @@ export function ChangePasswordModal({ onClose }: { onClose: () => void }) {
             )}
 
             <div className="grid grid-cols-2 gap-2.5 pt-1">
-              <button onClick={save} disabled={saving} className={modalCtaClass(saving, "h-[44px]")}>
+              <button onClick={save} disabled={saving} className={modalCtaClass(saving)}>
                 {saving ? "변경 중..." : "변경"}
               </button>
-              <button onClick={onClose} className={modalCancelClass("h-[44px]")}>
+              <button onClick={onClose} className={modalCancelClass()}>
                 취소
               </button>
             </div>
