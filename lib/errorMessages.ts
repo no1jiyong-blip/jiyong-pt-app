@@ -72,7 +72,7 @@ export function toKoreanErrorMessage(
       : "DB에 아직 반영되지 않은 항목이 있어요. 관리자에게 DB 업데이트를 확인해 달라고 알려주세요.";
   }
   if (/bucket not found/i.test(raw)) {
-    return "사진 저장 공간 설정이 아직 완료되지 않았어요. 잠시 후 다시 시도해 주세요.";
+    return "사진 저장 공간(스토리지 버킷) 설정이 아직 완료되지 않았어요. 관리자에게 Supabase 스토리지 버킷 생성을 확인해 달라고 알려주세요.";
   }
   if (/should be different from the old password/i.test(raw)) {
     return "기존 비밀번호와 다른 비밀번호로 입력해 주세요.";

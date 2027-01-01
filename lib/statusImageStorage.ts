@@ -2,6 +2,28 @@ import { supabase } from "@/lib/supabase";
 
 const BUCKET = "member-status-images";
 
+// Storage 호출 실패는 원인이 서로 전혀 다른데 화면엔 같은 "업로드 실패"로만
+// 보여서 구분이 안 된다 — 버킷 자체가 없는 경우(supabase/schema.sql의
+// storage.buckets insert가 아직 실행 안 됨)와 RLS 정책이 막은 경우(트레이너
+// role이 아니거나 rls-policies.sql 미실행)는 해결 방법이 다르므로, 콘솔에는
+// 항상 원인을 구분해 남겨 개발자/관리자가 바로 조치할 수 있게 한다
+function classifyStorageError(message: string): string {
+  if (/bucket not found/i.test(message)) {
+    return "버킷 없음 — Supabase 대시보드 SQL Editor에서 supabase/schema.sql을 다시 실행해 'member-status-images' 버킷을 생성하세요";
+  }
+  if (/row-level security|permission denied|unauthorized/i.test(message)) {
+    return "권한 거부 — supabase/rls-policies.sql의 storage.objects 정책(10번 항목)이 적용됐는지, 로그인 계정이 트레이너 role인지 확인하세요";
+  }
+  return "원인 미상 — 아래 원본 에러 참고";
+}
+
+function logStorageFailure(op: string, error: { message: string; name?: string; status?: number | string; statusCode?: number | string }, context: Record<string, unknown>) {
+  console.error(
+    `[statusImageStorage] ${op} 실패 — ${classifyStorageError(error.message)}`,
+    { bucket: BUCKET, ...context, name: error.name, status: error.status ?? error.statusCode, message: error.message }
+  );
+}
+
 /** 1600px로 축소 + JPEG 압축 — InBodyPhotoCapture와 동일한 방식으로 업로드 용량을 줄인다.
     iPhone 앨범에서 고른 HEIC/HEIF 파일은 file.type이 비어 있거나(사파리가 아예 안 채우는
     경우가 있음) "image/heic"로만 오는 경우가 있어, image/* 접두사 검사를 느슨하게 둔다.
@@ -73,9 +95,13 @@ export async function uploadMemberStatusImage(
       contentType: "image/jpeg",
       upsert: false,
     });
-    if (error) return { error: error.message };
+    if (error) {
+      logStorageFailure("upload", error, { memberId, path });
+      return { error: error.message };
+    }
     return { path };
   } catch (e) {
+    console.error("[statusImageStorage] upload 실패 — 이미지 처리 중 예외", { memberId, error: e });
     return { error: e instanceof Error ? e.message : "업로드에 실패했습니다" };
   }
 }
@@ -83,12 +109,18 @@ export async function uploadMemberStatusImage(
 /** 비공개 버킷이므로 썸네일/확대 보기에는 임시 서명 URL이 필요하다 */
 export async function getMemberStatusImageUrl(path: string): Promise<string | null> {
   const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(path, 60 * 30);
-  if (error || !data) return null;
+  if (error || !data) {
+    if (error) logStorageFailure("signedUrl", error, { path });
+    return null;
+  }
   return data.signedUrl;
 }
 
 export async function deleteMemberStatusImage(path: string): Promise<{ error?: string }> {
   const { error } = await supabase.storage.from(BUCKET).remove([path]);
-  if (error) return { error: error.message };
+  if (error) {
+    logStorageFailure("delete", error, { path });
+    return { error: error.message };
+  }
   return {};
 }

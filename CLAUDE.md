@@ -197,6 +197,7 @@ npm run dev
 | "회원 정보를 불러올 수 없다" | Supabase 프로젝트 일시정지 or `.env.local` 누락 | 대시보드에서 Restore 클릭 또는 `.env.local` 재생성 |
 | `Export X doesn't exist` | named export 누락 | `export function X()` 형태 확인 |
 | NEXT WORKOUT 미표시 | 예정 세션이 과거 날짜 | `nextSession` nullable 처리 + 항상 렌더 |
+| 상태 이미지 업로드 실패: "사진 저장 공간 설정이 아직 완료되지 않았어요" | `member-status-images` 스토리지 버킷 미생성(`supabase/schema.sql`의 `insert into storage.buckets` 미실행) | Supabase SQL Editor에서 `supabase/schema.sql` 재실행(버킷 생성) 후 `supabase/rls-policies.sql`까지 실행(트레이너 전용 정책 적용). 콘솔에 `[statusImageStorage]` 로그로 버킷없음/권한거부가 구분되어 남음 |
 
 <!-- BEGIN:nextjs-agent-rules -->
 
