@@ -6,9 +6,10 @@ import { supabase } from "@/lib/supabase";
 import type { Member, Session, ExerciseRecord, MemberStatusImage } from "@/lib/types";
 import { buildSessionNumberMap } from "@/lib/sessionStatus";
 import { getTodayISO, addDaysISO } from "@/lib/utils";
-import { computeTrainingVolumeTons, computeOneRMProgress } from "@/lib/growth";
+import { computeOneRMProgress } from "@/lib/growth";
 import { topExerciseNames } from "@/lib/recordSearch";
 import { getMemberStatusImageUrl } from "@/lib/statusImageStorage";
+import { modalSegmentClass } from "@/lib/uiPresets";
 import { JournalMemberSelector, type JournalMemberOption } from "@/components/trainer/JournalMemberSelector";
 import { TrainerWorkoutJournalHub } from "@/components/trainer/TrainerWorkoutJournalHub";
 import { LiveRecordModal, type LiveRecordModalMode } from "@/components/trainer/LiveRecordModal";
@@ -154,8 +155,8 @@ export function TrainerJournalSection({
 }
 
 /* 선택한 회원의 개인 운동통계 요약 — 일지 리스트 흐름을 해치지 않도록 기본
-   접힌 상태로 두고, 접혀 있을 때도 핵심 수치(완료 횟수·누적 볼륨)는 한 줄로
-   바로 보이게 한다. 자율 운동(personalLogs)은 숙제/모니터링 배제 방향에 맞춰
+   접힌 상태로 두고, 접혀 있을 때도 핵심 수치(완료 횟수)는 한 줄로 바로
+   보이게 한다. 자율 운동(personalLogs)은 숙제/모니터링 배제 방향에 맞춰
    집계에서 제외하고 PT 기록(exercise_records)만 사용한다. */
 function MemberStatsSummary({
   sessions, recordsBySession,
@@ -164,9 +165,12 @@ function MemberStatsSummary({
   recordsBySession: Record<string, ExerciseRecord[]>;
 }) {
   const [open, setOpen] = useState(false);
+  // 캘린더와 같은 연/월 상태를 공유 — 달을 넘기면 요약 스트립의 "이번 달" 수치도 함께 바뀐다
+  const [current, setCurrent] = useState(() => new Date());
+  const [statsScope, setStatsScope] = useState<"month" | "cumulative">("month");
 
   const completedSessions = sessions.filter((s) => s.status === "completed");
-  const volumeTons = computeTrainingVolumeTons(sessions, recordsBySession);
+  const cancelledSessions = sessions.filter((s) => s.status === "cancelled");
 
   const todayISO = getTodayISO();
   const fourWeeksAgo = addDaysISO(todayISO, -27);
@@ -174,6 +178,24 @@ function MemberStatsSummary({
   const recent4w = completedSessions.filter((s) => s.date >= fourWeeksAgo).length;
   const prev4w = completedSessions.filter((s) => s.date >= eightWeeksAgo && s.date < fourWeeksAgo).length;
   const trend = recent4w - prev4w;
+
+  // 누적 — 전체 기간 기준 출석률/페이스
+  const consumedCount = completedSessions.length + cancelledSessions.length;
+  const attendanceRate = consumedCount > 0 ? Math.round((completedSessions.length / consumedCount) * 100) : null;
+  const weeklyPace = (recent4w / 4).toFixed(1);
+
+  // 이번 달 — 캘린더에 현재 표시된 연/월 기준(달을 넘기면 같이 바뀐다)
+  const year = current.getFullYear();
+  const month = current.getMonth();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const monthKey = `${year}-${pad(month + 1)}`;
+  const monthCompletedCount = completedSessions.filter((s) => s.date.startsWith(monthKey)).length;
+  const monthCancelledCount = cancelledSessions.filter((s) => s.date.startsWith(monthKey)).length;
+  const monthConsumed = monthCompletedCount + monthCancelledCount;
+  const monthAttendanceRate = monthConsumed > 0 ? Math.round((monthCompletedCount / monthConsumed) * 100) : 0;
+  const isCurrentMonth = year === new Date().getFullYear() && month === new Date().getMonth();
+  const daysElapsedInMonth = isCurrentMonth ? new Date().getDate() : new Date(year, month + 1, 0).getDate();
+  const monthWeeklyPace = (monthCompletedCount / (daysElapsedInMonth / 7)).toFixed(1);
 
   const topNames = topExerciseNames(sessions, recordsBySession, [], 1);
   const primary = topNames[0] ? { name: topNames[0], ...computeOneRMProgress(topNames[0], sessions, recordsBySession) } : null;
@@ -200,7 +222,6 @@ function MemberStatsSummary({
         <div className="flex items-center gap-3 min-w-0 flex-wrap text-[11px] font-cond text-ink-3 leading-none">
           <span className="font-cond font-bold text-ink-0 text-sm shrink-0">개인 운동통계</span>
           <span>완료 <b className="text-ink-1 tabular-nums">{completedSessions.length}</b>회</span>
-          <span>누적 볼륨 <b className="text-ink-1 tabular-nums">{volumeTons}</b>톤</span>
         </div>
         {open ? <ChevronUp size={16} className="text-ink-3 shrink-0" /> : <ChevronDown size={16} className="text-ink-3 shrink-0" />}
       </button>
@@ -210,8 +231,48 @@ function MemberStatsSummary({
           className="rounded-2xl flex flex-col gap-3 px-4 py-3.5 anim-fade-slide"
           style={{ background: "#141414", border: "1px solid rgba(255,255,255,0.06)" }}
         >
-          <MiniJournalCalendar sessions={sessions} />
-          <div className="flex flex-col gap-0.5 pt-2.5" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+          {/* 출석률·페이스·완료·결석·취소 1줄 요약 — 4칸 큰 카드 대신 컴팩트한 스트립 */}
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center gap-1 self-start">
+              {([
+                ["month", "이번 달"],
+                ["cumulative", "누적"],
+              ] as [typeof statsScope, string][]).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setStatsScope(key)}
+                  className={modalSegmentClass(statsScope === key, "tap-haptic px-2.5 py-1 rounded-md font-cond font-bold text-[10px] leading-none transition-colors")}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-2.5 overflow-x-auto text-[11px] font-cond text-ink-3 leading-none">
+              <span className="shrink-0">
+                출석률{" "}
+                <b className="text-ink-1 tabular-nums">
+                  {statsScope === "month" ? `${monthAttendanceRate}%` : attendanceRate === null ? "—" : `${attendanceRate}%`}
+                </b>
+              </span>
+              <span className="w-px h-3 shrink-0" style={{ background: "rgba(255,255,255,0.08)" }} />
+              <span className="shrink-0">
+                페이스 <b className="text-ink-1 tabular-nums">주 {statsScope === "month" ? monthWeeklyPace : weeklyPace}회</b>
+              </span>
+              <span className="w-px h-3 shrink-0" style={{ background: "rgba(255,255,255,0.08)" }} />
+              <span className="shrink-0">
+                완료 <b className="text-ink-1 tabular-nums">{statsScope === "month" ? monthCompletedCount : completedSessions.length}</b>회
+              </span>
+              <span className="w-px h-3 shrink-0" style={{ background: "rgba(255,255,255,0.08)" }} />
+              <span className="shrink-0">
+                결석·취소 <b className="text-ink-1 tabular-nums">{statsScope === "month" ? monthCancelledCount : cancelledSessions.length}</b>회
+              </span>
+            </div>
+          </div>
+
+          <MiniJournalCalendar sessions={sessions} current={current} onNavigate={setCurrent} />
+
+          <div className="flex flex-col gap-0.5 pt-2.5 border-t border-white/[0.06]">
             {weightLine && <p className="text-xs font-cond text-neutral-300">{weightLine}</p>}
             <p className="text-xs font-cond text-neutral-300">{paceLine}</p>
           </div>
@@ -221,10 +282,16 @@ function MemberStatsSummary({
   );
 }
 
-/* 4개 KPI 카드·긴 범례 없이 — 완료(출석) 날짜에만 점을 찍는 미니멀 월간 캘린더.
-   클릭 상호작용 없이 패턴만 훑어보는 용도라 월 이동만 가능하다 */
-function MiniJournalCalendar({ sessions }: { sessions: Session[] }) {
-  const [current, setCurrent] = useState(() => new Date());
+/* 4개 KPI 카드·긴 범례 없이 — 완료(출석) 날짜엔 선명한 점, 결석·취소 날짜엔
+   다른 색 점, 오늘 날짜엔 미세한 링으로만 구분하는 미니멀 월간 캘린더.
+   요일 라벨은 흐리게 낮춰 날짜 숫자가 먼저 읽히게 한다 */
+function MiniJournalCalendar({
+  sessions, current, onNavigate,
+}: {
+  sessions: Session[];
+  current: Date;
+  onNavigate: (d: Date) => void;
+}) {
   const year = current.getFullYear();
   const month = current.getMonth();
   const firstDay = new Date(year, month, 1).getDay();
@@ -239,16 +306,20 @@ function MiniJournalCalendar({ sessions }: { sessions: Session[] }) {
     () => new Set(sessions.filter((s) => s.status === "completed").map((s) => s.date)),
     [sessions]
   );
+  const cancelledDates = useMemo(
+    () => new Set(sessions.filter((s) => s.status === "cancelled").map((s) => s.date)),
+    [sessions]
+  );
   const today = getTodayISO();
 
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between">
-        <span className="font-cond text-xs font-bold tabular-nums text-ink-1">{year}.{pad(month + 1)}</span>
+        <span className="font-cond text-xs font-bold tabular-nums text-ink-1">{year}년 {month + 1}월</span>
         <div className="flex items-center gap-1">
           <button
             type="button"
-            onClick={() => setCurrent(new Date(year, month - 1, 1))}
+            onClick={() => onNavigate(new Date(year, month - 1, 1))}
             aria-label="이전 달"
             className="tap-haptic p-1 text-ink-3 hover:text-ink-0"
           >
@@ -256,7 +327,7 @@ function MiniJournalCalendar({ sessions }: { sessions: Session[] }) {
           </button>
           <button
             type="button"
-            onClick={() => setCurrent(new Date(year, month + 1, 1))}
+            onClick={() => onNavigate(new Date(year, month + 1, 1))}
             aria-label="다음 달"
             className="tap-haptic p-1 text-ink-3 hover:text-ink-0"
           >
@@ -266,22 +337,30 @@ function MiniJournalCalendar({ sessions }: { sessions: Session[] }) {
       </div>
       <div className="grid grid-cols-7 gap-1">
         {["일", "월", "화", "수", "목", "금", "토"].map((d) => (
-          <div key={d} className="text-center text-[9px] font-cond text-ink-4 leading-none py-0.5">{d}</div>
+          <div key={d} className="text-center text-[9px] font-cond text-ink-4 opacity-50 leading-none py-0.5">{d}</div>
         ))}
         {cells.map((day, i) => {
           if (!day) return <div key={`e-${i}`} className="h-6" />;
           const iso = toISO(day);
           const done = completedDates.has(iso);
+          const cancelledDay = !done && cancelledDates.has(iso);
           const isToday = iso === today;
           return (
             <div key={iso} className="h-6 flex flex-col items-center justify-center gap-0.5">
               <span
-                className="font-cond text-[10px] tabular-nums leading-none"
-                style={{ color: isToday ? "var(--volt)" : "var(--ink-3)" }}
+                className="flex items-center justify-center rounded-full font-cond text-[10px] tabular-nums leading-none text-ink-1"
+                style={{ width: 16, height: 16, border: isToday ? "1px solid rgba(211,255,82,0.55)" : "1px solid transparent" }}
               >
                 {day}
               </span>
-              <span className="rounded-full" style={{ width: 4, height: 4, background: done ? "var(--volt)" : "transparent" }} />
+              <span
+                className="rounded-full"
+                style={{
+                  width: 4,
+                  height: 4,
+                  background: done ? "var(--volt)" : cancelledDay ? "var(--danger)" : "transparent",
+                }}
+              />
             </div>
           );
         })}
