@@ -298,7 +298,7 @@ function MemberHeader({
 
         <div className="px-5 pb-3 flex items-center justify-between gap-3">
           <p className="text-[11px] font-cond text-ink-3 tabular-nums leading-none">
-            {member.start_date ?? "시작일 미설정"} ~ {member.membership_end_date ?? "만료일 미설정"}
+            {member.start_date ?? "미정"} ~ {member.membership_end_date ?? "미정"}
           </p>
           {expiryLabel && (
             <span
@@ -611,7 +611,7 @@ function RegistrationHistorySection({
         onClick={() => router.push(`/trainer?tab=members&view=registration&member=${memberId}`)}
         className="tap-haptic self-start font-cond text-[11px] leading-none text-ink-3 hover:text-ink-1 -mt-1"
       >
-        통합 등록·정산에서 이어서 처리 →
+        월간 정산에서 보기 →
       </button>
 
       {/* 세션 현황 요약 카드 — 진행/전체/잔여/진행률을 공중에 뜬 텍스트 줄 대신
@@ -631,7 +631,14 @@ function RegistrationHistorySection({
           </span>
         </div>
         <div className="progress-track" style={{ height: 7 }}>
-          <div className="progress-fill" style={{ width: `${progressPct}%` }} />
+          <div
+            className="progress-fill"
+            style={{
+              width: `${progressPct}%`,
+              background: "linear-gradient(180deg, #2FD172 0%, #169C53 100%)",
+              boxShadow: "none",
+            }}
+          />
         </div>
         <div className="text-[10px] font-cond text-ink-4 leading-none">
           진행률 {progressPct}%
@@ -775,8 +782,8 @@ function RegistrationHistorySection({
 
       {/* 총 결제 금액 + 결제 이력을 단일 컨테이너로 통합 — 위 섹션은 "지금 소진
           상태", 이 섹션은 "지금까지 몇 차 등록을 받았고 얼마를 받았는지"를 보여준다 */}
-      <div className="rounded-2xl overflow-hidden border border-white/[0.06] divide-y divide-white/[0.06]" style={{ background: "#141414" }}>
-        <div className="flex items-center justify-between px-4 py-3.5">
+      <div className="rounded-2xl overflow-hidden border border-white/[0.06]" style={{ background: "#141414" }}>
+        <div className="flex items-center justify-between px-4 py-3.5 border-b border-white/[0.08]">
           <div className="flex flex-col gap-0.5">
             <span className="text-[11px] font-cond text-ink-3">총 결제 금액</span>
             <span className="text-[10px] font-cond text-ink-4 tabular-nums">
@@ -809,9 +816,10 @@ function RegistrationHistorySection({
             )}
           </div>
         ) : (
-          monthGroups.map((group) => (
+          <div className="divide-y divide-white/[0.06]">
+          {monthGroups.map((group) => (
             <div key={group.month}>
-              <div className="px-4 pt-3 pb-1">
+              <div className="px-4 pt-4 pb-2">
                 <span className="text-[10px] font-cond font-bold text-ink-4 uppercase tracking-wider">
                   {formatMonthLabel(group.month)}
                 </span>
@@ -823,11 +831,11 @@ function RegistrationHistorySection({
                         길어져도 중간에 쏠리지 않도록 items-start + 좌측 flex-1 */}
                     <div className="flex items-start justify-between gap-3 min-w-0">
                       <div className="flex items-baseline gap-1.5 min-w-0 flex-1">
-                        <span className="font-cond font-semibold text-sm text-ink-2 truncate">
+                        <span className="font-cond font-semibold text-sm text-white truncate">
                           {ordinalById.get(ev.id)}차 등록
                         </span>
-                        <span className="font-cond font-bold text-sm tabular-nums shrink-0" style={{ color: "var(--volt)" }}>
-                          +{ev.sessions_added}회
+                        <span className="font-cond font-semibold text-sm tabular-nums shrink-0 text-neutral-300">
+                          {ev.sessions_added}회
                         </span>
                         {!ev.reflects_total && (
                           <span className="text-[10px] font-cond text-ink-4 shrink-0">(이력만)</span>
@@ -838,30 +846,31 @@ function RegistrationHistorySection({
                       </span>
                     </div>
 
-                    {/* 2행 — 결제일·수단·정산상태(좌) ↔ 수강기간·더보기(우) */}
-                    <div className="flex items-start justify-between gap-3 min-w-0 text-[11px] font-cond">
-                      <div className="flex items-center gap-1 min-w-0 flex-1 text-ink-3">
-                        <span className="font-cond font-bold text-ink-1 shrink-0 tabular-nums">
+                    {/* 2행 — 결제일·수단·정산상태(좌) ↔ 수강기간·더보기(우), 한 톤으로
+                        통일(미수/환불만 경고색 유지)하고 ···는 세로 중앙 정렬로 고정 */}
+                    <div className="flex items-center justify-between gap-3 min-w-0 text-[11px] font-cond text-neutral-400">
+                      <div className="flex items-center gap-1 min-w-0 flex-1">
+                        <span className="shrink-0 tabular-nums">
                           {ev.event_date.slice(5).replace("-", "/")}
                         </span>
-                        <span className="text-ink-4 shrink-0">·</span>
+                        <span className="shrink-0">·</span>
                         <span className="truncate">{ev.payment_method ? PAYMENT_METHOD_LABEL[ev.payment_method] : "결제수단 미입력"}</span>
-                        <span className="text-ink-4 shrink-0">·</span>
+                        <span className="shrink-0">·</span>
                         <span
                           className="shrink-0"
-                          style={{ color: ev.settlement_status === "paid" ? "var(--ink-3)" : ev.settlement_status === "unpaid" ? "var(--warn)" : "var(--danger)" }}
+                          style={ev.settlement_status !== "paid" ? { color: ev.settlement_status === "unpaid" ? "var(--warn)" : "var(--danger)" } : undefined}
                         >
                           {SETTLEMENT_STATUS_LABEL[ev.settlement_status]}
                         </span>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
-                        <span className="text-ink-4 tabular-nums whitespace-nowrap">
+                        <span className="tabular-nums whitespace-nowrap">
                           {formatPeriod(ev.period_start, ev.period_end)}
                         </span>
                         <button
                           onClick={() => setActionMenuEvent(ev)}
                           aria-label="더 보기"
-                          className="tap-haptic text-ink-4 hover:text-ink-1 -mr-1"
+                          className="tap-haptic text-neutral-400 hover:text-ink-1 -mr-1 flex items-center"
                         >
                           <MoreHorizontal size={16} />
                         </button>
@@ -873,7 +882,8 @@ function RegistrationHistorySection({
                 ))}
               </div>
             </div>
-          ))
+          ))}
+          </div>
         )}
       </div>
 
