@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Loader2, ChevronDown, ChevronUp } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Loader2, ChevronDown, ChevronUp, ChevronLeft, ChevronRight } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import type { Member, Session, ExerciseRecord, MemberStatusImage } from "@/lib/types";
 import { buildSessionNumberMap } from "@/lib/sessionStatus";
@@ -38,8 +38,10 @@ export function TrainerJournalSection({
   const sessionNumberMap = buildSessionNumberMap(memberSessions);
   const maxSessionNumber = Math.max(0, ...Object.values(sessionNumberMap));
 
+  // 회원 목록 화면과 동일하게 명시적 is_active 플래그 기준 — 잔여 세션이
+  // 0이어도(재등록 전) 비활성으로 분류하지 않는다
   const memberOptions: JournalMemberOption[] = members.map((m) => ({
-    id: m.id, name: m.name, isActive: m.total_sessions - m.used_sessions > 0,
+    id: m.id, name: m.name, isActive: m.is_active !== false,
   }));
 
   useEffect(() => {
@@ -173,11 +175,20 @@ function MemberStatsSummary({
   const prev4w = completedSessions.filter((s) => s.date >= eightWeeksAgo && s.date < fourWeeksAgo).length;
   const trend = recent4w - prev4w;
 
-  const topNames = topExerciseNames(sessions, recordsBySession, [], 3);
-  const topExerciseSummaries = topNames.map((name) => ({
-    name,
-    ...computeOneRMProgress(name, sessions, recordsBySession),
-  }));
+  const topNames = topExerciseNames(sessions, recordsBySession, [], 1);
+  const primary = topNames[0] ? { name: topNames[0], ...computeOneRMProgress(topNames[0], sessions, recordsBySession) } : null;
+
+  // 캘린더 하단 "주목할 만한 변화" — 4개 KPI 카드·긴 범례 대신 1~2줄로만 압축
+  const weightLine = !primary || !primary.latest
+    ? null
+    : !primary.first || primary.first.weight === primary.latest.weight
+    ? `${primary.name} ${primary.latest.weight}kg 유지 중`
+    : `${primary.name} ${primary.first.weight}kg → ${primary.latest.weight}kg`;
+  const paceLine = trend > 0
+    ? `최근 4주 페이스 +${trend}회 증가`
+    : trend < 0
+    ? `최근 4주 페이스 ${trend}회 감소`
+    : "최근 4주 페이스 변화 없음";
 
   return (
     <section className="flex flex-col gap-2">
@@ -199,40 +210,83 @@ function MemberStatsSummary({
           className="rounded-2xl flex flex-col gap-3 px-4 py-3.5 anim-fade-slide"
           style={{ background: "#141414", border: "1px solid rgba(255,255,255,0.06)" }}
         >
-          <div className="flex items-center gap-4 text-[11px] font-cond text-ink-3 leading-none">
-            <span>최근 4주 완료 <b className="text-ink-1 tabular-nums">{recent4w}</b>회</span>
-            <span>
-              이전 4주 대비{" "}
-              <b
-                className="tabular-nums"
-                style={{ color: trend > 0 ? "var(--volt)" : trend < 0 ? "var(--danger)" : "var(--ink-1)" }}
-              >
-                {trend > 0 ? `+${trend}` : trend}
-              </b>
-              회
-            </span>
+          <MiniJournalCalendar sessions={sessions} />
+          <div className="flex flex-col gap-0.5 pt-2.5" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+            {weightLine && <p className="text-xs font-cond text-neutral-300">{weightLine}</p>}
+            <p className="text-xs font-cond text-neutral-300">{paceLine}</p>
           </div>
-
-          {topExerciseSummaries.length > 0 && (
-            <div className="flex flex-col gap-1.5">
-              <p className="text-[10px] font-cond text-ink-4 uppercase tracking-wider leading-none">주력 종목 중량 변화</p>
-              {topExerciseSummaries.map(({ name, first, latest }) => (
-                <div key={name} className="flex items-center justify-between gap-3 text-xs font-cond">
-                  <span className="text-ink-1 font-semibold truncate">{name}</span>
-                  <span className="text-ink-2 tabular-nums shrink-0">
-                    {!latest
-                      ? "기록 없음"
-                      : !first || first.weight === latest.weight
-                      ? `${latest.weight}kg`
-                      : <>{first.weight}kg → <b className="text-volt">{latest.weight}kg</b></>}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
         </div>
       )}
     </section>
+  );
+}
+
+/* 4개 KPI 카드·긴 범례 없이 — 완료(출석) 날짜에만 점을 찍는 미니멀 월간 캘린더.
+   클릭 상호작용 없이 패턴만 훑어보는 용도라 월 이동만 가능하다 */
+function MiniJournalCalendar({ sessions }: { sessions: Session[] }) {
+  const [current, setCurrent] = useState(() => new Date());
+  const year = current.getFullYear();
+  const month = current.getMonth();
+  const firstDay = new Date(year, month, 1).getDay();
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const toISO = (day: number) => `${year}-${pad(month + 1)}-${pad(day)}`;
+  const cells: (number | null)[] = [
+    ...Array(firstDay).fill(null),
+    ...Array.from({ length: daysInMonth }, (_, i) => i + 1),
+  ];
+  const completedDates = useMemo(
+    () => new Set(sessions.filter((s) => s.status === "completed").map((s) => s.date)),
+    [sessions]
+  );
+  const today = getTodayISO();
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center justify-between">
+        <span className="font-cond text-xs font-bold tabular-nums text-ink-1">{year}.{pad(month + 1)}</span>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setCurrent(new Date(year, month - 1, 1))}
+            aria-label="이전 달"
+            className="tap-haptic p-1 text-ink-3 hover:text-ink-0"
+          >
+            <ChevronLeft size={13} />
+          </button>
+          <button
+            type="button"
+            onClick={() => setCurrent(new Date(year, month + 1, 1))}
+            aria-label="다음 달"
+            className="tap-haptic p-1 text-ink-3 hover:text-ink-0"
+          >
+            <ChevronRight size={13} />
+          </button>
+        </div>
+      </div>
+      <div className="grid grid-cols-7 gap-1">
+        {["일", "월", "화", "수", "목", "금", "토"].map((d) => (
+          <div key={d} className="text-center text-[9px] font-cond text-ink-4 leading-none py-0.5">{d}</div>
+        ))}
+        {cells.map((day, i) => {
+          if (!day) return <div key={`e-${i}`} className="h-6" />;
+          const iso = toISO(day);
+          const done = completedDates.has(iso);
+          const isToday = iso === today;
+          return (
+            <div key={iso} className="h-6 flex flex-col items-center justify-center gap-0.5">
+              <span
+                className="font-cond text-[10px] tabular-nums leading-none"
+                style={{ color: isToday ? "var(--volt)" : "var(--ink-3)" }}
+              >
+                {day}
+              </span>
+              <span className="rounded-full" style={{ width: 4, height: 4, background: done ? "var(--volt)" : "transparent" }} />
+            </div>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 
