@@ -175,6 +175,12 @@ export function IntegratedRegistrationSection({ members, sessions, registrationE
     () => [...monthUnpaidEvents, ...monthRefundedEvents].sort((a, b) => b.event_date.localeCompare(a.event_date)),
     [monthUnpaidEvents, monthRefundedEvents]
   );
+  // "상세내역 보기" 안의 결제자별 내역 — 완료(정산완료)분만 최신순으로, 누가
+  // 얼마를 냈는지 한 줄씩 보여준다(환불·미수는 위 monthIssueEvents가 따로 담당)
+  const monthPaidEventsSorted = useMemo(
+    () => [...monthPaidEvents].sort((a, b) => b.event_date.localeCompare(a.event_date)),
+    [monthPaidEvents]
+  );
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -253,24 +259,31 @@ export function IntegratedRegistrationSection({ members, sessions, registrationE
             <span className="font-display tabular-nums leading-none text-white" style={{ fontSize: 28 }}>
               {monthPaidTotal.toLocaleString()}원
             </span>
-            <span className="text-[11px] font-cond text-ink-4 leading-none tabular-nums">
-              완료 {monthPaidEvents.length}건
-              {monthUnpaidEvents.length > 0 && (
-                <> · <span style={{ color: "var(--warn)" }}>미수 {monthUnpaidTotal.toLocaleString()}원</span></>
-              )}
-              {monthRefundedEvents.length > 0 && (
-                <> · <span style={{ color: "var(--danger)" }}>환불 {monthRefundedTotal.toLocaleString()}원</span></>
-              )}
-            </span>
+            {(monthUnpaidEvents.length > 0 || monthRefundedEvents.length > 0) && (
+              <span className="text-[11px] font-cond text-ink-4 leading-none tabular-nums">
+                {monthUnpaidEvents.length > 0 && (
+                  <span style={{ color: "var(--warn)" }}>미수 {monthUnpaidTotal.toLocaleString()}원</span>
+                )}
+                {monthUnpaidEvents.length > 0 && monthRefundedEvents.length > 0 && " · "}
+                {monthRefundedEvents.length > 0 && (
+                  <span style={{ color: "var(--danger)" }}>환불 {monthRefundedTotal.toLocaleString()}원</span>
+                )}
+              </span>
+            )}
           </div>
 
-          <button
-            onClick={() => setShowMonthDetail((v) => !v)}
-            className="tap-haptic self-center flex items-center gap-1 mt-1 font-cond text-[11px] text-ink-3 hover:text-ink-1"
-          >
-            상세내역 보기
-            <ChevronDown size={12} style={{ transform: showMonthDetail ? "rotate(180deg)" : undefined, transition: "transform 0.15s" }} />
-          </button>
+          <div className="flex items-center justify-between mt-1">
+            <button
+              onClick={() => setShowMonthDetail((v) => !v)}
+              className="tap-haptic flex items-center gap-1 font-cond text-[11px] text-ink-3 hover:text-ink-1"
+            >
+              상세내역 보기
+              <ChevronDown size={12} style={{ transform: showMonthDetail ? "rotate(180deg)" : undefined, transition: "transform 0.15s" }} />
+            </button>
+            <span className="font-cond text-[11px] text-ink-4 leading-none tabular-nums">
+              완료 {monthPaidEvents.length}건
+            </span>
+          </div>
 
           {showMonthDetail && (
             <div className="flex flex-col gap-3 pt-3 mt-1" style={{ borderTop: "1px solid rgba(255,255,255,0.08)" }}>
@@ -298,6 +311,33 @@ export function IntegratedRegistrationSection({ members, sessions, registrationE
                           <span className="text-ink-0 tabular-nums">{total.toLocaleString()}원</span>
                         </div>
                       ))}
+                    </div>
+                  )}
+
+                  {monthPaidEventsSorted.length > 0 && (
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-[10px] font-cond font-bold text-ink-4 uppercase tracking-wider">결제자별 내역</span>
+                      <div className="rounded-xl overflow-hidden divide-y divide-white/[0.06]" style={{ background: "rgba(255,255,255,0.02)" }}>
+                        {monthPaidEventsSorted.map((ev: RegistrationEvent) => (
+                          <div key={ev.id} className="flex flex-col gap-1 px-3 py-2.5 min-w-0">
+                            <div className="flex items-baseline justify-between gap-2 min-w-0">
+                              <span className="font-cond font-semibold text-sm text-white truncate">
+                                {memberNameById.get(ev.member_id) ?? "알 수 없음"}
+                              </span>
+                              <span className="font-cond font-bold text-sm tabular-nums shrink-0 text-ink-0">
+                                {(ev.amount ?? 0).toLocaleString()}원
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1 text-[11px] font-cond text-neutral-400 min-w-0">
+                              <span className="shrink-0">{ev.registration_type === "new" ? "신규" : "재등록"} · +{ev.sessions_added}회</span>
+                              <span className="shrink-0">·</span>
+                              <span className="tabular-nums shrink-0">{ev.event_date.slice(5).replace("-", "/")}</span>
+                              <span className="shrink-0">·</span>
+                              <span className="truncate">{ev.payment_method ? PAYMENT_METHOD_LABEL[ev.payment_method] : "결제수단 미입력"}</span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
                     </div>
                   )}
 

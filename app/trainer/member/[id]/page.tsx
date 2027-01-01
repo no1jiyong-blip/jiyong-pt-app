@@ -329,10 +329,6 @@ function MemberHeader({
   );
 }
 
-const RENEWAL_STATUS_LABEL: Record<Member["renewal_status"], string> = {
-  not_contacted: "안내 전", in_discussion: "상담 중", confirmed: "확정", on_hold: "홀딩",
-};
-
 /* ════════════════════════════════════════════════════════════════
    [등록·정산] CRM — 등록·결제 이력: 결제일/등록 회차/수강기간/신규·재등록
    구분/결제 금액·수단/정산 상태/메모를 이력으로 보고, 새 등록·재등록을
@@ -1705,14 +1701,13 @@ function ProfileSection({
   const [phoneCopied, setPhoneCopied] = useState(false);
 
   // 기본 정보(생년월일/성별/목표/트랙)는 평소엔 조회 전용으로 보여주다가
-  // "수정"을 누르면 편집 모드로 전환 — 재등록 상담 상태까지 포함해 전부
-  // 아래 공통 "정보 저장" 버튼 한 번으로 일괄 저장한다(개별 자동저장 없음)
+  // "수정"을 누르면 편집 모드로 전환 — 아래 공통 "정보 저장" 버튼 한 번으로
+  // 일괄 저장한다(개별 자동저장 없음)
   const [editingBasic, setEditingBasic] = useState(false);
   const [birthDate, setBirthDate] = useState(member.birth_date ?? "");
   const [gender, setGender] = useState<"male" | "female" | "">(member.gender ?? "");
   const [goal, setGoal] = useState(member.goal ?? "");
   const [programTrack, setProgramTrack] = useState<Member["program_track"]>(member.program_track);
-  const [renewalStatus, setRenewalStatus] = useState<Member["renewal_status"]>(member.renewal_status);
 
   useEffect(() => {
     setPhone(member.phone ?? "");
@@ -1724,10 +1719,9 @@ function ProfileSection({
     setGender(member.gender ?? "");
     setGoal(member.goal ?? "");
     setProgramTrack(member.program_track);
-    setRenewalStatus(member.renewal_status);
   }, [
     member.phone, member.goal_direction, member.goal_direction_long, member.notes, member.trainer_assessment,
-    member.birth_date, member.gender, member.goal, member.program_track, member.renewal_status,
+    member.birth_date, member.gender, member.goal, member.program_track,
   ]);
 
   const toggleEditingBasic = () => {
@@ -1755,7 +1749,6 @@ function ProfileSection({
           gender: gender || null,
           goal: goal.trim() || null,
           program_track: programTrack,
-          renewal_status: renewalStatus,
         })
         .eq("id", member.id);
       if (error) { alert(`저장 실패: ${toKoreanErrorMessage(error)}`); return; }
@@ -1908,37 +1901,6 @@ function ProfileSection({
         />
       </div>
 
-      {/* 재등록 상담 상태 — 세션/수강기간의 "홀딩"과는 별개로, CS 대화가 어느
-          단계인지만 표시. 선택은 로컬 상태만 바꾸고, 저장은 아래 공통
-          "정보 저장" 버튼으로 다른 필드와 함께 일괄 처리된다 */}
-      <div className="flex flex-col gap-2">
-        <label className="text-[9px] font-cond text-ink-3 uppercase tracking-wider leading-none">재등록 상담 상태</label>
-        <div className="grid grid-cols-4 gap-1.5">
-          {(Object.keys(RENEWAL_STATUS_LABEL) as Member["renewal_status"][]).map((s) => {
-            const active = renewalStatus === s;
-            return (
-              <button
-                key={s}
-                onClick={() => setRenewalStatus(s)}
-                disabled={saving}
-                className="tap-haptic py-2 rounded-lg font-cond font-bold text-[11px] leading-none"
-                style={
-                  active
-                    ? s === "confirmed"
-                      ? { background: "var(--volt)", color: "#000" }
-                      : s === "on_hold"
-                      ? { background: "rgba(68,136,255,0.16)", color: "#4488ff" }
-                      : { background: "var(--ink-0)", color: "var(--pt-0)" }
-                    : { background: "var(--pt-3)", border: "1px solid var(--pt-5)", color: "var(--ink-2)" }
-                }
-              >
-                {RENEWAL_STATUS_LABEL[s]}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
       {recentCondition && (recentCondition.feeling || recentCondition.painAreas.length > 0) && (
         <div className="flex items-center gap-3 flex-wrap text-[11px] font-cond text-ink-3 leading-none">
           {recentCondition.feeling && (
@@ -1982,20 +1944,13 @@ function ProfileSection({
       </div>
 
       <div className="flex flex-col gap-2">
-        <label className="flex items-center gap-1.5 text-[9px] font-cond uppercase tracking-wider leading-none" style={{ color: "var(--warn)" }}>
-          <AlertTriangle size={11} />
-          불편·주의 부위
-        </label>
+        <label className="text-[9px] font-cond text-ink-4 uppercase leading-none">불편·주의 부위</label>
         <textarea
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
           placeholder="예: 오른쪽 무릎 통증 있음, 과도한 굴곡 주의"
           className="pt-input"
-          style={{
-            minHeight: 70, resize: "vertical", lineHeight: 1.7, paddingTop: 14,
-            background: notes.trim() ? "rgba(255,140,0,0.06)" : undefined,
-            border: notes.trim() ? "1px solid rgba(255,140,0,0.3)" : undefined,
-          }}
+          style={{ minHeight: 70, resize: "vertical", lineHeight: 1.7, paddingTop: 14 }}
         />
       </div>
 
