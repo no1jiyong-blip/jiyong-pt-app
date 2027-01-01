@@ -124,7 +124,19 @@ drop policy if exists "회원 본인 인바디 조회" on body_measurements;
 create policy "회원 본인 인바디 조회" on body_measurements
   for select using (member_id = auth_member_id());
 
--- ─── 10. storage.objects : member-status-images 버킷 (트레이너 전용) ───
+-- ─── 11. member_adjustment_logs (홀딩·회차 조정 이력, 트레이너 전용) ──
+alter table member_adjustment_logs enable row level security;
+drop policy if exists "트레이너 전체 접근" on member_adjustment_logs;
+create policy "트레이너 전체 접근" on member_adjustment_logs
+  for all using (auth_role() = 'trainer') with check (auth_role() = 'trainer');
+
+-- ─── 12. member_status_images (상태 이미지 기록, 트레이너 전용) ───
+alter table member_status_images enable row level security;
+drop policy if exists "트레이너 전체 접근" on member_status_images;
+create policy "트레이너 전체 접근" on member_status_images
+  for all using (auth_role() = 'trainer') with check (auth_role() = 'trainer');
+
+-- ─── 13. storage.objects : member-status-images 버킷 (트레이너 전용) ───
 -- 회원 상태 이미지는 트레이너만 올리고/보고/지울 수 있어야 하므로, 버킷
 -- 자체를 비공개(public=false)로 만든 뒤 이 정책으로 트레이너만 허용한다.
 -- (회원 화면에는 이 버킷을 쓰는 코드가 아예 없음 — 노출 경로 자체가 없음)

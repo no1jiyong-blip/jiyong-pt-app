@@ -198,6 +198,7 @@ npm run dev
 | `Export X doesn't exist` | named export 누락 | `export function X()` 형태 확인 |
 | NEXT WORKOUT 미표시 | 예정 세션이 과거 날짜 | `nextSession` nullable 처리 + 항상 렌더 |
 | 상태 이미지 업로드 실패: "사진 저장 공간 설정이 아직 완료되지 않았어요" | `member-status-images` 스토리지 버킷 미생성(`supabase/schema.sql`의 `insert into storage.buckets` 미실행) | Supabase SQL Editor에서 `supabase/schema.sql` 재실행(버킷 생성) 후 `supabase/rls-policies.sql`까지 실행(트레이너 전용 정책 적용). 콘솔에 `[statusImageStorage]` 로그로 버킷없음/권한거부가 구분되어 남음 |
+| 상태 이미지 업로드 실패: "접근 권한이 없어요"(버킷은 있는데도) | `member_status_images`/`member_adjustment_logs` 테이블이 원래 RLS disable로 설계됐는데, Supabase 대시보드의 "Enable RLS" 린터 경고를 보고 enable만 누르면 정책이 없어 전부 차단됨(`new row violates row-level security policy` 에러) | `supabase/schema.sql`+`supabase/rls-policies.sql`을 최신 버전으로 재실행(두 테이블에 "트레이너 전체 접근" 정책 추가됨). 브라우저 콘솔(F12 또는 우클릭→검사→Console)에서 실제 테이블명이 찍힌 원본 에러를 보면 바로 확인 가능 |
 
 <!-- BEGIN:nextjs-agent-rules -->
 

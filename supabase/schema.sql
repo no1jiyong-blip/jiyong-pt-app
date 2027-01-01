@@ -249,7 +249,11 @@ create table if not exists member_adjustment_logs (
   reason        text,
   created_at    timestamptz default now()
 );
-alter table member_adjustment_logs disable row level security;
+-- 트레이너 전용 조회/쓰기 — rls-policies.sql 11번 항목에서 "트레이너 전체 접근"
+-- 정책을 건다. RLS를 disable 상태로 두면 Supabase 대시보드의 "Enable RLS"
+-- 린터 경고를 보고 실수로 enable만 누르는 순간 정책 없이 전부 막혀버리므로,
+-- 처음부터 enable + 정책 조합으로 만들어 그 사고를 원천 차단한다
+alter table member_adjustment_logs enable row level security;
 create index if not exists idx_member_adjustment_logs_member on member_adjustment_logs(member_id, log_date desc);
 
 -- ─── 12. member_status_images : 회원 상태 이미지(트레이너 전용) ───
@@ -265,7 +269,9 @@ create table if not exists member_status_images (
   is_primary    boolean not null default false,
   created_at    timestamptz default now()
 );
-alter table member_status_images disable row level security;
+-- 트레이너 전용 조회/쓰기 — rls-policies.sql 12번 항목에서 "트레이너 전체 접근"
+-- 정책을 건다(위 member_adjustment_logs와 같은 이유로 disable 대신 enable+정책 조합)
+alter table member_status_images enable row level security;
 create index if not exists idx_member_status_images_member on member_status_images(member_id, captured_at desc);
 
 -- 기존에 이미 만들어진 테이블에도 안전하게 반영 (여러 번 실행해도 무해)
