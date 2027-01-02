@@ -1,9 +1,10 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { CalendarDays, ChevronRight, MoreHorizontal, Plus, Search, X } from "lucide-react";
+import { CalendarDays, ChevronDown, ChevronRight, MoreHorizontal, Plus, Search, X } from "lucide-react";
 import type { Session, ExerciseRecord } from "@/lib/types";
 import { formatShortKoreanDate } from "@/lib/utils";
+import { formatCompactSpec } from "@/lib/parseSetSequence";
 import { findNextSessionIdWithTime, isUpcomingAtNow } from "@/lib/memberSession";
 
 interface Props {
@@ -59,11 +60,12 @@ function matchesKeyword(session: Session, records: ExerciseRecord[], rawQuery: s
    나머지 다가오는 수업은 그 아래 날짜 오름차순으로 "예정" 뱃지로 이어진다. 그 외(오늘 이전
    날짜거나 이미 완료 처리된 것)는 전부 "과거" 묶음으로 최신 날짜순(동일 날짜면 회차 내림차순)
    정렬하고, 실제 기록된 종목이 있으면 "완료", 없으면 "미기록"으로 구분한다. 기간 선택(이번
-   달/저번 달/전체/특정 월) 1줄 + "캘린더" 토글(켰을 때만 미니 날짜 그리드 노출)·제목/종목/
-   날짜 키워드 검색으로 원하는 회차를 좁힌다. 행을 탭하면 바로 LiveRecordModal에서 상세를
-   보고 수정하고, 삭제는 행의 "⋯"에서만 — 기록된 종목이 있으면 바텀시트로 한 번 더 확인하고,
-   빈 일정(0종목)은 즉시 숨기고 3.5초간 되돌리기 토스트를 띄운 뒤 실제로 지운다(결석/cancelled
-   회차는 다루지 않음) */
+   달/저번 달/전체/특정 월) 1줄 + "캘린더" 토글(켰을 때만 미니 날짜 그리드 노출, 날짜를 탭하면
+   그 날짜 기록만 필터링)·제목/종목/날짜 키워드 검색으로 원하는 회차를 좁힌다. 행을 탭하면
+   종목·세트·점수·피드백을 읽기 전용으로 보여주는 카드 내 아코디언이 펼쳐지고, 실제 수정은
+   행의 "⋯" → 수정(중앙 모달)에서만 별도로 들어간다. 삭제도 같은 "⋯" 메뉴에서 — 기록된 종목이
+   있으면 바텀시트로 한 번 더 확인하고, 빈 일정(0종목)은 즉시 숨기고 3.5초간 되돌리기 토스트를
+   띄운 뒤 실제로 지운다(결석/cancelled 회차는 다루지 않음) */
 export function TrainerWorkoutJournalHub({
   sessions,
   recordsBySession,
@@ -78,8 +80,10 @@ export function TrainerWorkoutJournalHub({
   const [searchQuery, setSearchQuery] = useState("");
   // 날짜 칩 나열 대신 — 토글을 켰을 때만 미니 캘린더로 날짜를 고른다
   const [calendarView, setCalendarView] = useState(false);
-  // 상시 노출하던 "수정/삭제"를 "⋯"를 눌렀을 때만 뜨는 액션 시트로 이동
+  // 상시 노출하던 "수정/삭제"를 "⋯"를 눌렀을 때만 뜨는 중앙 액션 모달로 이동
   const [actionMenuSession, setActionMenuSession] = useState<Session | null>(null);
+  // 행을 탭하면 수정 모달 대신 카드 내부에 종목·세트·점수·피드백을 읽기 전용으로 펼친다
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
 
   // 삭제 — 종목이 1개 이상 있으면 바텀시트로 확인, 0개면 즉시 숨기고 되돌리기 토스트
   const [deleteTarget, setDeleteTarget] = useState<Session | null>(null);
@@ -265,6 +269,20 @@ export function TrainerWorkoutJournalHub({
         />
       )}
 
+      {/* 캘린더에서 날짜를 고르면 아래 리스트가 그 날짜로만 좁혀진다 — 언제든 여기서 해제 가능 */}
+      {selectedDate && (
+        <div className="flex items-center justify-between gap-2 rounded-xl px-3.5 py-2" style={{ background: "rgba(211,255,82,0.08)" }}>
+          <span className="font-cond text-xs font-bold text-volt">{formatShortKoreanDate(selectedDate)} 기록만 보는 중</span>
+          <button
+            type="button"
+            onClick={() => setSelectedDate(null)}
+            className="tap-haptic shrink-0 font-cond text-xs font-bold text-ink-2 hover:text-ink-0"
+          >
+            전체 보기
+          </button>
+        </div>
+      )}
+
       {/* 회차별 운동일지 리스트 */}
       {visibleSessions.length === 0 ? (
         <div className="rounded-2xl flex flex-col items-center gap-2 py-9 text-center" style={{ background: "var(--pt-2)" }}>
@@ -287,6 +305,7 @@ export function TrainerWorkoutJournalHub({
           {visibleSessions.map((s) => {
             const records = recordsBySession[s.id] ?? [];
             const isImmediateNext = s.id === immediateNextId;
+            const isExpanded = !!expandedIds[s.id];
             // 짧은 뱃지로만 상태 구분 — 다음 수업(가장 가까운 미완료 예정 1건)/예정(나머지 예정)/
             // 완료(과거·실제 기록 있음)/미기록(과거·기록 없음)
             const badge = isImmediateNext
@@ -303,12 +322,12 @@ export function TrainerWorkoutJournalHub({
                 className="rounded-2xl"
                 style={{ background: "#141414", border: isImmediateNext ? "1px solid rgba(211,255,82,0.4)" : "1px solid rgba(255,255,255,0.06)" }}
               >
-                {/* 행 전체를 탭하면 바로 상세/수정 — 상시 노출 수정·삭제 버튼 대신
-                    우측 끝의 "⋯"에서만 삭제에 접근한다(토스 스타일 저밀도 리스트) */}
+                {/* 행을 탭하면 수정 모달 대신 카드 내부에 종목·세트·점수·피드백을 읽기 전용으로
+                    펼친다 — 실제 수정은 우측 "⋯" → 수정(중앙 모달)에서만 들어간다 */}
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
-                    onClick={() => onEditSession(s)}
+                    onClick={() => setExpandedIds((prev) => ({ ...prev, [s.id]: !prev[s.id] }))}
                     className="tap-haptic min-w-0 flex-1 flex items-center justify-between gap-2 text-left p-3.5"
                   >
                     <div className="min-w-0 flex-1">
@@ -328,7 +347,7 @@ export function TrainerWorkoutJournalHub({
                       <p className="mt-1 truncate text-sm font-cond font-semibold text-ink-0">{s.title || "운동 프로그램"}</p>
                     </div>
                     <span className="shrink-0 flex items-center gap-0.5 text-xs font-cond tabular-nums text-ink-3">
-                      {records.length}종목 <ChevronRight size={12} />
+                      {records.length}종목 {isExpanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
                     </span>
                   </button>
 
@@ -342,6 +361,53 @@ export function TrainerWorkoutJournalHub({
                     <MoreHorizontal size={16} />
                   </button>
                 </div>
+
+                {isExpanded && (
+                  <div className="px-3.5 pb-3.5 flex flex-col gap-2.5 pt-3 anim-fade-slide" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+                    {/* 세션 공통 피드백(공개) / 특이사항(비공개) / 근육 케어(비공개) — 있을 때만, 읽기 전용 */}
+                    {s.feedback && (
+                      <p className="text-xs font-cond text-ink-1">
+                        <span className="text-volt font-bold">피드백(공개)</span> {s.feedback}
+                      </p>
+                    )}
+                    {s.private_note && (
+                      <p className="text-xs font-cond text-ink-3">
+                        <span className="text-ink-2 font-bold">특이사항(비공개)</span> {s.private_note}
+                      </p>
+                    )}
+                    {s.care_note && (
+                      <p className="text-xs font-cond text-ink-3">
+                        <span className="text-ink-2 font-bold">근육 케어(비공개)</span> {s.care_note}
+                      </p>
+                    )}
+
+                    {records.length === 0 ? (
+                      <p className="text-xs font-cond text-ink-4 text-center py-2">기록된 종목이 없습니다</p>
+                    ) : (
+                      <div className="rounded-xl px-3.5 py-2.5 flex flex-col gap-2" style={{ background: "var(--pt-2)" }}>
+                        {records.map((r, i) => {
+                          const spec = r.description || formatCompactSpec({ weightKg: r.weight, reps: r.reps, sets: r.sets });
+                          return (
+                            <div key={r.id} className="flex flex-col gap-0.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <p className="min-w-0 flex-1 truncate text-sm font-cond font-bold text-ink-1">
+                                  {i + 1}. {r.exercise_name}
+                                </p>
+                                <div className="flex items-center gap-2 shrink-0">
+                                  {spec && <span className="font-cond text-xs tabular-nums text-ink-2">{spec}</span>}
+                                  {r.score != null && (
+                                    <span className="font-mono-num text-sm font-bold tabular-nums text-volt">{r.score}점</span>
+                                  )}
+                                </div>
+                              </div>
+                              {r.feedback && <p className="text-[11px] font-cond text-ink-3">{r.feedback}</p>}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
               </article>
             );
           })}
@@ -365,15 +431,16 @@ export function TrainerWorkoutJournalHub({
         <UndoToast sessionNumber={sessionNumberMap[undoToast.session.id] ?? "?"} onUndo={handleUndoDelete} />
       )}
 
-      {/* "⋯" 액션 시트 — 카드마다 상시 노출하던 수정·삭제 버튼 대신 눌렀을 때만 뜬다 */}
+      {/* "⋯" 액션 모달 — 카드마다 상시 노출하던 수정·삭제 버튼 대신 눌렀을 때만 뜬다.
+          하단 탭바와 겹치는 바텀시트 대신 화면 중앙에 뜨는 모달로 둔다 */}
       {actionMenuSession && (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/70"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70"
           onClick={(e) => e.target === e.currentTarget && setActionMenuSession(null)}
         >
           <div
-            className="w-full max-w-md anim-fade-slide flex flex-col gap-1 p-2"
-            style={{ background: "#19191F", borderRadius: "24px 24px 0 0", paddingBottom: "calc(8px + env(safe-area-inset-bottom))" }}
+            className="w-full max-w-xs anim-fade-slide flex flex-col gap-1 rounded-2xl p-2"
+            style={{ background: "#19191F" }}
             onClick={(e) => e.stopPropagation()}
           >
             <button
@@ -447,31 +514,18 @@ function MiniDateGrid({
               type="button"
               disabled={!hasEntry}
               onClick={() => onSelectDate(iso)}
-              className="tap-haptic h-7 rounded-lg flex flex-col items-center justify-center gap-0.5 disabled:opacity-40"
-              style={active ? { background: "var(--ink-0)" } : undefined}
+              className={`tap-haptic h-7 rounded-lg flex flex-col items-center justify-center gap-0.5 disabled:opacity-40 ${
+                active ? "bg-white/15 ring-1 ring-white/30" : ""
+              }`}
             >
-              <span
-                className="font-cond text-[10px] tabular-nums leading-none"
-                style={{ color: active ? "var(--pt-0)" : "var(--ink-2)" }}
-              >
-                {day}
-              </span>
+              <span className="font-cond text-[10px] tabular-nums leading-none text-ink-2">{day}</span>
               {hasEntry && (
-                <span className="rounded-full" style={{ width: 4, height: 4, background: active ? "var(--pt-0)" : "var(--volt)" }} />
+                <span className="rounded-full" style={{ width: 4, height: 4, background: "var(--volt)" }} />
               )}
             </button>
           );
         })}
       </div>
-      {selectedDate && (
-        <button
-          type="button"
-          onClick={() => onSelectDate(selectedDate)}
-          className="tap-haptic self-center text-[11px] font-cond text-ink-3 hover:text-ink-0"
-        >
-          선택 해제
-        </button>
-      )}
     </div>
   );
 }
