@@ -635,7 +635,7 @@ function AddSessionModal({
     >
       {/* 바깥 테두리를 기존 volt 톤 대신 무채색으로 — glass-modal 클래스(공용)는 그대로 두고 이 모달만 인라인으로 덮어씀 */}
       <div
-        className="glass-modal w-full max-w-md max-h-[88vh] overflow-y-auto p-6 flex flex-col gap-5 anim-fade-slide"
+        className="glass-modal w-full min-w-0 max-w-md overflow-x-clip max-h-[88vh] overflow-y-auto p-6 flex flex-col gap-5 anim-fade-slide"
         style={{ border: "1px solid rgba(255,255,255,0.1)" }}
       >
         <div className="flex items-center justify-between gap-2">

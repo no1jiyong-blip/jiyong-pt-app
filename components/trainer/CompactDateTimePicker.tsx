@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { getTodayISO, addDaysISO } from "@/lib/utils";
 
@@ -33,19 +34,25 @@ export function formatCompactTimeLabel(time: string): string {
   return `${period} ${String(h12).padStart(2, "0")}:${mStr}`;
 }
 
-// 날짜/시간 팝오버 공용 셸 — 바깥 클릭 시 닫히는 풀스크린 캐처 + 무채색 테두리 카드
+// 날짜/시간 팝오버 공용 셸 — 버튼 기준 절대 위치 팝오버 대신, 뷰포트 기준
+// inset-x-3 폭 제한 바텀시트로 고정해 트리거 버튼 위치와 무관하게 화면 우측·
+// 하단 밖으로 잘리지 않는다. document.body로 포탈해서 모달 진입 애니메이션(transform)을
+// 쓰는 조상 안에 있어도 fixed 위치가 그 조상이 아닌 항상 실제 뷰포트 기준으로 계산되게 함.
+// 바깥 클릭 시 닫히는 풀스크린 캐처 + 무채색 테두리 카드
 function PopoverShell({ onClose, children }: { onClose: () => void; children: React.ReactNode }) {
-  return (
+  return createPortal(
     <>
-      <div className="fixed inset-0 z-40" onClick={onClose} />
+      {/* 이 피커를 쓰는 모달들이 이미 z-50이라 그보다 위에 뜨도록 z-[90]/[100]으로 분리 */}
+      <div className="fixed inset-0 z-[90]" onClick={onClose} />
       <div
-        className="absolute z-50 mt-1.5 left-0 w-[272px] max-w-[85vw] max-h-[380px] overflow-y-auto rounded-2xl p-3 flex flex-col gap-2.5 anim-fade-slide"
-        style={{ background: "#19191F", border: "1px solid rgba(255,255,255,0.1)", boxShadow: "0 12px 32px rgba(0,0,0,0.4)" }}
+        className="fixed z-[100] inset-x-3 bottom-3 safe-pb max-h-[60dvh] overflow-y-auto min-w-0 max-w-full overflow-x-clip rounded-2xl p-3 flex flex-col gap-2.5 anim-fade-slide"
+        style={{ background: "#19191F", border: "1px solid rgba(255,255,255,0.1)", boxShadow: "0 -8px 32px rgba(0,0,0,0.4)" }}
         onClick={(e) => e.stopPropagation()}
       >
         {children}
       </div>
-    </>
+    </>,
+    document.body
   );
 }
 
@@ -117,7 +124,7 @@ export function CompactDatePicker({ date, onChange }: { date: string; onChange: 
   const todayISO = getTodayISO();
 
   return (
-    <div className="relative">
+    <div className="relative min-w-0 max-w-full">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
@@ -180,7 +187,7 @@ export function CompactTimePicker({
   const suggestions = hasFavorites ? favoriteTimes! : DEFAULT_TIME_SUGGESTIONS.map((t) => ({ time: t, count: 0 }));
 
   return (
-    <div className="relative">
+    <div className="relative min-w-0 max-w-full">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
@@ -197,7 +204,7 @@ export function CompactTimePicker({
             <span className="text-[10px] font-cond text-ink-4 uppercase tracking-wide-2">
               {hasFavorites ? "자주 오는 시간" : "추천 시간대"}
             </span>
-            <div className="flex items-center gap-1.5 flex-wrap">
+            <div className="flex items-center gap-1.5 flex-wrap min-w-0">
               {suggestions.map(({ time: t, count }) => {
                 const active = time === t;
                 return (

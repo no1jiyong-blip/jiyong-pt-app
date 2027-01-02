@@ -219,7 +219,7 @@ function MemberStatsSummary({
     <section className="flex flex-col gap-2">
       <button
         onClick={() => setOpen((v) => !v)}
-        className="tap-haptic w-full flex items-center justify-between gap-3 rounded-2xl px-4 py-3"
+        className="tap-haptic w-full min-w-0 max-w-full overflow-x-clip flex items-center justify-between gap-3 rounded-2xl px-4 py-3"
         style={{ background: "#141414", border: "1px solid rgba(255,255,255,0.06)" }}
       >
         <div className="flex items-center gap-3 min-w-0 flex-wrap text-[11px] font-cond text-ink-3 leading-none">
@@ -234,7 +234,7 @@ function MemberStatsSummary({
 
       {open && (
         <div
-          className="rounded-2xl flex flex-col gap-3 px-4 py-3.5 anim-fade-slide"
+          className="rounded-2xl min-w-0 max-w-full overflow-x-clip flex flex-col gap-3 px-4 py-3.5 anim-fade-slide"
           style={{ background: "#141414", border: "1px solid rgba(255,255,255,0.06)" }}
         >
           {/* 출석률·페이스·완료·결석·취소 1줄 요약 — 4칸 큰 카드 대신 컴팩트한 스트립 */}
@@ -254,24 +254,23 @@ function MemberStatsSummary({
                 </button>
               ))}
             </div>
-            <div className="flex items-center gap-2.5 overflow-x-auto text-[11px] font-cond text-ink-3 leading-none">
-              <span className="shrink-0">
+            {/* 4칸 모두 한 줄에 욱여넣지 않고 2열 그리드로 — 좁은 화면에서 마지막 칸이
+                잘리지 않고 다음 줄로 자연스럽게 내려간다. 라벨도 "결석 0회"처럼 짧게 */}
+            <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 min-w-0 text-[11px] font-cond text-ink-3 leading-none">
+              <span>
                 출석률{" "}
                 <b className="text-ink-1 tabular-nums">
                   {statsScope === "month" ? `${monthAttendanceRate}%` : attendanceRate === null ? "—" : `${attendanceRate}%`}
                 </b>
               </span>
-              <span className="w-px h-3 shrink-0" style={{ background: "rgba(255,255,255,0.08)" }} />
-              <span className="shrink-0">
+              <span>
                 페이스 <b className="text-ink-1 tabular-nums">주 {statsScope === "month" ? monthWeeklyPace : weeklyPace}회</b>
               </span>
-              <span className="w-px h-3 shrink-0" style={{ background: "rgba(255,255,255,0.08)" }} />
-              <span className="shrink-0">
+              <span>
                 완료 <b className="text-ink-1 tabular-nums">{statsScope === "month" ? monthCompletedCount : completedSessions.length}</b>회
               </span>
-              <span className="w-px h-3 shrink-0" style={{ background: "rgba(255,255,255,0.08)" }} />
-              <span className="shrink-0">
-                결석·취소 <b className="text-ink-1 tabular-nums">{statsScope === "month" ? monthCancelledCount : cancelledSessions.length}</b>회
+              <span>
+                결석 <b className="text-ink-1 tabular-nums">{statsScope === "month" ? monthCancelledCount : cancelledSessions.length}</b>회
               </span>
             </div>
           </div>

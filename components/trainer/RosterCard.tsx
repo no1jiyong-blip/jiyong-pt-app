@@ -176,7 +176,7 @@ export function RosterCard({
   };
 
   return (
-    <div className="rounded-2xl border border-white/[0.06] flex flex-col" style={{ background: "#141414" }}>
+    <div className="rounded-2xl border border-white/[0.06] min-w-0 max-w-full overflow-x-clip flex flex-col" style={{ background: "#141414" }}>
       {/* 최상단 메타 라인 — 시간·회차(좌) + 잔여 횟수(우)를 한 줄에 함께 둬서
           이름 아래에 작은 글씨가 쌓이지 않게 함(토스 스타일 낮은 위계) */}
       <div className="px-4 pt-3 pb-1.5 flex items-center justify-between gap-2">

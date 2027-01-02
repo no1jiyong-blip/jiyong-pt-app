@@ -334,7 +334,7 @@ export function LiveRecordModal({
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
       {/* 모바일: 100dvh 풀스크린 페이지 / md 이상: 중앙 정렬 카드 모달 */}
-      <div className="relative w-full h-[100dvh] md:h-auto md:max-w-lg md:max-h-[92vh] bg-pt-3 anim-fade-slide flex flex-col rounded-none md:rounded-[24px] border-0 md:border md:border-white/[0.04]">
+      <div className="relative w-full min-w-0 max-w-full md:max-w-lg overflow-x-clip h-[100dvh] md:h-auto md:max-h-[92vh] bg-pt-3 anim-fade-slide flex flex-col rounded-none md:rounded-[24px] border-0 md:border md:border-white/[0.04]">
         {/* 헤더 — shrink-0, 라벨/타이틀/회차·날짜를 위계별로 분리, 항상 보임 */}
         <div className="shrink-0 flex flex-col gap-3 p-5 pb-3">
           <div className="flex items-start justify-between gap-3">
