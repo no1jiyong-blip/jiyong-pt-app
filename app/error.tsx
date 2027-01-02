@@ -30,6 +30,13 @@ export default function GlobalError({
         <p className="text-sm font-cond text-neutral-400 leading-relaxed">
           일시적인 오류일 수 있어요. 다시 시도해도 계속되면 새로고침해 주세요.
         </p>
+        {/* 원인 파악용 — 실제 오류 메시지를 화면에 그대로 보여줘서, 같은 문제가 다시
+            나면 이 문구를 그대로 캡처해 전달받아 바로 원인을 좁힐 수 있게 한다 */}
+        {error?.message && (
+          <p className="w-full text-xs font-mono-num text-ink-4 leading-relaxed break-words rounded-xl p-3" style={{ background: "rgba(255,255,255,0.03)" }}>
+            {error.message}
+          </p>
+        )}
         <div className="w-full flex flex-col gap-2 pt-2">
           <button
             type="button"
