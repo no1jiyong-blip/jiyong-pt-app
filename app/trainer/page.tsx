@@ -2,11 +2,11 @@
 
 import { useEffect, useState, useCallback, useMemo } from "react";
 import { useRouter } from "next/navigation";
-import { LogOut, Settings, Search, Plus, Check, Shuffle } from "lucide-react";
+import { LogOut, Settings, Search, Plus, Check, Shuffle, ChevronLeft, ChevronRight } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { getCurrentUser, logout } from "@/lib/auth";
 import type { Member, Session, RegistrationEvent } from "@/lib/types";
-import { getTodayISO, daysUntilISO, addMonthsISO } from "@/lib/utils";
+import { getTodayISO, addDaysISO, daysUntilISO, addMonthsISO } from "@/lib/utils";
 import { matchesMemberNameOrChosung } from "@/lib/koreanSearch";
 import { resolveMemberAge, resolveAgeGroupLabel } from "@/lib/trainerStatistics";
 import { toKoreanErrorMessage } from "@/lib/errorMessages";
@@ -510,6 +510,7 @@ export default function TrainerDashboard() {
       {showAddSession && (
         <AddSessionModal
           members={members}
+          sessions={sessions}
           defaultDate={selectedDate}
           onClose={() => setShowAddSession(false)}
           onSaved={loadData}
@@ -531,8 +532,10 @@ export default function TrainerDashboard() {
 }
 
 /* ─── Add Session Modal ──────────────────── */
-// 트레이너가 자주 쓰는 시간대 — 탭 한 번으로 바로 반영(직접 입력도 그대로 가능)
-const QUICK_TIME_PRESETS = ["09:00", "10:00", "11:00", "14:00", "16:00", "18:00", "19:00", "20:00"];
+// 회원 기록이 없는 신규 회원에게 보여줄 기본 추천 시간대
+const DEFAULT_TIME_SUGGESTIONS = ["09:00", "10:00", "14:00", "19:00"];
+// 전체 시간대 원탭 그리드 — 07시~21시, 1시간 단위(세밀한 조정은 -30분/+30분 스테퍼로)
+const HOURLY_TIME_SLOTS = Array.from({ length: 15 }, (_, i) => `${String(i + 7).padStart(2, "0")}:00`);
 
 const SLIM_FIELD_STYLE: React.CSSProperties = {
   minHeight: 0,
@@ -545,13 +548,83 @@ const SLIM_FIELD_STYLE: React.CSSProperties = {
   colorScheme: "dark",
 };
 
+// "HH:MM" 문자열에 분 단위를 더하고 하루 범위(00:00~23:30) 안에서 순환시킨다 — 시간 스테퍼용
+function shiftTime(time: string, deltaMinutes: number): string {
+  const [h, m] = time.split(":").map(Number);
+  const total = ((h * 60 + m + deltaMinutes) % (24 * 60) + 24 * 60) % (24 * 60);
+  return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+}
+
+// 넉넉한 터치 영역의 날짜 선택용 미니 캘린더 — 요일별로 바로 탭해서 고를 수 있다
+function MiniDatePicker({ date, onSelectDate }: { date: string; onSelectDate: (d: string) => void }) {
+  const [cal, setCal] = useState(() => {
+    const [y, m] = date.split("-").map(Number);
+    return new Date(y, (m || 1) - 1, 1);
+  });
+  const year = cal.getFullYear();
+  const month = cal.getMonth();
+  const firstDay = new Date(year, month, 1).getDay();
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const toISO = (day: number) => `${year}-${pad(month + 1)}-${pad(day)}`;
+  const cells: (number | null)[] = [
+    ...Array(firstDay).fill(null),
+    ...Array.from({ length: daysInMonth }, (_, i) => i + 1),
+  ];
+  const today = getTodayISO();
+
+  return (
+    <div className="rounded-2xl p-3 flex flex-col gap-2" style={{ background: "var(--pt-2)" }}>
+      <div className="flex items-center justify-between">
+        <span className="font-cond text-xs font-bold tabular-nums text-ink-1">{year}년 {month + 1}월</span>
+        <div className="flex items-center gap-1">
+          <button type="button" onClick={() => setCal(new Date(year, month - 1, 1))} aria-label="이전 달" className="tap-haptic p-1 text-ink-3 hover:text-ink-0">
+            <ChevronLeft size={13} />
+          </button>
+          <button type="button" onClick={() => setCal(new Date(year, month + 1, 1))} aria-label="다음 달" className="tap-haptic p-1 text-ink-3 hover:text-ink-0">
+            <ChevronRight size={13} />
+          </button>
+        </div>
+      </div>
+      <div className="grid grid-cols-7 gap-1">
+        {["일", "월", "화", "수", "목", "금", "토"].map((d) => (
+          <div key={d} className="text-center text-[9px] font-cond text-ink-4 opacity-50 leading-none py-0.5">{d}</div>
+        ))}
+        {cells.map((day, i) => {
+          if (!day) return <div key={`e-${i}`} className="h-10" />;
+          const iso = toISO(day);
+          const active = iso === date;
+          const isToday = iso === today;
+          return (
+            <button
+              key={iso}
+              type="button"
+              onClick={() => onSelectDate(iso)}
+              className="tap-haptic h-10 rounded-lg flex items-center justify-center font-cond text-xs font-bold tabular-nums transition-colors"
+              style={
+                active
+                  ? { background: "#ffffff", color: "#111111" }
+                  : { color: "var(--ink-1)", border: isToday ? "1px solid rgba(255,255,255,0.25)" : "1px solid transparent" }
+              }
+            >
+              {day}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function AddSessionModal({
   members,
+  sessions,
   defaultDate,
   onClose,
   onSaved,
 }: {
   members: Member[];
+  sessions: Session[];
   defaultDate: string;
   onClose: () => void;
   onSaved: () => void;
@@ -568,6 +641,33 @@ function AddSessionModal({
     [members, memberQuery]
   );
   const selectedMember = members.find((m) => m.id === memberId) ?? null;
+
+  // 선택한 회원이 과거에 가장 많이 참석한 시간대 상위 4개 — 취소 건은 제외.
+  // 기록이 없는 신규 회원은 기본 추천 시간대로 대체
+  const frequentTimes = useMemo(() => {
+    if (!memberId) return [];
+    const tally = new Map<string, number>();
+    sessions.forEach((s) => {
+      if (s.member_id !== memberId || !s.time || s.status === "cancelled") return;
+      tally.set(s.time, (tally.get(s.time) ?? 0) + 1);
+    });
+    return [...tally.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 4)
+      .map(([t, count]) => ({ time: t, count }));
+  }, [sessions, memberId]);
+  const timeSuggestions = frequentTimes.length > 0
+    ? frequentTimes
+    : DEFAULT_TIME_SUGGESTIONS.map((t) => ({ time: t, count: 0 }));
+
+  // 선택한 날짜에 이미 다른 수업이 잡혀 있는 시간대 — 전체 시간대 그리드에서 흐리게 표시해 중복 등록 방지
+  const bookedTimes = useMemo(() => {
+    return new Set(
+      sessions
+        .filter((s) => s.date === date && s.status !== "cancelled" && s.time)
+        .map((s) => s.time as string)
+    );
+  }, [sessions, date]);
 
   const save = async () => {
     if (!memberId) return;
@@ -607,7 +707,11 @@ function AddSessionModal({
       style={{ background: "rgba(0,0,0,0.7)", backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)" }}
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
-      <div className="glass-modal w-full max-w-md p-6 flex flex-col gap-5 anim-fade-slide">
+      {/* 바깥 테두리를 기존 volt 톤 대신 무채색으로 — glass-modal 클래스(공용)는 그대로 두고 이 모달만 인라인으로 덮어씀 */}
+      <div
+        className="glass-modal w-full max-w-md max-h-[88vh] overflow-y-auto p-6 flex flex-col gap-5 anim-fade-slide"
+        style={{ border: "1px solid rgba(255,255,255,0.1)" }}
+      >
         <div className="flex items-center justify-between gap-2">
           <h3 className="font-display text-2xl text-ink-0 tracking-wider leading-none">
             새 수업 일정
@@ -615,7 +719,7 @@ function AddSessionModal({
           {selectedMember && (
             <span
               className="shrink-0 rounded-full px-3 py-1 text-xs font-cond font-bold truncate"
-              style={{ background: "rgba(211,255,82,0.1)", border: "1px solid var(--volt-glow-2)", color: "var(--volt)" }}
+              style={{ background: "rgba(255,255,255,0.12)", color: "#ffffff" }}
             >
               {selectedMember.name}
             </span>
@@ -653,7 +757,7 @@ function AddSessionModal({
                     }
                   >
                     {m.name}
-                    {active && <Check size={14} className="shrink-0" style={{ color: "var(--volt)" }} />}
+                    {active && <Check size={14} className="shrink-0" style={{ color: "#ffffff" }} />}
                   </button>
                 );
               })
@@ -661,54 +765,113 @@ function AddSessionModal({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-2.5">
-          <div className="flex flex-col gap-2.5 min-w-0">
-            <label className="text-xs font-cond text-ink-2 leading-none tracking-wide-2 uppercase">
-              날짜
-            </label>
-            <Input
-              type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              className="pt-input-slim w-full min-w-0 max-w-full overflow-hidden appearance-none"
-              style={SLIM_FIELD_STYLE}
-            />
+        {/* 날짜 — 빠른 선택 칩 + 터치 영역 넉넉한 미니 캘린더로 기본 date 인풋 의존도를 낮춤 */}
+        <div className="flex flex-col gap-2.5 min-w-0">
+          <label className="text-xs font-cond text-ink-2 leading-none tracking-wide-2 uppercase">
+            날짜
+          </label>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {([
+              ["오늘", getTodayISO()],
+              ["내일", addDaysISO(getTodayISO(), 1)],
+              ["모레", addDaysISO(getTodayISO(), 2)],
+              ["+1주", addDaysISO(getTodayISO(), 7)],
+            ] as [string, string][]).map(([label, value]) => {
+              const active = date === value;
+              return (
+                <button
+                  key={label}
+                  type="button"
+                  onClick={() => setDate(value)}
+                  className="tap-haptic rounded-full px-3 py-1.5 font-cond font-bold text-[11px] leading-none transition-colors"
+                  style={
+                    active
+                      ? { background: "#ffffff", color: "#111111" }
+                      : { background: "var(--pt-2)", color: "var(--ink-3)", border: "1px solid rgba(255,255,255,0.07)" }
+                  }
+                >
+                  {label}
+                </button>
+              );
+            })}
           </div>
-          <div className="flex flex-col gap-2.5 min-w-0">
-            <label className="text-xs font-cond text-ink-2 leading-none tracking-wide-2 uppercase">
-              시간
-            </label>
-            <Input
-              type="time"
-              value={time}
-              onChange={(e) => setTime(e.target.value)}
-              className="pt-input-slim w-full min-w-0 max-w-full overflow-hidden appearance-none"
-              style={SLIM_FIELD_STYLE}
-            />
-          </div>
+          <MiniDatePicker date={date} onSelectDate={setDate} />
         </div>
 
-        {/* 시간 빠른 선택 — 자주 쓰는 수업 시간대를 탭 한 번으로 반영 */}
-        <div className="grid grid-cols-4 gap-1.5">
-          {QUICK_TIME_PRESETS.map((preset) => {
-            const active = time === preset;
-            return (
-              <button
-                key={preset}
-                type="button"
-                onClick={() => setTime(preset)}
-                className="tap-haptic rounded-lg text-xs font-cond font-bold tabular-nums transition-colors"
-                style={{
-                  height: 32,
-                  ...(active
-                    ? { background: "var(--pt-5)", color: "var(--volt)" }
-                    : { background: "var(--pt-2)", color: "var(--ink-3)", border: "1px solid rgba(255,255,255,0.07)" }),
-                }}
-              >
-                {preset}
-              </button>
-            );
-          })}
+        {/* 시간 — 자주 오는 시간(또는 추천 시간대) 우선 칩 + 전체 시간대 그리드 + ±30분 스테퍼 */}
+        <div className="flex flex-col gap-2.5 min-w-0">
+          <label className="text-xs font-cond text-ink-2 leading-none tracking-wide-2 uppercase">
+            시간
+          </label>
+
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[10px] font-cond text-ink-4 uppercase tracking-wide-2">
+              {frequentTimes.length > 0 ? "자주 오는 시간" : "추천 시간대"}
+            </span>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {timeSuggestions.map(({ time: t, count }: { time: string; count: number }) => {
+                const active = time === t;
+                return (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => setTime(t)}
+                    className="tap-haptic rounded-full px-3 py-1.5 font-cond font-bold text-xs tabular-nums transition-colors"
+                    style={
+                      active
+                        ? { background: "#ffffff", color: "#111111" }
+                        : { background: "var(--pt-2)", color: "var(--ink-2)", border: "1px solid rgba(255,255,255,0.07)" }
+                    }
+                  >
+                    {t}{count > 0 ? ` · ${count}회` : ""}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-4 gap-1.5">
+            {HOURLY_TIME_SLOTS.map((slot) => {
+              const active = time === slot;
+              const booked = bookedTimes.has(slot);
+              return (
+                <button
+                  key={slot}
+                  type="button"
+                  disabled={booked}
+                  onClick={() => setTime(slot)}
+                  className="tap-haptic rounded-lg text-xs font-cond font-bold tabular-nums transition-colors disabled:opacity-35"
+                  style={{
+                    height: 34,
+                    ...(active
+                      ? { background: "#ffffff", color: "#111111" }
+                      : { background: "var(--pt-2)", color: "var(--ink-3)", border: "1px solid rgba(255,255,255,0.07)" }),
+                  }}
+                >
+                  {booked ? "예약됨" : slot}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* 미세 조정 — 그리드 시간에서 30분 단위로 당기거나 미룰 때 */}
+          <div className="flex items-center justify-between gap-2 rounded-xl px-2" style={{ height: 44, background: "var(--pt-4)", border: "1px solid rgba(255,255,255,0.08)" }}>
+            <button
+              type="button"
+              onClick={() => setTime((t) => shiftTime(t, -30))}
+              className="tap-haptic rounded-lg px-3 py-1.5 font-cond font-bold text-xs text-ink-2 hover:text-ink-0"
+            >
+              -30분
+            </button>
+            <span className="font-cond text-base font-bold tabular-nums text-ink-0">{time}</span>
+            <button
+              type="button"
+              onClick={() => setTime((t) => shiftTime(t, 30))}
+              className="tap-haptic rounded-lg px-3 py-1.5 font-cond font-bold text-xs text-ink-2 hover:text-ink-0"
+            >
+              +30분
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-2 gap-2.5 pt-1">
