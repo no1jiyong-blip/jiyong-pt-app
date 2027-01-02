@@ -31,7 +31,7 @@ const FLOW_STEPS = ["프로그램 입력", "저장(재진입 유지)", "수업 �
    아무런 흔적도 남지 않는다("새 운동일지"/"직전 불러오기" 클릭 시의 안전장치) */
 export type LiveRecordModalMode =
   | { type: "edit"; session: Session }
-  | { type: "draft"; copyFromSessionId: string | null; nextSessionNumber: number };
+  | { type: "draft"; copyFromSessionId: string | null; nextSessionNumber: number; initialDate?: string };
 
 interface Props {
   mode: LiveRecordModalMode;
@@ -88,8 +88,11 @@ export function LiveRecordModal({
   // 시작 시간 — lib/memberSession의 findNextSessionIdWithTime이 당일 "다음 수업" 판정에
   // 이 값을 쓰므로, edit/draft 모두에서 설정·수정할 수 있게 함
   const [time, setTime] = useState(mode.type === "edit" ? mode.session.time ?? "" : "");
-  // 날짜 — draft는 처음부터 직접 지정, edit도 기존 날짜를 초기값으로 두고 그대로 수정 가능
-  const [draftDate, setDraftDate] = useState(mode.type === "edit" ? mode.session.date : getTodayISO());
+  // 날짜 — draft는 처음부터 직접 지정(개인 운동통계 캘린더에서 날짜를 선택해 들어온 경우
+  // initialDate를 그대로 초기값으로 씀), edit도 기존 날짜를 초기값으로 두고 그대로 수정 가능
+  const [draftDate, setDraftDate] = useState(
+    mode.type === "edit" ? mode.session.date : mode.initialDate ?? getTodayISO()
+  );
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
 

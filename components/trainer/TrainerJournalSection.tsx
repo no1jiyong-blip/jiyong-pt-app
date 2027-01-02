@@ -1,13 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ChevronDown, ChevronUp, ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import type { Member, Session, ExerciseRecord } from "@/lib/types";
 import { buildSessionNumberMap } from "@/lib/sessionStatus";
 import { getTodayISO, addDaysISO } from "@/lib/utils";
-import { computeOneRMProgress } from "@/lib/growth";
-import { topExerciseNames } from "@/lib/recordSearch";
 import { modalSegmentClass } from "@/lib/uiPresets";
 import { JournalMemberSelector, type JournalMemberOption } from "@/components/trainer/JournalMemberSelector";
 import { TrainerWorkoutJournalHub } from "@/components/trainer/TrainerWorkoutJournalHub";
@@ -69,10 +67,11 @@ export function TrainerJournalSection({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusSessionId, sessions]);
 
-  // "+ 새 운동일지" — 아직 아무 것도 생성하지 않고 draft 모드로 모달만 연다
-  const openDraft = () => {
+  // "+ 새 운동일지" — 아직 아무 것도 생성하지 않고 draft 모드로 모달만 연다.
+  // 개인 운동통계 캘린더에서 특정 날짜를 선택해 작성할 때는 forDate로 그 날짜를 그대로 넘겨준다
+  const openDraft = (forDate?: string) => {
     if (!selectedMember) return;
-    setModalMode({ type: "draft", copyFromSessionId: null, nextSessionNumber: maxSessionNumber + 1 });
+    setModalMode({ type: "draft", copyFromSessionId: null, nextSessionNumber: maxSessionNumber + 1, initialDate: forDate });
   };
 
   // 운동일지 카드 삭제 — 연결된 exercise_records까지 함께 지우고, 완료 회차였다면
@@ -116,6 +115,9 @@ export function TrainerJournalSection({
           member={selectedMember}
           sessions={memberSessions}
           recordsBySession={recordsBySession}
+          sessionNumberMap={sessionNumberMap}
+          onCreateNew={openDraft}
+          onEditSession={(s) => setModalMode({ type: "edit", session: s })}
         />
       )}
 
@@ -158,26 +160,28 @@ export function TrainerJournalSection({
    보이게 한다. 자율 운동(personalLogs)은 숙제/모니터링 배제 방향에 맞춰
    집계에서 제외하고 PT 기록(exercise_records)만 사용한다. */
 function MemberStatsSummary({
-  member, sessions, recordsBySession,
+  member, sessions, recordsBySession, sessionNumberMap, onCreateNew, onEditSession,
 }: {
   member: Member;
   sessions: Session[];
   recordsBySession: Record<string, ExerciseRecord[]>;
+  sessionNumberMap: Record<string, number>;
+  onCreateNew: (forDate?: string) => void;
+  onEditSession: (session: Session) => void;
 }) {
   const [open, setOpen] = useState(false);
   // 캘린더와 같은 연/월 상태를 공유 — 달을 넘기면 요약 스트립의 "이번 달" 수치도 함께 바뀐다
   const [current, setCurrent] = useState(() => new Date());
   const [statsScope, setStatsScope] = useState<"month" | "cumulative">("month");
+  // 캘린더에서 탭한 날짜 — 기본값은 오늘, 하단 "선택 날짜 운동 기록" 카드와 실시간 연동
+  const [selectedDate, setSelectedDate] = useState(() => getTodayISO());
 
   const completedSessions = sessions.filter((s) => s.status === "completed");
   const cancelledSessions = sessions.filter((s) => s.status === "cancelled");
 
   const todayISO = getTodayISO();
   const fourWeeksAgo = addDaysISO(todayISO, -27);
-  const eightWeeksAgo = addDaysISO(todayISO, -55);
   const recent4w = completedSessions.filter((s) => s.date >= fourWeeksAgo).length;
-  const prev4w = completedSessions.filter((s) => s.date >= eightWeeksAgo && s.date < fourWeeksAgo).length;
-  const trend = recent4w - prev4w;
 
   // 누적 — 전체 기간 기준 출석률/페이스
   const consumedCount = completedSessions.length + cancelledSessions.length;
@@ -197,20 +201,10 @@ function MemberStatsSummary({
   const daysElapsedInMonth = isCurrentMonth ? new Date().getDate() : new Date(year, month + 1, 0).getDate();
   const monthWeeklyPace = (monthCompletedCount / (daysElapsedInMonth / 7)).toFixed(1);
 
-  const topNames = topExerciseNames(sessions, recordsBySession, [], 1);
-  const primary = topNames[0] ? { name: topNames[0], ...computeOneRMProgress(topNames[0], sessions, recordsBySession) } : null;
-
-  // 캘린더 하단 "주목할 만한 변화" — 4개 KPI 카드·긴 범례 대신 1~2줄로만 압축
-  const weightLine = !primary || !primary.latest
-    ? null
-    : !primary.first || primary.first.weight === primary.latest.weight
-    ? `${primary.name} ${primary.latest.weight}kg 유지 중`
-    : `${primary.name} ${primary.first.weight}kg → ${primary.latest.weight}kg`;
-  const paceLine = trend > 0
-    ? `최근 4주 페이스 +${trend}회 증가`
-    : trend < 0
-    ? `최근 4주 페이스 ${trend}회 감소`
-    : "최근 4주 페이스 변화 없음";
+  // 선택한 날짜의 운동 기록 — 같은 날짜에 잡힌 세션(없으면 null)과 그 세션의 종목 기록
+  const selectedSession = sessions.find((s) => s.date === selectedDate) ?? null;
+  const selectedRecords = selectedSession ? recordsBySession[selectedSession.id] ?? [] : [];
+  const selectedSessionNumber = selectedSession ? sessionNumberMap[selectedSession.id] : undefined;
 
   return (
     <section className="flex flex-col gap-2">
@@ -234,53 +228,173 @@ function MemberStatsSummary({
           className="rounded-2xl min-w-0 max-w-full overflow-x-clip flex flex-col gap-3 px-4 py-3.5 anim-fade-slide"
           style={{ background: "#141414", border: "1px solid rgba(255,255,255,0.06)" }}
         >
-          {/* 출석률·페이스·완료·결석·취소 1줄 요약 — 4칸 큰 카드 대신 컴팩트한 스트립 */}
-          <div className="flex flex-col gap-2">
-            <div className="flex items-center gap-1 self-start">
-              {([
-                ["month", "이번 달"],
-                ["cumulative", "누적"],
-              ] as [typeof statsScope, string][]).map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setStatsScope(key)}
-                  className={modalSegmentClass(statsScope === key, "tap-haptic px-2.5 py-1 rounded-md font-cond font-bold text-[10px] leading-none transition-colors")}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            {/* 4칸 모두 한 줄에 욱여넣지 않고 2열 그리드로 — 좁은 화면에서 마지막 칸이
-                잘리지 않고 다음 줄로 자연스럽게 내려간다. 라벨도 "결석 0회"처럼 짧게 */}
-            <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 min-w-0 text-[11px] font-cond text-ink-3 leading-none">
-              <span>
-                출석률{" "}
-                <b className="text-ink-1 tabular-nums">
-                  {statsScope === "month" ? `${monthAttendanceRate}%` : attendanceRate === null ? "—" : `${attendanceRate}%`}
-                </b>
-              </span>
-              <span>
-                페이스 <b className="text-ink-1 tabular-nums">주 {statsScope === "month" ? monthWeeklyPace : weeklyPace}회</b>
-              </span>
-              <span>
-                완료 <b className="text-ink-1 tabular-nums">{statsScope === "month" ? monthCompletedCount : completedSessions.length}</b>회
-              </span>
-              <span>
-                결석 <b className="text-ink-1 tabular-nums">{statsScope === "month" ? monthCancelledCount : cancelledSessions.length}</b>회
-              </span>
-            </div>
+          <div className="flex items-center gap-1 self-start">
+            {([
+              ["month", "이번 달"],
+              ["cumulative", "누적"],
+            ] as [typeof statsScope, string][]).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setStatsScope(key)}
+                className={modalSegmentClass(statsScope === key, "tap-haptic px-2.5 py-1 rounded-md font-cond font-bold text-[10px] leading-none transition-colors")}
+              >
+                {label}
+              </button>
+            ))}
           </div>
 
-          <MiniJournalCalendar sessions={sessions} current={current} onNavigate={setCurrent} />
-
-          <div className="flex flex-col gap-0.5 pt-2.5 border-t border-white/[0.06]">
-            {weightLine && <p className="text-xs font-cond text-neutral-300">{weightLine}</p>}
-            <p className="text-xs font-cond text-neutral-300">{paceLine}</p>
+          {/* 출석률·페이스·완료·결석 4칸 독립형 미니 카드 */}
+          <div className="grid grid-cols-4 gap-2 min-w-0">
+            <MiniStatCard
+              label="출석률"
+              value={statsScope === "month" ? `${monthAttendanceRate}%` : attendanceRate === null ? "—" : `${attendanceRate}%`}
+              accent
+            />
+            <MiniStatCard label="주 페이스" value={`${statsScope === "month" ? monthWeeklyPace : weeklyPace}회`} />
+            <MiniStatCard label="완료" value={`${statsScope === "month" ? monthCompletedCount : completedSessions.length}회`} />
+            <MiniStatCard label="결석" value={`${statsScope === "month" ? monthCancelledCount : cancelledSessions.length}회`} />
           </div>
+
+          <MiniJournalCalendar
+            sessions={sessions}
+            current={current}
+            onNavigate={setCurrent}
+            selectedDate={selectedDate}
+            onSelectDate={setSelectedDate}
+          />
+
+          <SelectedDateJournalCard
+            dateISO={selectedDate}
+            session={selectedSession}
+            records={selectedRecords}
+            sessionNumber={selectedSessionNumber}
+            onCreateNew={() => onCreateNew(selectedDate)}
+            onEditSession={() => selectedSession && onEditSession(selectedSession)}
+          />
         </div>
       )}
     </section>
+  );
+}
+
+/* PT 수업 잔여 회차 카드 등과 동일하게 무테 다크 면으로 통일한 4칸 미니 통계 카드 */
+function MiniStatCard({ label, value, accent = false }: { label: string; value: string; accent?: boolean }) {
+  return (
+    <div className="bg-white/[0.04] rounded-xl p-3 flex flex-col gap-1 min-w-0">
+      <span className="text-[10px] font-cond text-neutral-400 leading-none truncate">{label}</span>
+      <span
+        className="text-sm font-cond font-bold tabular-nums leading-none truncate"
+        style={{ color: accent ? "#2FD172" : "#ffffff" }}
+      >
+        {value}
+      </span>
+    </div>
+  );
+}
+
+/* 같은 exercise_name으로 여러 세트가 서로 다른 중량/횟수로 기록된 경우
+   "60kg 12회 · 80kg 10회"처럼 나열하고, 한 종목에 기록이 하나뿐이면
+   "40kg 12회 · 4세트"처럼 세트 수까지 붙여 보여준다 */
+function groupRecordsForDisplay(records: ExerciseRecord[]): { name: string; line: string }[] {
+  const order: string[] = [];
+  const byName = new Map<string, ExerciseRecord[]>();
+  records.forEach((r) => {
+    if (!byName.has(r.exercise_name)) { byName.set(r.exercise_name, []); order.push(r.exercise_name); }
+    byName.get(r.exercise_name)!.push(r);
+  });
+  return order.map((name) => {
+    const recs = byName.get(name)!;
+    const weightReps = (r: ExerciseRecord) => {
+      const parts: string[] = [];
+      if (r.weight != null) parts.push(`${r.weight}kg`);
+      if (r.reps != null) parts.push(`${r.reps}회`);
+      return parts.join(" ");
+    };
+    if (recs.length === 1) {
+      const r = recs[0];
+      const base = weightReps(r);
+      const line = r.sets != null ? (base ? `${base} · ${r.sets}세트` : `${r.sets}세트`) : base;
+      return { name, line };
+    }
+    return { name, line: recs.map(weightReps).filter(Boolean).join(" · ") };
+  });
+}
+
+function formatMonthDayWeekday(iso: string): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  if (!y || !m || !d) return iso;
+  const dt = new Date(y, m - 1, d);
+  const weekdays = ["일", "월", "화", "수", "목", "금", "토"];
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(m)}월 ${pad(d)}일 (${weekdays[dt.getDay()]})`;
+}
+
+/* 캘린더에서 선택한 날짜의 운동 기록 — 그 날짜에 잡힌 세션이 있으면 종목·세트를,
+   없으면 "이날은 운동 기록이 없어요" 안내와 새 운동일지 작성 버튼을 보여준다 */
+function SelectedDateJournalCard({
+  dateISO, session, records, sessionNumber, onCreateNew, onEditSession,
+}: {
+  dateISO: string;
+  session: Session | null;
+  records: ExerciseRecord[];
+  sessionNumber: number | undefined;
+  onCreateNew: () => void;
+  onEditSession: () => void;
+}) {
+  const grouped = useMemo(() => groupRecordsForDisplay(records), [records]);
+
+  return (
+    <div className="rounded-xl p-3 flex flex-col gap-2" style={{ background: "rgba(255,255,255,0.04)" }}>
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-cond font-bold text-ink-0 leading-none">{formatMonthDayWeekday(dateISO)} 운동 기록</span>
+        {session && (
+          <span className="shrink-0 text-[10px] font-cond font-bold px-1.5 py-0.5 rounded leading-none" style={{ background: "rgba(255,255,255,0.06)", color: "var(--ink-3)" }}>
+            {sessionNumber ? `PT ${sessionNumber}회차` : "PT 수업"}
+          </span>
+        )}
+      </div>
+
+      {session ? (
+        grouped.length > 0 ? (
+          <div className="flex flex-col gap-1">
+            {grouped.map((g) => (
+              <p key={g.name} className="text-xs font-cond text-neutral-300 leading-relaxed">
+                <b className="text-ink-1">{g.name}</b> {g.line}
+              </p>
+            ))}
+          </div>
+        ) : (
+          <p className="text-xs font-cond text-ink-4">아직 입력된 종목이 없어요</p>
+        )
+      ) : (
+        <p className="text-xs font-cond text-ink-4">이날은 운동 기록이 없어요</p>
+      )}
+
+      <div className="flex justify-end pt-0.5">
+        {session ? (
+          <button
+            type="button"
+            onClick={onEditSession}
+            className="tap-haptic flex items-center gap-1 text-[11px] font-cond font-bold"
+            style={{ color: "#2FD172" }}
+          >
+            수정하기
+            <ChevronRight size={12} />
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={onCreateNew}
+            className="tap-haptic flex items-center gap-1 px-3 py-1.5 rounded-full font-cond font-bold text-[11px] leading-none text-white"
+            style={{ background: "linear-gradient(135deg, #2FD172, #169C53)" }}
+          >
+            <Plus size={12} strokeWidth={3} />
+            운동 일지 작성하기
+          </button>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -288,11 +402,13 @@ function MemberStatsSummary({
    다른 색 점, 오늘 날짜엔 미세한 링으로만 구분하는 미니멀 월간 캘린더.
    요일 라벨은 흐리게 낮춰 날짜 숫자가 먼저 읽히게 한다 */
 function MiniJournalCalendar({
-  sessions, current, onNavigate,
+  sessions, current, onNavigate, selectedDate, onSelectDate,
 }: {
   sessions: Session[];
   current: Date;
   onNavigate: (d: Date) => void;
+  selectedDate: string;
+  onSelectDate: (iso: string) => void;
 }) {
   const year = current.getFullYear();
   const month = current.getMonth();
@@ -312,7 +428,6 @@ function MiniJournalCalendar({
     () => new Set(sessions.filter((s) => s.status === "cancelled").map((s) => s.date)),
     [sessions]
   );
-  const today = getTodayISO();
 
   return (
     <div className="flex flex-col gap-2">
@@ -337,33 +452,49 @@ function MiniJournalCalendar({
           </button>
         </div>
       </div>
-      <div className="grid grid-cols-7 gap-1">
-        {["일", "월", "화", "수", "목", "금", "토"].map((d) => (
-          <div key={d} className="text-center text-[9px] font-cond text-ink-4 opacity-50 leading-none py-0.5">{d}</div>
+      <div className="grid grid-cols-7 gap-1.5">
+        {["일", "월", "화", "수", "목", "금", "토"].map((d, i) => (
+          <div
+            key={d}
+            className="text-center text-[10px] font-cond leading-none py-1"
+            style={{ color: i === 0 ? "rgba(255,120,120,0.7)" : i === 6 ? "rgba(120,170,255,0.7)" : "var(--ink-4)" }}
+          >
+            {d}
+          </div>
         ))}
         {cells.map((day, i) => {
-          if (!day) return <div key={`e-${i}`} className="h-6" />;
+          if (!day) return <div key={`e-${i}`} className="h-9" />;
           const iso = toISO(day);
           const done = completedDates.has(iso);
           const cancelledDay = !done && cancelledDates.has(iso);
-          const isToday = iso === today;
+          const isSelected = iso === selectedDate;
           return (
-            <div key={iso} className="h-6 flex flex-col items-center justify-center gap-0.5">
+            <button
+              key={iso}
+              type="button"
+              onClick={() => onSelectDate(iso)}
+              className="tap-haptic h-9 flex flex-col items-center justify-center gap-0.5"
+            >
               <span
-                className="flex items-center justify-center rounded-full font-cond text-[10px] tabular-nums leading-none text-ink-1"
-                style={{ width: 16, height: 16, border: isToday ? "1px solid rgba(211,255,82,0.55)" : "1px solid transparent" }}
+                className={isSelected ? "flex items-center justify-center rounded-full font-cond font-semibold mx-auto transition-all" : "flex items-center justify-center rounded-full font-cond leading-none text-ink-1"}
+                style={
+                  isSelected
+                    ? { width: 28, height: 28, background: "#169C53", color: "#fff", fontSize: 12 }
+                    : { width: 28, height: 28, fontSize: 11 }
+                }
               >
                 {day}
               </span>
               <span
-                className="rounded-full"
+                className="rounded-full mx-auto"
                 style={{
                   width: 4,
                   height: 4,
-                  background: done ? "var(--volt)" : cancelledDay ? "var(--danger)" : "transparent",
+                  marginTop: 2,
+                  background: done ? "#2FD172" : cancelledDay ? "var(--danger)" : "transparent",
                 }}
               />
-            </div>
+            </button>
           );
         })}
       </div>
