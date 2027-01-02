@@ -30,6 +30,10 @@ function summarizeRecords(records: ExerciseRecord[]): string {
   return records.map((r) => `${r.exercise_name} ${r.sets ?? 0}세트`).join(" · ");
 }
 
+/* 개인 운동 완료 도트 — 수업 완료(에메랄드)와 셀 하단에서 바로 구분되도록
+   세이지/그레이 톤 하나만 쓴다(components/member/tabs/HomeTab.tsx 상단 범례와 동일 색) */
+const PERSONAL_DOT_COLOR = "#8A9A8A";
+
 export function SmartCalendar({ sessions, recordsBySession, personalLogs, onRequestPersonalLog }: Props) {
   const today = getTodayISO();
   const [current, setCurrent] = useState(new Date());
@@ -106,6 +110,7 @@ export function SmartCalendar({ sessions, recordsBySession, personalLogs, onRequ
   const selectedSessionNumber = selectedSession ? sessionNumberMap[selectedSession.id] : undefined;
   const hasSelectedRecord = !!selectedSession || selectedPersonalLogs.length > 0;
   const isSelectedPastDate = selectedDate < today;
+  const isSelectedScheduled = !!selectedSession && isScheduledSessionForMember(selectedSession, today);
 
   return (
     <>
@@ -168,6 +173,9 @@ export function SmartCalendar({ sessions, recordsBySession, personalLogs, onRequ
             const isScheduled = scheduledDates.has(iso);
             const isToday = iso === today;
             const isSelected = iso === selectedDate;
+            // 예정이면서 아직 완료되지 않은 날짜 — 작은 점 대신 날짜 원형 자체에 은은한
+            // 에메랄드 링을 둘러 표시(선택 배지가 우선이므로 선택된 날짜에는 적용하지 않음)
+            const showScheduledRing = !record && isScheduled && !isSelected;
 
             return (
               <button
@@ -176,31 +184,28 @@ export function SmartCalendar({ sessions, recordsBySession, personalLogs, onRequ
                 className="tap-haptic h-11 rounded-xl transition-all flex flex-col items-center justify-center gap-1"
               >
                 <span
-                  className="flex items-center justify-center rounded-full font-mono-num font-bold text-sm leading-none tabular-nums"
+                  className={cn(
+                    "flex items-center justify-center rounded-full font-mono-num font-bold text-sm leading-none tabular-nums",
+                    showScheduledRing && "ring-1 ring-[#2FD172]/45"
+                  )}
                   style={{
                     width: 26,
                     height: 26,
-                    background: isSelected ? "#169C53" : "transparent",
+                    background: isSelected ? "#169C53" : showScheduledRing ? "rgba(47,209,114,0.1)" : "transparent",
                     color: isSelected ? "#ffffff" : inMonth ? "var(--ink-1)" : "var(--ink-4)",
-                    border: !isSelected && isToday ? "1px solid rgba(255,255,255,0.25)" : "1px solid transparent",
+                    border: !isSelected && isToday && !showScheduledRing ? "1px solid rgba(255,255,255,0.25)" : "1px solid transparent",
                   }}
                 >
                   {day}
                 </span>
                 <div className="flex items-center justify-center gap-0.5" style={{ height: 6 }}>
                   {record?.type === "pt" && <Dot color="#2FD172" />}
-                  {record?.type === "personal" && <Dot color="#169C53" />}
+                  {record?.type === "personal" && <Dot color={PERSONAL_DOT_COLOR} />}
                   {record?.type === "both" && (
                     <>
                       <Dot color="#2FD172" />
-                      <Dot color="#169C53" />
+                      <Dot color={PERSONAL_DOT_COLOR} />
                     </>
-                  )}
-                  {!record && isScheduled && (
-                    <span
-                      className="rounded-full"
-                      style={{ width: 6, height: 6, border: "1.5px solid var(--ink-3)" }}
-                    />
                   )}
                 </div>
               </button>
@@ -214,9 +219,17 @@ export function SmartCalendar({ sessions, recordsBySession, personalLogs, onRequ
           {hasSelectedRecord ? (
             <>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-cond font-semibold text-neutral-400 leading-none tabular-nums">
+                <span className="flex items-center gap-1.5 text-xs font-cond font-semibold text-neutral-400 leading-none tabular-nums">
                   {formatKoreanDate(selectedDate)}
                   {selectedSessionNumber ? ` · PT ${selectedSessionNumber}회차` : ""}
+                  {isSelectedScheduled && (
+                    <span
+                      className="text-[10px] font-cond font-bold px-1.5 py-0.5 rounded-full leading-none"
+                      style={{ background: "rgba(47,209,114,0.12)", color: "#2FD172" }}
+                    >
+                      예정
+                    </span>
+                  )}
                 </span>
                 <button
                   type="button"

@@ -340,8 +340,12 @@ export function HomeTab({ member, sessions, recordsBySession, personalLogs, home
               수업
             </span>
             <span className="flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full" style={{ background: "#169C53", boxShadow: "0 0 6px rgba(22,156,83,0.6)" }} />
+              <span className="w-1.5 h-1.5 rounded-full" style={{ background: "#8A9A8A" }} />
               개인
+            </span>
+            <span className="flex items-center gap-1">
+              <span className="w-2.5 h-2.5 rounded-full" style={{ boxShadow: "inset 0 0 0 1px rgba(47,209,114,0.45)", background: "rgba(47,209,114,0.1)" }} />
+              예정
             </span>
           </div>
         </div>
