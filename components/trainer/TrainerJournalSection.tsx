@@ -11,6 +11,7 @@ import { topExerciseNames } from "@/lib/recordSearch";
 import { modalSegmentClass } from "@/lib/uiPresets";
 import { JournalMemberSelector, type JournalMemberOption } from "@/components/trainer/JournalMemberSelector";
 import { TrainerWorkoutJournalHub } from "@/components/trainer/TrainerWorkoutJournalHub";
+import { TrainerMissionCard } from "@/components/trainer/TrainerMissionCard";
 import { LiveRecordModal, type LiveRecordModalMode } from "@/components/trainer/LiveRecordModal";
 import { InlineSpinner } from "@/components/shared/LoadingUI";
 
@@ -117,6 +118,8 @@ export function TrainerJournalSection({
           recordsBySession={recordsBySession}
         />
       )}
+
+      {selectedMember && <TrainerMissionCard key={`mission-${selectedMember.id}`} memberId={selectedMember.id} />}
 
       {!selectedMember ? (
         <p className="text-ink-3 font-cond text-sm text-center py-10">회원을 선택하면 운동일지를 볼 수 있어요</p>

@@ -193,6 +193,15 @@ export default function TrainerDashboard() {
     });
   }, [router, loadData]);
 
+  // 회원 상세에서 비활성 전환 후 "뒤로가기"로 돌아왔을 때도 활성/비활성 카운트가
+  // 바로 최신 상태로 보이도록, 브라우저 뒤로/앞으로가기(popstate) 시 항상 다시 조회한다.
+  // 컴포넌트가 리마운트되지 않고 캐시된 화면이 그대로 보이는 경우까지 커버하기 위한 안전장치
+  useEffect(() => {
+    const handlePopState = () => { loadData(); };
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, [loadData]);
+
   /* 회원 상세(캘린더·출석/등록·정산)에서 "운동일지 작성"/"스케줄에서
      관리·수정"/"통합 등록·정산에서 이어서 처리"로 넘어올 때의 딥링크 —
      /trainer?tab=journal&member=<id>&session=<id>,
