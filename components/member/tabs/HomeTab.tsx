@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Check, ChevronRight, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import type { Member, Session, ExerciseRecord, PersonalLog, Homework } from "@/lib/types";
@@ -135,6 +135,11 @@ export function HomeTab({ member, sessions, recordsBySession, personalLogs, home
   const [pastLogDate, setPastLogDate] = useState<string | null>(null);
   const [showProgramModal, setShowProgramModal] = useState(false);
   const [missionItems, setMissionItems] = useState(homework);
+  // 트레이너가 숙제를 추가/수정한 뒤 app/member/page.tsx의 30초 폴링이 homework prop을
+  // 새로 내려줘도, 이 탭이 마운트된 채로 계속 떠 있으면(= 회원이 홈 탭을 벗어나지 않으면)
+  // 위 useState 초기값은 마운트 시점 스냅샷에 그대로 고정돼 있어서 영영 반영되지 않았다.
+  // MissionTab과 동일하게 prop이 바뀔 때마다 로컬 상태를 다시 맞춰준다.
+  useEffect(() => setMissionItems(homework), [homework]);
 
   /* PB 맵 — 과거 날짜 개인 운동 기록 모달의 PB 판정용 */
   const pbMap = useMemo(() => {
