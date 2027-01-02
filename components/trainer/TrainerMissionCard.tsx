@@ -79,7 +79,7 @@ function MissionForm({
       <input
         value={title}
         onChange={(e) => setTitle(e.target.value)}
-        placeholder="미션 제목 (예: 벽 스쿼트 홀드)"
+        placeholder="숙제 제목 (예: 벽 스쿼트 홀드)"
         className="w-full rounded-xl px-3.5 font-cond text-sm text-ink-0 placeholder:text-ink-4 outline-none"
         style={{ height: 44, background: "var(--pt-2)", border: "1px solid rgba(255,255,255,0.08)" }}
       />
@@ -245,7 +245,7 @@ function WeeklyConfigPanel({
   );
 }
 
-/* 운동일지 상단 "이번 주 미션" — 회원 MISSION 탭과 완전히 같은 homework 테이블을
+/* 운동일지 상단 "이번 주 숙제" — 회원 숙제 탭과 완전히 같은 homework 테이블을
    그대로 읽고 쓴다(별도 테이블 없음). 주차는 월요일 시작 week_start를 키로
    관리하며, 트레이너가 여기서 추가·수정·삭제·완료 토글을 하면 회원 앱에는
    새로고침 없이 다음 조회부터 바로 반영된다 */
@@ -253,7 +253,7 @@ export function TrainerMissionCard({ memberId }: Props) {
   const [weekOffset, setWeekOffset] = useState<0 | 1>(0);
   const [homework, setHomework] = useState<Homework[]>([]);
   const [loading, setLoading] = useState(true);
-  // 미션 목록 전체(아이템·폼·액션 버튼) 아코디언 — 헤더의 주차 전환·완료 카운트는
+  // 숙제 목록 전체(아이템·폼·액션 버튼) 아코디언 — 헤더의 주차 전환·완료 카운트는
   // 이 상태와 무관하게 항상 보이게 한다
   const [expanded, setExpanded] = useState(true);
   const [adding, setAdding] = useState(false);
@@ -355,12 +355,12 @@ export function TrainerMissionCard({ memberId }: Props) {
   };
 
   const remove = async (id: string) => {
-    if (!confirm("이 미션을 삭제할까요?")) return;
+    if (!confirm("이 숙제를 삭제할까요?")) return;
     setHomework((prev) => prev.filter((h) => h.id !== id));
     await supabase.from("homework").delete().eq("id", id);
   };
 
-  /* 지난 주 미션 복제 — 제목·카테고리·세부 구성이 그대로 담긴 content를
+  /* 지난 주 숙제 복제 — 제목·카테고리·세부 구성이 그대로 담긴 content를
      복사하되 완료 상태는 항상 미완료로 리셋 */
   const copyFromLastWeek = async () => {
     if (prevItems.length === 0) return;
@@ -380,7 +380,7 @@ export function TrainerMissionCard({ memberId }: Props) {
         className="tap-haptic w-full flex items-center justify-between gap-3"
       >
         <div className="flex items-baseline gap-2 min-w-0">
-          <h3 className="font-cond font-bold text-ink-0 text-sm shrink-0">{weekLabel} 미션</h3>
+          <h3 className="font-cond font-bold text-ink-0 text-sm shrink-0">{weekLabel} 숙제</h3>
           <span className="text-[11px] font-cond text-ink-4 tabular-nums truncate">{rangeLabel}</span>
         </div>
         <div className="flex items-center gap-2 shrink-0">
@@ -410,7 +410,7 @@ export function TrainerMissionCard({ memberId }: Props) {
         ) : (
           <>
             {currentItems.length === 0 && !adding && !configuring && (
-              <p className="text-ink-4 font-cond text-xs py-2">{weekLabel} 등록된 미션이 없어요</p>
+              <p className="text-ink-4 font-cond text-xs py-2">{weekLabel} 등록된 숙제가 없어요</p>
             )}
 
             <div className="flex flex-col gap-2">
@@ -465,7 +465,7 @@ export function TrainerMissionCard({ memberId }: Props) {
                     <button
                       type="button"
                       onClick={() => { setAdding(false); setConfiguring(false); setEditingId(hw.id); }}
-                      aria-label="미션 수정"
+                      aria-label="숙제 수정"
                       className="tap-haptic flex items-center justify-center rounded-full text-ink-3 hover:text-ink-0 shrink-0"
                       style={{ width: 28, height: 28 }}
                     >
@@ -474,7 +474,7 @@ export function TrainerMissionCard({ memberId }: Props) {
                     <button
                       type="button"
                       onClick={() => remove(hw.id)}
-                      aria-label="미션 삭제"
+                      aria-label="숙제 삭제"
                       className="tap-haptic flex items-center justify-center rounded-full text-ink-3 hover:text-[var(--danger)] shrink-0"
                       style={{ width: 28, height: 28 }}
                     >
@@ -505,32 +505,32 @@ export function TrainerMissionCard({ memberId }: Props) {
                 <>
                   <button
                     type="button"
-                    onClick={() => { setEditingId(null); setAdding(true); }}
+                    onClick={() => { setEditingId(null); setConfiguring(true); }}
                     className="tap-haptic flex items-center gap-1 px-3 py-1.5 rounded-full font-cond font-bold text-[11px] leading-none text-white"
                     style={{ background: "linear-gradient(135deg, #2FD172, #169C53)" }}
                   >
-                    <Plus size={12} strokeWidth={3} />
-                    미션 추가
+                    <Settings2 size={12} />
+                    주간 구성
                   </button>
                   <button
                     type="button"
-                    onClick={() => { setEditingId(null); setConfiguring(true); }}
-                    className="tap-haptic flex items-center gap-1 px-3 py-1.5 rounded-full font-cond font-bold text-[11px] leading-none text-ink-2"
+                    onClick={() => { setEditingId(null); setAdding(true); }}
+                    className="tap-haptic flex items-center gap-1 px-3 py-1.5 rounded-full font-cond font-bold text-[11px] leading-none text-neutral-200"
                     style={{ background: "rgba(255,255,255,0.06)" }}
                   >
-                    <Settings2 size={12} />
-                    주간 구성
+                    <Plus size={12} strokeWidth={3} />
+                    숙제 추가
                   </button>
                   {prevItems.length > 0 && (
                     <button
                       type="button"
                       disabled={copying}
                       onClick={copyFromLastWeek}
-                      className="tap-haptic flex items-center gap-1 px-3 py-1.5 rounded-full font-cond font-bold text-[11px] leading-none text-ink-2 disabled:opacity-50"
+                      className="tap-haptic flex items-center gap-1 px-3 py-1.5 rounded-full font-cond font-bold text-[11px] leading-none text-neutral-200 disabled:opacity-50"
                       style={{ background: "rgba(255,255,255,0.06)" }}
                     >
                       <Copy size={12} />
-                      {copying ? "복제 중..." : "지난 주 미션 복제"}
+                      {copying ? "복제 중..." : "지난 주 숙제 복제"}
                     </button>
                   )}
                 </>

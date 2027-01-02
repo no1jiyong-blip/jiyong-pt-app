@@ -82,7 +82,7 @@ export function WorkoutTab({ member, sessions, recordsBySession, personalLogs, h
   }, [sessions]);
 
   /* 이번 주에 등록된 활성 주간 숙제 목록 — 간편 기록 카드의 "주간 숙제" 칩에 연동 */
-  /* 간편 기록 카드에서는 "운동"으로 바로 옮길 수 있는 미션만 보여준다 —
+  /* 간편 기록 카드에서는 "운동"으로 바로 옮길 수 있는 숙제만 보여준다 —
      식단/영양·생활습관 카테고리는 운동 기록 체크리스트와 성격이 달라 제외 */
   const weeklyMissionItems = useMemo(() => {
     if (homework.length === 0) return [];

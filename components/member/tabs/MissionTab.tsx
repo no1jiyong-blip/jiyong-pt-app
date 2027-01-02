@@ -55,12 +55,12 @@ export function MissionTab({ homework, sessions, onUpdate }: Props) {
   return (
     <div className="anim-tab-slide flex flex-col gap-8 px-5 pt-2 pb-36">
       {/* ─── 헤더 ─── */}
-      <TabHeader label="미션" title="이번 주 미션" />
+      <TabHeader label="숙제" title="이번 주 숙제" />
 
-      {/* ─── 이번 주 미션 요약 (결론 우선) ─── */}
+      {/* ─── 이번 주 숙제 요약 (결론 우선) ─── */}
       <div className="pt-card flex flex-col gap-3" style={{ padding: 20 }}>
         <div className="flex items-center justify-between">
-          <span className="text-xs font-cond text-ink-3">이번 주 미션</span>
+          <span className="text-xs font-cond text-ink-3">이번 주 숙제</span>
           <span className="text-xs font-cond font-bold text-ink-2 tabular-nums">
             {completedCount}/{totalCount} 완료 · {pct}%
           </span>

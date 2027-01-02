@@ -17,7 +17,7 @@ const TABS: {
   { key: "home", label: "홈", Icon: Home },
   { key: "workout", label: "운동", Icon: Dumbbell },
   { key: "growth", label: "성장", Icon: TrendingUp },
-  { key: "mission", label: "미션", Icon: Target },
+  { key: "mission", label: "숙제", Icon: Target },
 ];
 
 export function BottomNav({ active, onChange }: Props) {

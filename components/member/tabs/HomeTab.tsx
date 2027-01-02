@@ -165,7 +165,7 @@ export function HomeTab({ member, sessions, recordsBySession, personalLogs, home
   const sessionNumberMap = useMemo(() => buildSessionNumberMap(sessions), [sessions]);
   const nextSessionNumber = nextSession ? sessionNumberMap[nextSession.id] : undefined;
 
-  /* 이번 주 미션 — 회원 MISSION 탭과 동일한 homework 테이블을 그대로 읽고, 터치로
+  /* 이번 주 숙제 — 회원 숙제 탭과 동일한 homework 테이블을 그대로 읽고, 터치로
      완료/진행 토글까지 이 카드에서 바로 처리(낙관적 업데이트 + 실패 시 롤백) */
   const weekStart = getWeekStartISO();
   const currentMissionItems = useMemo(
@@ -245,17 +245,17 @@ export function HomeTab({ member, sessions, recordsBySession, personalLogs, home
         </div>
       )}
 
-      {/* ─── 3. 이번 주 미션 (요약 체크리스트) ─── */}
+      {/* ─── 3. 이번 주 숙제 (요약 체크리스트) ─── */}
       <section className="flex flex-col gap-3 rounded-2xl border border-white/[0.08]" style={{ background: "#1C1C1F", padding: 20 }}>
         <div className="flex items-center justify-between gap-3">
-          <p className="text-sm font-cond font-bold text-ink-0 leading-none">이번 주 미션</p>
+          <p className="text-sm font-cond font-bold text-ink-0 leading-none">이번 주 숙제</p>
           <span className="text-xs font-cond font-bold text-ink-2 tabular-nums leading-none">
             {missionCompletedCount}/{currentMissionItems.length} 완료
           </span>
         </div>
 
         {currentMissionItems.length === 0 ? (
-          <p className="text-neutral-400 font-cond text-xs py-1">이번 주 등록된 미션이 없어요</p>
+          <p className="text-neutral-400 font-cond text-xs py-1">이번 주 등록된 숙제가 없어요</p>
         ) : (
           <div className="flex flex-col gap-2">
             {currentMissionItems.map((hw) => {

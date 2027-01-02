@@ -57,18 +57,29 @@ export function addDaysISO(baseISO: string, days: number): string {
   return `${y}-${m}-${day}`;
 }
 
+/* getTodayISO()와 동일한 이유로 여기도 toISOString()을 쓰면 한국(UTC+9) 자정~오전
+   9시 사이에 월요일이 하루 당겨져서 homework.week_start가 트레이너/회원 조회 시점에
+   따라 서로 다른 값으로 계산되는 문제가 있었다(관리자가 저장한 숙제가 회원 화면에
+   안 보이는 원인 중 하나). 로컬 연/월/일 getter로 직접 조합한다. */
 export function getWeekStartISO(): string {
   const d = new Date();
   const day = d.getDay();
   const diff = d.getDate() - day + (day === 0 ? -6 : 1); // Monday
-  return new Date(d.setDate(diff)).toISOString().split("T")[0];
+  d.setDate(diff);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${dd}`;
 }
 
 /** 주 시작일(월요일) ISO 날짜를 deltaWeeks 주만큼 앞/뒤로 이동 */
 export function shiftWeekStartISO(weekStartISO: string, deltaWeeks: number): string {
   const d = new Date(`${weekStartISO}T00:00:00`);
   d.setDate(d.getDate() + deltaWeeks * 7);
-  return d.toISOString().slice(0, 10);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${dd}`;
 }
 
 /** 주 시작일(월요일) 기준으로 "MM.DD ~ MM.DD" 범위와 "M월 N주차" 라벨 생성 */
