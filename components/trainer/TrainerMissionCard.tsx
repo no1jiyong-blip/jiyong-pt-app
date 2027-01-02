@@ -1,18 +1,17 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Check, Copy, Pencil, Plus, Trash2, X } from "lucide-react";
+import { Check, Copy, Pencil, Plus, Settings2, Trash2 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import type { Homework } from "@/lib/types";
 import {
   HOMEWORK_CATEGORIES,
   formatWeekRange,
-  getTodayISO,
   getWeekStartISO,
   parseHomeworkCategory,
   shiftWeekStartISO,
 } from "@/lib/utils";
-import { CompactDatePicker } from "@/components/trainer/CompactDateTimePicker";
+import { modalSegmentClass } from "@/lib/uiPresets";
 import { InlineSpinner } from "@/components/shared/LoadingUI";
 
 interface Props {
@@ -20,19 +19,13 @@ interface Props {
 }
 
 /* 내용 문자열은 회원 WORKOUT·MISSION 탭이 이미 쓰는 "[카테고리] 본문" 포맷을
-   그대로 따른다(parseHomeworkCategory). 목표 횟수/기한은 별도 컬럼이 없어
-   본문 뒤에 "· 주 N회"/"· ~MM/DD까지"로 덧붙여 저장 — 저장 즉시 회원 앱에도
-   동일하게 보인다 */
-function buildMissionContent(category: string, title: string, targetCount: string, dueDate: string | null) {
+   그대로 따른다(parseHomeworkCategory). 목표 횟수는 별도 컬럼이 없어 본문 뒤에
+   "· 주 N회"로 덧붙여 저장 — 저장 즉시 회원 앱에도 동일하게 보인다. 주차는
+   homework.week_start(월요일 시작 ISO 날짜, 예: 2027-01-04)를 그대로 키로 쓴다 */
+function buildMissionContent(category: string, title: string, targetCount: string) {
   let text = title.trim();
-  const extras: string[] = [];
   const n = Number(targetCount);
-  if (targetCount.trim() && Number.isFinite(n) && n > 0) extras.push(`주 ${n}회`);
-  if (dueDate) {
-    const d = new Date(`${dueDate}T00:00:00`);
-    extras.push(`~${d.getMonth() + 1}/${d.getDate()}까지`);
-  }
-  if (extras.length > 0) text = `${text} · ${extras.join(" · ")}`;
+  if (targetCount.trim() && Number.isFinite(n) && n > 0) text = `${text} · 주 ${n}회`;
   return category ? `[${category}] ${text}` : text;
 }
 
@@ -52,7 +45,6 @@ function MissionForm({
   const [category, setCategory] = useState(initialCategory || HOMEWORK_CATEGORIES[0]);
   const [title, setTitle] = useState(initialText);
   const [targetCount, setTargetCount] = useState("");
-  const [dueDate, setDueDate] = useState<string | null>(null);
 
   return (
     <div className="flex flex-col gap-3 rounded-xl p-3" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }}>
@@ -82,45 +74,20 @@ function MissionForm({
         style={{ height: 44, background: "var(--pt-2)", border: "1px solid rgba(255,255,255,0.08)" }}
       />
 
-      <div className="flex items-center gap-2 flex-wrap">
-        <input
-          value={targetCount}
-          onChange={(e) => setTargetCount(e.target.value.replace(/[^0-9]/g, ""))}
-          inputMode="numeric"
-          placeholder="목표 횟수(선택)"
-          className="w-[150px] min-w-0 rounded-xl px-3.5 font-cond text-sm tabular-nums text-ink-0 placeholder:text-ink-4 outline-none"
-          style={{ height: 44, background: "var(--pt-2)", border: "1px solid rgba(255,255,255,0.08)" }}
-        />
-        {dueDate ? (
-          <div className="flex items-center gap-1.5">
-            <CompactDatePicker date={dueDate} onChange={setDueDate} />
-            <button
-              type="button"
-              onClick={() => setDueDate(null)}
-              aria-label="기한 해제"
-              className="tap-haptic flex items-center justify-center rounded-full text-ink-3 hover:text-ink-0"
-              style={{ width: 32, height: 32 }}
-            >
-              <X size={14} />
-            </button>
-          </div>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setDueDate(getTodayISO())}
-            className="tap-haptic rounded-xl px-3.5 font-cond font-bold text-xs text-ink-3"
-            style={{ height: 44, background: "var(--pt-2)", border: "1px solid rgba(255,255,255,0.08)" }}
-          >
-            기한 설정(선택)
-          </button>
-        )}
-      </div>
+      <input
+        value={targetCount}
+        onChange={(e) => setTargetCount(e.target.value.replace(/[^0-9]/g, ""))}
+        inputMode="numeric"
+        placeholder="목표 횟수(선택, 예: 3)"
+        className="w-full rounded-xl px-3.5 font-cond text-sm tabular-nums text-ink-0 placeholder:text-ink-4 outline-none"
+        style={{ height: 44, background: "var(--pt-2)", border: "1px solid rgba(255,255,255,0.08)" }}
+      />
 
       <div className="grid grid-cols-2 gap-2.5">
         <button
           type="button"
           disabled={saving || !title.trim()}
-          onClick={() => onSave(buildMissionContent(category, title, targetCount, dueDate))}
+          onClick={() => onSave(buildMissionContent(category, title, targetCount))}
           className="tap-haptic h-11 rounded-xl font-cond font-bold text-sm text-white disabled:opacity-50"
           style={{ background: "linear-gradient(135deg, #2FD172, #169C53)" }}
         >
@@ -139,20 +106,155 @@ function MissionForm({
   );
 }
 
+interface Slot {
+  id: string;
+  category: string;
+  title: string;
+  targetCount: string;
+}
+
+/* "주간 구성" — 카테고리별 목표 개수를 한 번에 정해서(예: 운동 3개, 식단 1개)
+   그 개수만큼 제목·목표 횟수 입력 슬롯을 한꺼번에 만드는 모드 */
+function WeeklyConfigPanel({
+  saving,
+  onCancel,
+  onSaveSlots,
+}: {
+  saving: boolean;
+  onCancel: () => void;
+  onSaveSlots: (rows: { category: string; title: string; targetCount: string }[]) => void;
+}) {
+  const [counts, setCounts] = useState<Record<string, number>>(
+    () => Object.fromEntries(HOMEWORK_CATEGORIES.map((c) => [c, 0])) as Record<string, number>
+  );
+  const [slots, setSlots] = useState<Slot[] | null>(null);
+
+  const totalCount = HOMEWORK_CATEGORIES.reduce((sum, c) => sum + counts[c], 0);
+
+  const buildSlots = () => {
+    const list: Slot[] = [];
+    let n = 0;
+    HOMEWORK_CATEGORIES.forEach((c) => {
+      for (let i = 0; i < counts[c]; i++) list.push({ id: `slot-${n++}`, category: c, title: "", targetCount: "" });
+    });
+    setSlots(list);
+  };
+
+  const updateSlot = (id: string, patch: Partial<Slot>) => {
+    setSlots((prev) => (prev ? prev.map((s) => (s.id === id ? { ...s, ...patch } : s)) : prev));
+  };
+
+  if (!slots) {
+    return (
+      <div className="flex flex-col gap-3 rounded-xl p-3" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }}>
+        <p className="text-xs font-cond font-bold text-ink-2">카테고리별 목표 개수</p>
+        <div className="flex flex-col gap-2">
+          {HOMEWORK_CATEGORIES.map((c) => (
+            <div key={c} className="flex items-center justify-between gap-3">
+              <span className="text-sm font-cond font-semibold text-ink-1">{c}</span>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setCounts((p) => ({ ...p, [c]: Math.max(0, p[c] - 1) }))}
+                  className="tap-haptic w-7 h-7 rounded-full flex items-center justify-center text-ink-2"
+                  style={{ background: "rgba(255,255,255,0.06)" }}
+                >
+                  −
+                </button>
+                <span className="w-4 text-center font-cond font-bold tabular-nums text-ink-0">{counts[c]}</span>
+                <button
+                  type="button"
+                  onClick={() => setCounts((p) => ({ ...p, [c]: Math.min(9, p[c] + 1) }))}
+                  className="tap-haptic w-7 h-7 rounded-full flex items-center justify-center text-ink-2"
+                  style={{ background: "rgba(255,255,255,0.06)" }}
+                >
+                  +
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="grid grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            disabled={totalCount === 0}
+            onClick={buildSlots}
+            className="tap-haptic h-11 rounded-xl font-cond font-bold text-sm text-white disabled:opacity-50"
+            style={{ background: "linear-gradient(135deg, #2FD172, #169C53)" }}
+          >
+            {totalCount}개 슬롯 만들기
+          </button>
+          <button type="button" onClick={onCancel} className="tap-haptic h-11 rounded-xl font-cond font-bold text-sm text-ink-2" style={{ background: "rgba(255,255,255,0.06)" }}>
+            취소
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-3 rounded-xl p-3" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }}>
+      <p className="text-xs font-cond font-bold text-ink-2">슬롯 {slots.length}개 — 제목·목표 횟수를 채워 주세요</p>
+      <div className="flex flex-col gap-2">
+        {slots.map((slot) => (
+          <div key={slot.id} className="flex items-center gap-2">
+            <span className="shrink-0 text-[10px] font-cond font-bold px-1.5 py-1 rounded leading-none" style={{ background: "rgba(255,255,255,0.06)", color: "var(--ink-3)" }}>
+              {slot.category}
+            </span>
+            <input
+              value={slot.title}
+              onChange={(e) => updateSlot(slot.id, { title: e.target.value })}
+              placeholder="제목"
+              className="flex-1 min-w-0 rounded-lg px-3 font-cond text-sm text-ink-0 placeholder:text-ink-4 outline-none"
+              style={{ height: 38, background: "var(--pt-2)", border: "1px solid rgba(255,255,255,0.08)" }}
+            />
+            <input
+              value={slot.targetCount}
+              onChange={(e) => updateSlot(slot.id, { targetCount: e.target.value.replace(/[^0-9]/g, "") })}
+              inputMode="numeric"
+              placeholder="N회"
+              className="w-16 shrink-0 rounded-lg px-2 font-cond text-sm tabular-nums text-ink-0 placeholder:text-ink-4 outline-none text-center"
+              style={{ height: 38, background: "var(--pt-2)", border: "1px solid rgba(255,255,255,0.08)" }}
+            />
+          </div>
+        ))}
+      </div>
+      <div className="grid grid-cols-2 gap-2.5">
+        <button
+          type="button"
+          disabled={saving}
+          onClick={() => onSaveSlots(slots.filter((s) => s.title.trim()))}
+          className="tap-haptic h-11 rounded-xl font-cond font-bold text-sm text-white disabled:opacity-50"
+          style={{ background: "linear-gradient(135deg, #2FD172, #169C53)" }}
+        >
+          {saving ? "저장 중..." : "전체 저장"}
+        </button>
+        <button type="button" onClick={onCancel} className="tap-haptic h-11 rounded-xl font-cond font-bold text-sm text-ink-2" style={{ background: "rgba(255,255,255,0.06)" }}>
+          취소
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /* 운동일지 상단 "이번 주 미션" — 회원 MISSION 탭과 완전히 같은 homework 테이블을
-   그대로 읽고 쓴다(별도 테이블 없음). 트레이너가 여기서 추가·수정·삭제·완료 토글을
-   하면 회원 앱에는 새로고침 없이 다음 조회부터 바로 반영된다 */
+   그대로 읽고 쓴다(별도 테이블 없음). 주차는 월요일 시작 week_start를 키로
+   관리하며, 트레이너가 여기서 추가·수정·삭제·완료 토글을 하면 회원 앱에는
+   새로고침 없이 다음 조회부터 바로 반영된다 */
 export function TrainerMissionCard({ memberId }: Props) {
+  const [weekOffset, setWeekOffset] = useState<0 | 1>(0);
   const [homework, setHomework] = useState<Homework[]>([]);
   const [loading, setLoading] = useState(true);
   const [adding, setAdding] = useState(false);
+  const [configuring, setConfiguring] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [copying, setCopying] = useState(false);
 
-  const weekStart = getWeekStartISO();
-  const prevWeekStart = shiftWeekStartISO(weekStart, -1);
-  const { weekLabel, rangeLabel } = formatWeekRange(weekStart);
+  const thisMonday = getWeekStartISO();
+  const viewedWeekStart = shiftWeekStartISO(thisMonday, weekOffset);
+  const prevWeekStart = shiftWeekStartISO(viewedWeekStart, -1);
+  const { weekLabel, rangeLabel } = formatWeekRange(viewedWeekStart);
 
   const load = async () => {
     setLoading(true);
@@ -160,7 +262,7 @@ export function TrainerMissionCard({ memberId }: Props) {
       .from("homework")
       .select("*")
       .eq("member_id", memberId)
-      .in("week_start", [weekStart, prevWeekStart])
+      .in("week_start", [viewedWeekStart, prevWeekStart])
       .order("created_at", { ascending: true });
     setHomework((data ?? []) as Homework[]);
     setLoading(false);
@@ -168,12 +270,13 @@ export function TrainerMissionCard({ memberId }: Props) {
 
   useEffect(() => {
     setAdding(false);
+    setConfiguring(false);
     setEditingId(null);
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [memberId]);
+  }, [memberId, viewedWeekStart]);
 
-  const currentItems = useMemo(() => homework.filter((h) => h.week_start === weekStart), [homework, weekStart]);
+  const currentItems = useMemo(() => homework.filter((h) => h.week_start === viewedWeekStart), [homework, viewedWeekStart]);
   const prevItems = useMemo(() => homework.filter((h) => h.week_start === prevWeekStart), [homework, prevWeekStart]);
   const completedCount = currentItems.filter((h) => h.is_completed).length;
 
@@ -185,7 +288,7 @@ export function TrainerMissionCard({ memberId }: Props) {
 
   const saveNew = async (content: string) => {
     setSaving(true);
-    await supabase.from("homework").insert({ member_id: memberId, week_start: weekStart, content, is_completed: false });
+    await supabase.from("homework").insert({ member_id: memberId, week_start: viewedWeekStart, content, is_completed: false });
     setSaving(false);
     setAdding(false);
     load();
@@ -199,17 +302,35 @@ export function TrainerMissionCard({ memberId }: Props) {
     load();
   };
 
+  const saveSlots = async (rows: { category: string; title: string; targetCount: string }[]) => {
+    if (rows.length === 0) { setConfiguring(false); return; }
+    setSaving(true);
+    await supabase.from("homework").insert(
+      rows.map((r) => ({
+        member_id: memberId,
+        week_start: viewedWeekStart,
+        content: buildMissionContent(r.category, r.title, r.targetCount),
+        is_completed: false,
+      }))
+    );
+    setSaving(false);
+    setConfiguring(false);
+    load();
+  };
+
   const remove = async (id: string) => {
     if (!confirm("이 미션을 삭제할까요?")) return;
     setHomework((prev) => prev.filter((h) => h.id !== id));
     await supabase.from("homework").delete().eq("id", id);
   };
 
+  /* 지난 주 미션 복제 — 제목·카테고리·목표 횟수가 그대로 담긴 content를
+     복사하되 완료 상태는 항상 미완료로 리셋 */
   const copyFromLastWeek = async () => {
     if (prevItems.length === 0) return;
     setCopying(true);
     await supabase.from("homework").insert(
-      prevItems.map((h) => ({ member_id: memberId, week_start: weekStart, content: h.content, is_completed: false }))
+      prevItems.map((h) => ({ member_id: memberId, week_start: viewedWeekStart, content: h.content, is_completed: false }))
     );
     setCopying(false);
     load();
@@ -217,9 +338,9 @@ export function TrainerMissionCard({ memberId }: Props) {
 
   return (
     <section className="flex flex-col gap-2.5 rounded-xl p-4" style={{ background: "rgba(255,255,255,0.04)" }}>
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex items-center justify-between gap-3 flex-wrap">
         <div className="flex items-baseline gap-2 min-w-0">
-          <h3 className="font-cond font-bold text-ink-0 text-sm shrink-0">이번 주 미션</h3>
+          <h3 className="font-cond font-bold text-ink-0 text-sm shrink-0">{weekLabel} 미션</h3>
           <span className="text-[11px] font-cond text-ink-4 tabular-nums truncate">{rangeLabel}</span>
         </div>
         <span className="text-[11px] font-cond font-bold text-ink-2 tabular-nums shrink-0">
@@ -227,11 +348,24 @@ export function TrainerMissionCard({ memberId }: Props) {
         </span>
       </div>
 
+      <div className="flex items-center gap-1 p-1 rounded-full self-start" style={{ background: "rgba(0,0,0,0.3)" }}>
+        {([[0, "이번 주"], [1, "다음 주"]] as [0 | 1, string][]).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => setWeekOffset(key)}
+            className={modalSegmentClass(weekOffset === key, "tap-haptic px-3 py-1 rounded-full font-cond font-bold text-[11px] leading-none transition-colors")}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
       {loading ? (
         <div className="py-6"><InlineSpinner label="불러오는 중" /></div>
       ) : (
         <>
-          {currentItems.length === 0 && !adding && (
+          {currentItems.length === 0 && !adding && !configuring && (
             <p className="text-ink-4 font-cond text-xs py-2">{weekLabel} 등록된 미션이 없어요</p>
           )}
 
@@ -282,7 +416,7 @@ export function TrainerMissionCard({ memberId }: Props) {
                   </div>
                   <button
                     type="button"
-                    onClick={() => { setAdding(false); setEditingId(hw.id); }}
+                    onClick={() => { setAdding(false); setConfiguring(false); setEditingId(hw.id); }}
                     aria-label="미션 수정"
                     className="tap-haptic flex items-center justify-center rounded-full text-ink-3 hover:text-ink-0 shrink-0"
                     style={{ width: 28, height: 28 }}
@@ -313,29 +447,44 @@ export function TrainerMissionCard({ memberId }: Props) {
             />
           )}
 
+          {configuring && (
+            <WeeklyConfigPanel saving={saving} onCancel={() => setConfiguring(false)} onSaveSlots={saveSlots} />
+          )}
+
           <div className="flex items-center gap-2 flex-wrap pt-0.5">
-            {!adding && (
-              <button
-                type="button"
-                onClick={() => { setEditingId(null); setAdding(true); }}
-                className="tap-haptic flex items-center gap-1 px-3 py-1.5 rounded-full font-cond font-bold text-[11px] leading-none text-white"
-                style={{ background: "linear-gradient(135deg, #2FD172, #169C53)" }}
-              >
-                <Plus size={12} strokeWidth={3} />
-                미션 추가
-              </button>
-            )}
-            {prevItems.length > 0 && (
-              <button
-                type="button"
-                disabled={copying}
-                onClick={copyFromLastWeek}
-                className="tap-haptic flex items-center gap-1 px-3 py-1.5 rounded-full font-cond font-bold text-[11px] leading-none text-ink-2 disabled:opacity-50"
-                style={{ background: "rgba(255,255,255,0.06)" }}
-              >
-                <Copy size={12} />
-                {copying ? "복사 중..." : "직전 주 미션 복사"}
-              </button>
+            {!adding && !configuring && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => { setEditingId(null); setAdding(true); }}
+                  className="tap-haptic flex items-center gap-1 px-3 py-1.5 rounded-full font-cond font-bold text-[11px] leading-none text-white"
+                  style={{ background: "linear-gradient(135deg, #2FD172, #169C53)" }}
+                >
+                  <Plus size={12} strokeWidth={3} />
+                  미션 추가
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setEditingId(null); setConfiguring(true); }}
+                  className="tap-haptic flex items-center gap-1 px-3 py-1.5 rounded-full font-cond font-bold text-[11px] leading-none text-ink-2"
+                  style={{ background: "rgba(255,255,255,0.06)" }}
+                >
+                  <Settings2 size={12} />
+                  주간 구성
+                </button>
+                {prevItems.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={copying}
+                    onClick={copyFromLastWeek}
+                    className="tap-haptic flex items-center gap-1 px-3 py-1.5 rounded-full font-cond font-bold text-[11px] leading-none text-ink-2 disabled:opacity-50"
+                    style={{ background: "rgba(255,255,255,0.06)" }}
+                  >
+                    <Copy size={12} />
+                    {copying ? "복제 중..." : "지난 주 미션 복제"}
+                  </button>
+                )}
+              </>
             )}
           </div>
         </>
