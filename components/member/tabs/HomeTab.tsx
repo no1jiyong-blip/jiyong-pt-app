@@ -7,6 +7,7 @@ import type { Member, Session, ExerciseRecord, PersonalLog, Homework } from "@/l
 import { calcOneRM } from "@/lib/types";
 import { getTodayISO, getWeekStartISO, addDaysISO, parseHomeworkCategory } from "@/lib/utils";
 import { getNextUpcomingMemberSession, type MemberSessionRecord } from "@/lib/memberSession";
+import { buildSessionNumberMap } from "@/lib/sessionStatus";
 import { modalCancelClass } from "@/lib/uiPresets";
 import { SmartCalendar } from "@/components/member/SmartCalendar";
 import { PersonalWorkoutModal } from "@/components/shared/PersonalWorkoutModal";
@@ -72,11 +73,12 @@ function groupRecordsForDisplay(records: ExerciseRecord[]): { name: string; line
    미리 입력해 둔 해당 회차 종목(exercise_records)을 보여주고, 아직 아무 것도
    입력되지 않았으면 안내 문구만 보여준다 */
 function NextSessionProgramModal({
-  session, records, sessionLabel, onClose,
+  session, records, sessionLabel, sessionNumber, onClose,
 }: {
   session: MemberSessionRecord;
   records: ExerciseRecord[];
   sessionLabel: string;
+  sessionNumber: number | undefined;
   onClose: () => void;
 }) {
   const grouped = useMemo(() => groupRecordsForDisplay(records), [records]);
@@ -92,13 +94,17 @@ function NextSessionProgramModal({
             <h3 className="font-display text-xl text-ink-0 tracking-wide leading-none">다음 수업 운동 프로그램</h3>
             <p className="text-sm font-cond tabular-nums text-neutral-300 leading-none">
               {sessionLabel}
-              {session.session_number ? ` · PT ${session.session_number}회차` : ""}
+              {sessionNumber ? ` · PT ${sessionNumber}회차` : ""}
             </p>
           </div>
           <button type="button" onClick={onClose} className="tap-haptic shrink-0 text-ink-3 hover:text-ink-0">
             <X size={20} />
           </button>
         </div>
+
+        <p className="text-base font-cond font-bold text-ink-0 leading-snug">
+          {session.title || "운동 프로그램"}
+        </p>
 
         {grouped.length > 0 ? (
           <div className="flex flex-col gap-2">
@@ -153,6 +159,10 @@ export function HomeTab({ member, sessions, recordsBySession, personalLogs, home
      getNextUpcomingMemberSession으로 판정 */
   const nextSession = getNextUpcomingMemberSession(sessions, now);
   const nextSessionLabel = nextSession ? formatRelativeDayTime(nextSession.date, nextSession.time ?? null, today) : null;
+  /* 저장된 session_number 컬럼은 신뢰하지 않고(트레이너 화면과 동일 기준), 날짜순으로
+     항상 다시 매겨 "진행 회차 + 1"이 자연스럽게 이어지게 한다 */
+  const sessionNumberMap = useMemo(() => buildSessionNumberMap(sessions), [sessions]);
+  const nextSessionNumber = nextSession ? sessionNumberMap[nextSession.id] : undefined;
 
   /* 이번 주 미션 — 회원 MISSION 탭과 동일한 homework 테이블을 그대로 읽고, 터치로
      완료/진행 토글까지 이 카드에서 바로 처리(낙관적 업데이트 + 실패 시 롤백) */
@@ -303,8 +313,8 @@ export function HomeTab({ member, sessions, recordsBySession, personalLogs, home
                 <ChevronRight size={13} />
               </button>
             </div>
-            <p className="text-xs font-cond text-neutral-300 leading-none">
-              트레이너: 신지용{nextSession.session_number ? ` · PT ${nextSession.session_number}회차` : ""}
+            <p className="text-xs font-cond text-neutral-400 leading-none">
+              트레이너: 신지용{nextSessionNumber ? ` · PT ${nextSessionNumber}회차` : ""}
             </p>
           </>
         ) : (
@@ -317,6 +327,7 @@ export function HomeTab({ member, sessions, recordsBySession, personalLogs, home
           session={nextSession}
           records={recordsBySession[nextSession.id] ?? []}
           sessionLabel={nextSessionLabel ?? ""}
+          sessionNumber={nextSessionNumber}
           onClose={() => setShowProgramModal(false)}
         />
       )}
@@ -329,11 +340,11 @@ export function HomeTab({ member, sessions, recordsBySession, personalLogs, home
           </h2>
           <div className="flex items-center gap-3 text-[10px] font-cond text-ink-3">
             <span className="flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full" style={{ background: "var(--volt)", boxShadow: "0 0 6px var(--volt)" }} />
+              <span className="w-1.5 h-1.5 rounded-full" style={{ background: "#2FD172", boxShadow: "0 0 6px rgba(47,209,114,0.6)" }} />
               수업
             </span>
             <span className="flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full" style={{ background: "#5BA8FF", boxShadow: "0 0 6px #5BA8FF" }} />
+              <span className="w-1.5 h-1.5 rounded-full" style={{ background: "#169C53", boxShadow: "0 0 6px rgba(22,156,83,0.6)" }} />
               개인
             </span>
           </div>

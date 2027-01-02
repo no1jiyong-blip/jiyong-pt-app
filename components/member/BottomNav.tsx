@@ -1,7 +1,6 @@
 "use client";
 
 import { Home, Dumbbell, TrendingUp, Target } from "lucide-react";
-import { cn } from "@/lib/utils";
 
 export type TabKey = "home" | "workout" | "growth" | "mission";
 
@@ -15,10 +14,10 @@ const TABS: {
   label: string;
   Icon: typeof Home;
 }[] = [
-  { key: "home", label: "Home", Icon: Home },
-  { key: "workout", label: "Workout", Icon: Dumbbell },
-  { key: "growth", label: "Growth", Icon: TrendingUp },
-  { key: "mission", label: "Mission", Icon: Target },
+  { key: "home", label: "홈", Icon: Home },
+  { key: "workout", label: "운동", Icon: Dumbbell },
+  { key: "growth", label: "성장", Icon: TrendingUp },
+  { key: "mission", label: "미션", Icon: Target },
 ];
 
 export function BottomNav({ active, onChange }: Props) {
@@ -40,29 +39,19 @@ export function BottomNav({ active, onChange }: Props) {
                 className="tap-haptic flex-1 flex flex-col items-center justify-center gap-1.5 py-3"
                 aria-label={label}
               >
-                <div
-                  className={cn(
-                    "w-12 h-12 rounded-2xl flex items-center justify-center transition-all",
-                    isActive ? "glass-volt" : ""
-                  )}
-                  style={{
-                    boxShadow: isActive
-                      ? "0 0 18px var(--volt-glow-2)"
-                      : undefined,
-                  }}
-                >
+                <div className="w-12 h-12 rounded-2xl flex items-center justify-center transition-all">
                   <Icon
                     size={20}
                     strokeWidth={isActive ? 2.5 : 2}
                     style={{
-                      color: isActive ? "var(--volt)" : "var(--ink-3)",
+                      color: isActive ? "#2FD172" : "var(--ink-3)",
                     }}
                   />
                 </div>
                 <span
-                  className="font-cond text-[10px] tracking-wider leading-none uppercase"
+                  className="font-cond text-[10px] tracking-wider leading-none"
                   style={{
-                    color: isActive ? "var(--volt)" : "var(--ink-3)",
+                    color: isActive ? "#2FD172" : "var(--ink-3)",
                     fontWeight: isActive ? 700 : 500,
                   }}
                 >
