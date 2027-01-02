@@ -112,6 +112,19 @@ export function LiveRecordModal({
     mode.type === "edit" && mode.session.status === "completed" ? "completed" : hasContent ? "draft" : "scheduled";
   const flowStepIndex = sessionPhase === "completed" ? 2 : sessionPhase === "draft" ? 1 : 0;
 
+  // 종목 선택 편의 — 회원이 최근/자주 기록한 종목 이름 Top 8. 종목명 입력란 포커스 시
+  // 탭 한 번으로 고를 수 있는 칩으로 노출(이미 넘겨받은 데이터로만 계산, 추가 조회 없음)
+  const recentExerciseNames = useMemo(() => {
+    const freq = new Map<string, number>();
+    Object.values(memberRecordsBySession)
+      .flat()
+      .forEach((r) => freq.set(r.exercise_name, (freq.get(r.exercise_name) ?? 0) + 1));
+    return Array.from(freq.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 8)
+      .map(([name]) => name);
+  }, [memberRecordsBySession]);
+
   // "직전 루틴 불러오기" 대상 — 새 운동일지(draft)에서만, 실제 종목이 기록된 가장 최근 완료 회차.
   // 이미 넘겨받은 데이터로만 계산하므로 추가 조회 없이 바로 판단 가능
   const latestRoutineCandidate = useMemo(() => {
@@ -439,6 +452,7 @@ export function LiveRecordModal({
               <ExerciseProgramList
                 exercises={rows}
                 exerciseOptions={ALL_EXERCISES}
+                recentExerciseNames={recentExerciseNames}
                 onAdd={() => setRows((p) => [...p, emptyRow()])}
                 onChangeRow={(id, next) => setRows((p) => p.map((r) => (r.id === id ? next : r)))}
                 onRemoveRow={(id) => setRows((p) => p.filter((r) => r.id !== id))}
