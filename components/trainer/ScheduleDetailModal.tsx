@@ -70,8 +70,10 @@ export function ScheduleDetailModal({ session, onClose, onOpenJournal }: Schedul
       aria-modal="true"
       aria-labelledby="schedule-modal-title"
     >
+      {/* 바깥 테두리를 volt 톤 대신 무채색으로 — glass-modal 클래스(공용)는 그대로 두고 이 시트만 인라인으로 덮어씀 */}
       <div
         className="glass-modal max-w-md w-full p-6 flex flex-col gap-6 anim-fade-slide"
+        style={{ border: "1px solid rgba(255,255,255,0.1)" }}
         onClick={(e) => e.stopPropagation()}
       >
         {/* 상단 날짜 + 닫기 버튼 */}

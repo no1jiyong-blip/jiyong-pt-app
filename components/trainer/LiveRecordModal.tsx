@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
-import { X, Loader2, RotateCcw } from "lucide-react";
+import { X, Loader2, RotateCcw, Undo2 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { ALL_EXERCISES, type Session, type ExerciseRecord } from "@/lib/types";
 import { getTodayISO } from "@/lib/utils";
@@ -10,7 +10,19 @@ import { Input } from "@/components/ui/input";
 import { ExerciseProgramList, type ExerciseSetRow } from "@/components/trainer/ExerciseProgramList";
 import { CompactNoteField } from "@/components/trainer/CompactNoteField";
 import { insertExerciseRecordsWithFallback } from "@/lib/exerciseRecords";
-import { modalCtaClass } from "@/lib/uiPresets";
+import { modalCtaClass, modalCancelClass } from "@/lib/uiPresets";
+
+/* 세션 진행 단계 3단계 — DB에는 scheduled/completed만 있고 "작성 중(임시저장)"은
+   scheduled인데 이미 내용이 입력된 상태를 화면에서만 구분해 보여주는 파생 상태다 */
+type SessionPhase = "scheduled" | "draft" | "completed";
+
+const PHASE_META: Record<SessionPhase, { label: string; color: string }> = {
+  scheduled: { label: "예정", color: "var(--ink-3)" },
+  draft: { label: "작성 중 (임시저장)", color: "var(--info)" },
+  completed: { label: "완료", color: "#2FD172" },
+};
+
+const FLOW_STEPS = ["프로그램 입력", "저장(재진입 유지)", "수업 완료"];
 
 /* "edit": 이미 존재하는 회차를 수정 — 저장 즉시 해당 session row를 업데이트.
    "draft": 아직 DB에 아무 것도 생성하지 않은 새 운동일지 — "저장"을 눌러야만
@@ -88,6 +100,13 @@ export function LiveRecordModal({
   const isFutureSession = isSessionDateTimeInFuture(draftDate, time);
   // effect 재실행 범위를 모드의 실질적인 식별값으로만 한정 — mode 객체 자체는 매 렌더마다 새로 생성돼도 무방
   const modeKey = mode.type === "edit" ? `edit:${mode.session.id}` : `draft:${mode.copyFromSessionId ?? "new"}`;
+
+  // 완료 상태가 아닌데 뭔가 이미 입력돼 있으면 "작성 중(임시저장)" — "저장"을 눌러도 완료로
+  // 자동 전환되지 않고 그대로 유지되는 단계임을 상단 배지/경로 안내에서 보여주기 위함
+  const hasContent = rows.some((r) => r.name.trim()) || !!title.trim() || !!feedback.trim() || !!privateNote.trim() || !!careNote.trim();
+  const sessionPhase: SessionPhase =
+    mode.type === "edit" && mode.session.status === "completed" ? "completed" : hasContent ? "draft" : "scheduled";
+  const flowStepIndex = sessionPhase === "completed" ? 2 : sessionPhase === "draft" ? 1 : 0;
 
   // "직전 루틴 불러오기" 대상 — 새 운동일지(draft)에서만, 실제 종목이 기록된 가장 최근 완료 회차.
   // 이미 넘겨받은 데이터로만 계산하므로 추가 조회 없이 바로 판단 가능
@@ -181,24 +200,22 @@ export function LiveRecordModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [modeKey, memberId]);
 
-  const save = async () => {
+  // "저장"과 "수업 완료"를 분리된 명시적 액션으로 — markCompleted가 true일 때만 completed로
+  // 전환 + 세션 차감까지 함께 처리하고, false면 내용만 그대로 저장해 작성 중(임시저장) 상태를
+  // 유지한 채 재진입해도 입력값이 이어진다. 이미 completed인 회차는 markCompleted 값과
+  // 무관하게 상태/차감을 건드리지 않아(아래 willComplete 계산) 중복 차감되지 않는다
+  const persistContent = async (markCompleted: boolean) => {
+    if (!draftDate) {
+      alert("날짜를 선택해 주세요");
+      return;
+    }
     setSaving(true);
 
     let sessionId: string;
 
     if (mode.type === "edit") {
-      if (!draftDate) {
-        alert("날짜를 선택해 주세요");
-        setSaving(false);
-        return;
-      }
-      // 아직 예정(scheduled) 상태인 회차를 실제 운동일지로 열어 저장하면, 그 자체가 "수업을
-      // 수행했다"는 확정이므로 이 시점에 completed로 전환 + 세션 차감까지 함께 처리한다.
-      // 단, 날짜가 아직 오늘보다 미래라면(트레이너가 미리 종목만 채워 넣는 "예정" 편집, 또는
-      // 날짜를 미래로 수정) 아직 수행 전이므로 completed로 넘기지 않고 scheduled를 그대로
-      // 유지한다 — 미래 날짜인데 종목만 수정해도 완료로 잘못 잡히던 문제의 근본 원인이었음.
-      // 이미 completed인 회차를 다시 저장할 때는 상태/차감을 건드리지 않아 중복 차감되지 않음
-      const shouldAutoComplete = mode.session.status !== "completed" && !isFutureSession;
+      const wasCompleted = mode.session.status === "completed";
+      const willComplete = markCompleted && !wasCompleted;
       const { error: sessionUpdateError } = await supabase.from("sessions").update({
         date: draftDate,
         title: title.trim() || null,
@@ -206,7 +223,7 @@ export function LiveRecordModal({
         feedback: feedback.trim() || null,
         private_note: privateNote.trim() || null,
         care_note: careNote.trim() || null,
-        ...(shouldAutoComplete ? { status: "completed" } : {}),
+        ...(willComplete ? { status: "completed" } : {}),
       }).eq("id", mode.session.id);
       if (sessionUpdateError) {
         console.error("[LiveRecordModal] sessions update failed:", sessionUpdateError);
@@ -220,7 +237,7 @@ export function LiveRecordModal({
       // 늘어나도 이미 진행한 만큼이 잔여에서 빠지지 않아 실제보다 잔여가 많아 보이게 됨.
       // 그래서 한도와 무관하게 실제 진행 횟수를 그대로 누적하고, 잔여 표시 쪽에서만
       // 0 미만이 되지 않게 막는다(calculateRemainingSessions와 동일한 원칙)
-      if (shouldAutoComplete) {
+      if (willComplete) {
         const { error: usedSessionsError } = await supabase
           .from("members").update({ used_sessions: memberUsedSessions + 1 }).eq("id", memberId);
         if (usedSessionsError) {
@@ -228,21 +245,14 @@ export function LiveRecordModal({
         }
       }
     } else {
-      if (!draftDate) {
-        alert("날짜를 선택해 주세요");
-        setSaving(false);
-        return;
-      }
-      // 날짜+시작 시간이 아직 지나지 않았으면(당일인데 시작 시간이 아직 안 된 경우 포함)
-      // 아직 진행되지 않은 "예정" 회차로 생성해 회원 앱 "다음 수업" 카드/운동일지 탭 예정
-      // 목록에 정확히 반영되게 함(완료 처리는 그날 출석 처리 때 별도로). 이미 지난 날짜·시간이면
-      // 지금 수행한 수업으로 보고 completed + 세션 차감
-      // "저장"을 누른 이 시점에만 회차를 실제로 생성 — 취소 시에는 아무 것도 생기지 않음
+      // "저장"을 누른 이 시점에만 회차를 실제로 생성 — 취소 시에는 아무 것도 생기지 않음.
+      // markCompleted가 false면 아직 수행 전인 "예정/작성 중" 회차로 남겨 재진입 시 이어서
+      // 작성할 수 있게 하고, "수업 완료"를 눌렀을 때만 completed + 세션 차감을 함께 처리한다
       const { data: newSession, error: sessionInsertError } = await supabase.from("sessions").insert({
         member_id: memberId,
         date: draftDate,
         time: time || null,
-        status: isFutureSession ? "scheduled" : "completed",
+        status: markCompleted ? "completed" : "scheduled",
         session_number: mode.nextSessionNumber,
         title: title.trim() || null,
         feedback: feedback.trim() || null,
@@ -256,9 +266,7 @@ export function LiveRecordModal({
         return;
       }
       sessionId = (newSession as Session).id;
-      // 미래 예정 회차는 아직 진행 전이므로 세션을 차감하지 않음. 한도 초과 여부와
-      // 무관하게 실제 진행 횟수를 그대로 누적(위 edit 분기와 같은 이유)
-      if (!isFutureSession) {
+      if (markCompleted) {
         const { error: usedSessionsError } = await supabase
           .from("members").update({ used_sessions: memberUsedSessions + 1 }).eq("id", memberId);
         if (usedSessionsError) {
@@ -289,6 +297,36 @@ export function LiveRecordModal({
     onClose();
   };
 
+  const handleSaveDraft = () => { void persistContent(false); };
+
+  const handleComplete = () => {
+    if (isFutureSession && !confirm("아직 시작 전인 수업인데 완료로 확정할까요?")) return;
+    void persistContent(true);
+  };
+
+  // 완료 취소 — 오작동 방지를 위해 확인 단계를 거친 뒤에만 completed → scheduled로
+  // 되돌리고, 차감됐던 세션 1회를 복구한다
+  const handleUncomplete = async () => {
+    if (mode.type !== "edit" || mode.session.status !== "completed") return;
+    if (!confirm("수업 완료를 취소할까요? 회원의 잔여 세션이 1회 복원됩니다.")) return;
+    setSaving(true);
+    const { error: statusError } = await supabase.from("sessions").update({ status: "scheduled" }).eq("id", mode.session.id);
+    if (statusError) {
+      console.error("[LiveRecordModal] sessions status revert failed:", statusError);
+      alert(`완료 취소에 실패했습니다.\n${statusError.message}`);
+      setSaving(false);
+      return;
+    }
+    const { error: usedSessionsError } = await supabase
+      .from("members").update({ used_sessions: Math.max(0, memberUsedSessions - 1) }).eq("id", memberId);
+    if (usedSessionsError) {
+      console.error("[LiveRecordModal] members.used_sessions revert failed:", usedSessionsError);
+    }
+    setSaving(false);
+    onSaved();
+    onClose();
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 flex flex-col md:items-center md:justify-center md:bg-black/85 md:backdrop-blur-sm"
@@ -297,26 +335,51 @@ export function LiveRecordModal({
       {/* 모바일: 100dvh 풀스크린 페이지 / md 이상: 중앙 정렬 카드 모달 */}
       <div className="relative w-full h-[100dvh] md:h-auto md:max-w-lg md:max-h-[92vh] bg-pt-3 anim-fade-slide flex flex-col rounded-none md:rounded-[24px] border-0 md:border md:border-white/[0.04]">
         {/* 헤더 — shrink-0, 라벨/타이틀/회차·날짜를 위계별로 분리, 항상 보임 */}
-        <div className="shrink-0 flex items-start justify-between gap-3 p-5 pb-3">
-          <div className="flex flex-col gap-1 min-w-0">
-            <p className="text-[11px] font-cond font-bold tracking-wider leading-none uppercase" style={{ color: isFutureSession ? "var(--info)" : "var(--ink-3)" }}>
-              {isFutureSession ? "예정 회차 작성" : mode.type === "edit" ? "운동일지 수정" : "새 운동일지"}
-            </p>
-            <h3 className="font-display text-2xl text-ink-0 tracking-wide leading-none truncate mt-0.5">
-              {memberName}
-            </h3>
-            <p className="font-cond text-xs tabular-nums text-ink-3 leading-none">
-              {headerSessionNumber}회차 · {headerDate.replace(/-/g, ".")}
-              {time ? ` · ${time}` : ""}
-              {isFutureSession && <span className="text-info"> · 예정</span>}
-            </p>
+        <div className="shrink-0 flex flex-col gap-3 p-5 pb-3">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex flex-col gap-1 min-w-0">
+              <p className="text-[11px] font-cond font-bold tracking-wider leading-none uppercase text-ink-3">
+                {mode.type === "edit" ? "운동일지" : "새 운동일지"}
+              </p>
+              <div className="flex items-center gap-2 mt-0.5">
+                <h3 className="font-display text-2xl text-ink-0 tracking-wide leading-none truncate">
+                  {memberName}
+                </h3>
+                <span
+                  className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-cond font-bold leading-none whitespace-nowrap"
+                  style={{ background: "rgba(255,255,255,0.08)", color: PHASE_META[sessionPhase].color }}
+                >
+                  {PHASE_META[sessionPhase].label}
+                </span>
+              </div>
+              <p className="font-cond text-xs tabular-nums text-ink-3 leading-none mt-0.5">
+                {headerSessionNumber}회차 · {headerDate.replace(/-/g, ".")}
+                {time ? ` · ${time}` : ""}
+              </p>
+            </div>
+            <button
+              onClick={onClose}
+              className="p-1.5 -m-1.5 text-ink-3 hover:text-ink-0 transition-colors shrink-0"
+            >
+              <X size={18} />
+            </button>
           </div>
-          <button
-            onClick={onClose}
-            className="p-1.5 -m-1.5 text-ink-3 hover:text-ink-0 transition-colors shrink-0"
-          >
-            <X size={18} />
-          </button>
+
+          {/* 경로 안내 — 프로그램 입력 → 저장(재진입 유지) → 수업 완료 1줄. 완료 후에도
+              모달을 열어 내용을 고칠 수 있다는 걸 보여주기 위해 완료 단계에서도 계속 표시 */}
+          <div className="flex items-center gap-1 flex-wrap">
+            {FLOW_STEPS.map((step, i) => (
+              <span key={step} className="flex items-center gap-1">
+                {i > 0 && <span className="text-[10px]" style={{ color: "var(--ink-4)" }}>→</span>}
+                <span
+                  className="text-[10px] font-cond font-bold leading-none"
+                  style={{ color: i === flowStepIndex ? "var(--ink-0)" : i < flowStepIndex ? "var(--ink-2)" : "var(--ink-4)" }}
+                >
+                  {step}
+                </span>
+              </span>
+            ))}
+          </div>
         </div>
 
         {/* 본문 — flex-1 overflow-y-auto로 스크롤, 헤더/하단 CTA는 고정. 하단 CTA와 겹치지 않게 여유 패딩 */}
@@ -421,15 +484,42 @@ export function LiveRecordModal({
             홈 인디케이터가 없는/작은 기기에서는 여백이 아예 사라지는 문제가 있었음) */}
         {!loading && (
           <div
-            className="shrink-0 px-5 pt-3"
+            className="shrink-0 px-5 pt-3 flex flex-col gap-2"
             style={{
               borderTop: "1px solid rgba(255,255,255,0.05)",
               paddingBottom: "calc(16px + env(safe-area-inset-bottom))",
             }}
           >
-            <button onClick={save} disabled={saving} className={modalCtaClass(saving, "w-full")}>
-              {saving ? "저장 중..." : isFutureSession ? "예정으로 저장" : "저장"}
-            </button>
+            {sessionPhase === "completed" ? (
+              <>
+                {/* 이미 완료된 회차 — "수정 저장"을 메인으로 둬 재확정 의도를 명확히 하고,
+                    완료 취소는 아래 별도 확인 단계(window.confirm)를 거치는 보조 동작으로 분리 */}
+                <button onClick={() => persistContent(true)} disabled={saving} className={modalCtaClass(saving, "w-full")}>
+                  {saving ? "저장 중..." : "수정 저장"}
+                </button>
+                <button
+                  onClick={handleUncomplete}
+                  disabled={saving}
+                  className="tap-haptic flex items-center justify-center gap-1.5 py-1 text-xs font-cond font-semibold text-ink-3 hover:text-ink-1 transition-colors disabled:opacity-40"
+                >
+                  <Undo2 size={13} />
+                  완료 취소
+                </button>
+              </>
+            ) : (
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  onClick={handleSaveDraft}
+                  disabled={saving}
+                  className={modalCancelClass("!bg-white/[0.08] text-white w-full")}
+                >
+                  {saving ? "저장 중..." : "저장"}
+                </button>
+                <button onClick={handleComplete} disabled={saving} className={modalCtaClass(saving, "w-full")}>
+                  {saving ? "처리 중..." : "수업 완료"}
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>

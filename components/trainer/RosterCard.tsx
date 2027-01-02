@@ -89,6 +89,11 @@ export function RosterCard({
         : "결석 처리하시겠습니까? 세션 1회가 차감됩니다.";
       if (!confirm(msg)) return;
     }
+    // 완료 취소(completed → scheduled)는 탭 한 번으로 잔여 세션이 바로 복구되는
+    // 되돌리기 동작이라 오작동 방지를 위해 한 번 더 확인한다
+    if (newStatus === "scheduled" && session.status === "completed") {
+      if (!confirm("수업 완료를 취소할까요? 회원의 잔여 세션이 1회 복원됩니다.")) return;
+    }
     const wasConsuming = isSessionConsumingQuota(session);
     const willConsume = isSessionConsumingQuota({ ...session, status: newStatus });
     setBusy(newStatus);
@@ -276,7 +281,7 @@ export function RosterCard({
         >
           <span>운동 프로그램</span>
           <span className="font-cond text-xs tabular-nums" style={{ color: recordCount > 0 ? "var(--volt)" : "var(--ink-3)" }}>
-            {recordCount > 0 ? `${recordCount}종목 · 기록 보기` : "기록 보기"}
+            {recordCount > 0 ? `${recordCount}종목 · 기록 보기` : "작성하기"}
           </span>
         </button>
 
