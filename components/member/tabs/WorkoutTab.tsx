@@ -3,7 +3,7 @@
 import { useState, useMemo, useEffect } from "react";
 import {
   Trophy, Loader2, Plus, Dumbbell,
-  ChevronDown, ChevronRight, ChevronLeft, Check, Zap, Clock,
+  ChevronDown, ChevronRight, ChevronLeft, Check, Clock,
   Search, AlertTriangle,
 } from "lucide-react";
 import { topExerciseNames, findExerciseOccurrences } from "@/lib/recordSearch";
@@ -12,7 +12,7 @@ import {
   type PersonalLog, type Session,
   type ExerciseRecord, type Member, type Homework, calcOneRM,
 } from "@/lib/types";
-import { getTodayISO } from "@/lib/utils";
+import { getTodayISO, parseHomeworkCategory } from "@/lib/utils";
 import { useTactilePress, type FeedbackTier } from "@/lib/tactileFeedback";
 import { computeTodayWorkoutState, isPendingWorkoutMemo, DURATION_LATER_LABEL } from "@/lib/todayWorkoutState";
 import { FEELING_CHOICES, PAIN_AREAS, parseMemo, type FeelingValue } from "@/lib/workoutMemo";
@@ -82,10 +82,18 @@ export function WorkoutTab({ member, sessions, recordsBySession, personalLogs, h
   }, [sessions]);
 
   /* 이번 주에 등록된 활성 주간 숙제 목록 — 간편 기록 카드의 "주간 숙제" 칩에 연동 */
+  /* 간편 기록 카드에서는 "운동"으로 바로 옮길 수 있는 미션만 보여준다 —
+     식단/영양·생활습관 카테고리는 운동 기록 체크리스트와 성격이 달라 제외 */
   const weeklyMissionItems = useMemo(() => {
     if (homework.length === 0) return [];
     const latestWeek = homework[0].week_start;
-    return homework.filter((h) => h.week_start === latestWeek).map((h) => h.content);
+    return homework
+      .filter((h) => h.week_start === latestWeek)
+      .filter((h) => {
+        const { category } = parseHomeworkCategory(h.content);
+        return category === "운동" || category === "근이완/스트레칭";
+      })
+      .map((h) => h.content);
   }, [homework]);
 
   /* 기간 필터 시작일 */
@@ -562,7 +570,7 @@ function QuickChip({
         size === "sm" ? "py-1.5 px-3 text-[13px]" : "px-3.5 py-2.5 text-sm"
       } ${mono ? "tabular-nums" : ""} ${
         active
-          ? "bg-[#D3FF52]/12 border-[#D3FF52]/35 text-[var(--volt)]"
+          ? "bg-[#2FD172]/12 border-[#2FD172]/35 text-[#2FD172]"
           : "bg-[#1E1E1E] border-white/10 text-ink-3"
       }`}
       style={tactileStyle}
@@ -601,15 +609,6 @@ function QuickLogCard({
       rows.find((r) => r.exercise_name === "출석" && !r.memo) ??
       rows.find((r) => isPendingWorkoutMemo(r.memo)) ??
       null
-    );
-  }, [personalLogs, today]);
-
-  /* 직전 완료 기록(오늘이 아닌 가장 최근의 완전히 끝난 기록) — Step2 원탭 재사용 버튼용 */
-  const lastCompletedLog = useMemo(() => {
-    return (
-      [...personalLogs]
-        .filter((l) => l.log_date !== today && l.exercise_name !== "출석" && !isPendingWorkoutMemo(l.memo))
-        .sort((a, b) => b.log_date.localeCompare(a.log_date))[0] ?? null
     );
   }, [personalLogs, today]);
 
@@ -706,23 +705,6 @@ function QuickLogCard({
   const handleDuration = (duration: string) => finalizeLog(duration);
   const handleSkipDuration = () => finalizeLog(DURATION_LATER_LABEL);
 
-  /* Step 2 원탭 재사용 — 직전 완료 기록의 종류·부위·시간·느낌·불편 부위를 그대로 복사해 즉시 저장·완료 */
-  const handleRepeatLast = async () => {
-    if (!logId || !lastCompletedLog) return;
-    setDirection(1);
-    setSaving(true);
-    const repeatSummary = lastCompletedLog.workout_memo || lastCompletedLog.exercise_name;
-    const repeatMemo = lastCompletedLog.memo || "";
-    await supabase
-      .from("personal_logs")
-      .update({ exercise_name: repeatSummary, workout_memo: repeatSummary, memo: repeatMemo })
-      .eq("id", logId);
-    setSaving(false);
-    setSummary(`${repeatSummary}${repeatMemo ? ` · ${repeatMemo}` : ""}`);
-    setStep("done");
-    onUpdate();
-  };
-
   /* 바로 직전 단계로 한 단계씩 복귀 (Step3→Step2, Step2→출석 완료 확인 카드) — 로컬 상태만 변경,
      저장된 데이터는 유지 */
   const handleBack = () => {
@@ -758,13 +740,13 @@ function QuickLogCard({
     const displaySummary = summary ?? todayState.summaryText ?? null;
     return (
       <StepMotionContainer stepKey="done" direction={direction}>
-        <div className="pt-card flex flex-col gap-3" style={{ padding: 20 }}>
+        <div className="flex flex-col gap-3 rounded-2xl border border-white/[0.08]" style={{ background: "#1C1C1F", padding: 20 }}>
           <div className="flex items-center gap-2">
             <span
               className="w-6 h-6 rounded-full flex items-center justify-center shrink-0"
-              style={{ background: "rgba(211,255,82,0.12)" }}
+              style={{ background: "rgba(47,209,114,0.14)" }}
             >
-              <Check size={14} className="text-volt" strokeWidth={3} />
+              <Check size={14} style={{ color: "#2FD172" }} strokeWidth={3} />
             </span>
             <span className="text-sm font-cond font-bold text-ink-0">오늘 운동 기록 완료</span>
           </div>
@@ -774,8 +756,8 @@ function QuickLogCard({
 
           {weekCount > 0 && (
             <div className="flex items-center gap-1.5 flex-wrap">
-              <Trophy size={12} className="text-volt shrink-0" />
-              <span className="text-[11px] font-cond font-bold text-volt leading-none">
+              <Trophy size={12} style={{ color: "#2FD172" }} className="shrink-0" />
+              <span className="text-[11px] font-cond font-bold leading-none" style={{ color: "#2FD172" }}>
                 이번 주 {weekCount}번째 운동 완료!
               </span>
               <span className="text-[10px] font-cond text-ink-4 tabular-nums leading-none">
@@ -788,7 +770,7 @@ function QuickLogCard({
             <PressableButton
               onClick={handleAddMore}
               tier="cta"
-              className="flex-1 rounded-xl flex items-center justify-center gap-1.5 font-cond font-bold text-xs bg-[#D3FF52]/08 border border-[#D3FF52]/20 text-[var(--volt)]"
+              className="flex-1 rounded-xl flex items-center justify-center gap-1.5 font-cond font-bold text-xs bg-white/[0.06] border border-white/10 text-ink-1"
               style={{ height: 44 }}
             >
               <Plus size={13} strokeWidth={3} />
@@ -797,7 +779,7 @@ function QuickLogCard({
             <PressableButton
               onClick={onOpenDetail}
               tier="cta"
-              className="flex-1 rounded-xl flex items-center justify-center gap-1.5 font-cond font-bold text-xs bg-[#D3FF52]/08 border border-[#D3FF52]/20 text-[var(--volt)]"
+              className="flex-1 rounded-xl flex items-center justify-center gap-1.5 font-cond font-bold text-xs bg-white/[0.06] border border-white/10 text-ink-1"
               style={{ height: 44 }}
             >
               <Dumbbell size={13} />
@@ -821,7 +803,7 @@ function QuickLogCard({
       {/* 우측 상단 아주 은은한 포인트 광원 — Step1~3 공통 표면 디테일 */}
       <div
         className="absolute inset-0 pointer-events-none"
-        style={{ background: "radial-gradient(circle at top right, rgba(211,255,82,0.04) 0%, transparent 55%)" }}
+        style={{ background: "radial-gradient(circle at top right, rgba(47,209,114,0.04) 0%, transparent 55%)" }}
       />
 
       {/* 상단 바 — 이전 단계(Step1·출석 완료 확인 카드에서는 미표시) */}
@@ -873,9 +855,9 @@ function QuickLogCard({
             <div className="flex items-center gap-2">
               <span
                 className="w-6 h-6 rounded-full flex items-center justify-center shrink-0"
-                style={{ background: "rgba(211,255,82,0.12)" }}
+                style={{ background: "rgba(47,209,114,0.14)" }}
               >
-                <Check size={14} className="text-volt" strokeWidth={3} />
+                <Check size={14} style={{ color: "#2FD172" }} strokeWidth={3} />
               </span>
               <span className="text-sm font-cond font-bold text-ink-0">오늘 출석 완료</span>
             </div>
@@ -884,7 +866,8 @@ function QuickLogCard({
             </p>
             <PressableButton
               onClick={handleProceedToCategory}
-              className="w-full h-12 rounded-xl flex items-center justify-center px-5 font-cond font-bold text-sm bg-gradient-to-b from-[#D3FF52]/20 to-[#D3FF52]/07 border border-[#D3FF52]/35 text-[var(--volt)] shadow-[inset_0_1px_0_rgba(255,255,255,0.15)] relative"
+              className={modalCtaClass(false, "w-full px-5 relative")}
+              style={{ height: 48, boxShadow: "0 8px 24px rgba(22,156,83,0.28), inset 0 1px 0 rgba(255,255,255,0.22)" }}
             >
               {(pressed) => (
                 <>
@@ -905,38 +888,11 @@ function QuickLogCard({
           <div className="flex flex-col gap-3 relative">
             <span
               className="inline-flex items-center gap-1 self-start px-2 py-1 rounded-full text-[10px] font-cond font-bold tracking-wide leading-none"
-              style={{ background: "rgba(211,255,82,0.1)", color: "var(--volt)", border: "1px solid rgba(211,255,82,0.25)" }}
+              style={{ background: "rgba(47,209,114,0.12)", color: "#2FD172", border: "1px solid rgba(47,209,114,0.3)" }}
             >
               <Check size={10} strokeWidth={3} />
               출석 완료
             </span>
-
-            {lastCompletedLog && (
-              <>
-                <PressableButton
-                  onClick={handleRepeatLast}
-                  disabled={saving}
-                  tier="complete"
-                  className="w-full rounded-xl flex items-center gap-2.5 px-4 py-3 bg-gradient-to-b from-[#D3FF52]/20 to-[#D3FF52]/07 border border-[#D3FF52]/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.15)] relative text-left"
-                >
-                  <Zap size={16} className="shrink-0" style={{ color: "var(--volt)" }} strokeWidth={2.5} />
-                  <span className="flex flex-col gap-0.5 min-w-0">
-                    <span className="font-cond font-bold text-sm" style={{ color: "var(--volt)" }}>
-                      지난번처럼 바로 기록
-                    </span>
-                    <span className="text-[11px] font-cond text-ink-3 truncate">
-                      {lastCompletedLog.workout_memo || lastCompletedLog.exercise_name}
-                      {lastCompletedLog.memo ? ` · ${lastCompletedLog.memo}` : ""}
-                    </span>
-                  </span>
-                </PressableButton>
-                <div className="flex items-center gap-2">
-                  <div className="flex-1 h-px" style={{ background: "rgba(255,255,255,0.08)" }} />
-                  <span className="text-[10px] font-cond text-ink-4">또는 직접 선택</span>
-                  <div className="flex-1 h-px" style={{ background: "rgba(255,255,255,0.08)" }} />
-                </div>
-              </>
-            )}
 
             <p className="font-bold text-ink-0 leading-snug" style={{ fontSize: 17 }}>
               어떤 운동을 하시나요?
@@ -1047,11 +1003,12 @@ function QuickLogCard({
                 setStep("duration");
               }}
               disabled={categories.length === 0}
-              className={`w-full h-12 rounded-xl flex items-center justify-center px-5 font-cond font-bold text-sm mt-1 relative ${
+              className={
                 categories.length > 0
-                  ? "bg-gradient-to-b from-[#D3FF52]/20 to-[#D3FF52]/07 border border-[#D3FF52]/35 text-[var(--volt)] shadow-[inset_0_1px_0_rgba(255,255,255,0.15)]"
-                  : "bg-white/[0.04] border border-white/10 text-white/35"
-              }`}
+                  ? modalCtaClass(false, "w-full px-5 mt-1 relative")
+                  : "w-full h-12 rounded-xl flex items-center justify-center px-5 font-cond font-bold text-sm mt-1 relative bg-white/[0.04] border border-white/10 text-white/35"
+              }
+              style={categories.length > 0 ? { height: 48, boxShadow: "0 8px 24px rgba(22,156,83,0.28), inset 0 1px 0 rgba(255,255,255,0.22)" } : undefined}
             >
               {(pressed) => (
                 <>
