@@ -154,9 +154,8 @@ export default function MemberDashboard() {
     <main className="min-h-screen bg-pt-0">
       <div className="pt-container with-bottom-nav">
         <PageHeader
-          greeting="WELCOME"
           name={`${member.name}님`}
-          rightInfo={`${member.total_sessions}회 등록`}
+          greeting="오늘도 힘내볼까요?"
         />
 
         <div className="mt-8">
@@ -166,6 +165,7 @@ export default function MemberDashboard() {
               sessions={sessions}
               recordsBySession={recordsBySession}
               personalLogs={personalLogs}
+              homework={homework}
               onUpdate={refresh}
             />
           )}
