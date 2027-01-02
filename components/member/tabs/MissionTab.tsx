@@ -53,12 +53,9 @@ export function MissionTab({ homework, sessions, onUpdate }: Props) {
   };
 
   return (
-    <div className="anim-tab-slide flex flex-col gap-8 px-6 pt-2 pb-36">
+    <div className="anim-tab-slide flex flex-col gap-8 px-5 pt-2 pb-36">
       {/* ─── 헤더 ─── */}
-      <TabHeader
-        title="WEEKLY MISSION"
-        subtitle="꾸준한 작은 습관이 큰 변화를 만듭니다"
-      />
+      <TabHeader label="미션" title="이번 주 미션" />
 
       {/* ─── 이번 주 미션 요약 (결론 우선) ─── */}
       <div className="pt-card flex flex-col gap-3" style={{ padding: 20 }}>

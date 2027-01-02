@@ -9,6 +9,7 @@ import { getTodayISO, getWeekStartISO, addDaysISO, parseHomeworkCategory } from 
 import { getNextUpcomingMemberSession, type MemberSessionRecord } from "@/lib/memberSession";
 import { buildSessionNumberMap } from "@/lib/sessionStatus";
 import { modalCancelClass } from "@/lib/uiPresets";
+import { TabHeader } from "@/components/member/TabHeader";
 import { SmartCalendar } from "@/components/member/SmartCalendar";
 import { PersonalWorkoutModal } from "@/components/shared/PersonalWorkoutModal";
 
@@ -187,12 +188,7 @@ export function HomeTab({ member, sessions, recordsBySession, personalLogs, home
   return (
     <div className="anim-tab-slide flex flex-col gap-7 px-5 pt-2 pb-36">
       {/* ─── 1. 대시보드 / 오늘의 현황 ─── */}
-      <header className="flex flex-col gap-1 px-1">
-        <p className="font-cond text-neutral-400 text-xs leading-none">대시보드</p>
-        <h1 className="font-display text-ink-0" style={{ fontSize: "clamp(26px, 7vw, 32px)", letterSpacing: "-0.02em" }}>
-          오늘의 현황
-        </h1>
-      </header>
+      <TabHeader label="대시보드" title="오늘의 현황" />
 
       {/* ─── 2. PT 수업 잔여 회차 카드 ─── */}
       <section

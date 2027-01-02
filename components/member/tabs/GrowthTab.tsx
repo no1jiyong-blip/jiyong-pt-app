@@ -199,7 +199,7 @@ export function GrowthTab({
     <div className="anim-tab-slide flex flex-col gap-7 pt-2 pb-36">
       {/* 헤더 */}
       <div className="px-5">
-        <TabHeader title="GROWTH REPORT" subtitle="데이터로 증명되는 당신의 발전" />
+        <TabHeader label="성장 리포트" title="나의 성장 현황" />
       </div>
 
       {/* 서브탭 세그먼트 컨트롤 */}

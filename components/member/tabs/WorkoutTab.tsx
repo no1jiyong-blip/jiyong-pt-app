@@ -237,7 +237,7 @@ export function WorkoutTab({ member, sessions, recordsBySession, personalLogs, h
         </div>
       )}
 
-      <TabHeader title="WORKOUT LOG" subtitle="오늘의 운동과 개인 운동 일지를 관리하세요" />
+      <TabHeader label="운동일지" title="개인 운동 일지" />
 
       {/* ─── 개인 운동 일지 ─── */}
       <section className="flex flex-col gap-3">
