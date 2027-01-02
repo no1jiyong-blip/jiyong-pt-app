@@ -127,7 +127,7 @@ export default function MemberDashboard() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-pt-0 pt-container px-4 pt-6 pb-10 flex flex-col gap-4">
+      <div className="min-h-screen bg-[#121214] pt-container px-4 pt-6 pb-10 flex flex-col gap-4">
         <TopProgressBar />
         <div className="grid grid-cols-3 gap-2.5">
           <SkeletonCard height={76} />
@@ -142,7 +142,7 @@ export default function MemberDashboard() {
 
   if (!member) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-pt-0 px-6">
+      <div className="min-h-screen flex items-center justify-center bg-[#121214] px-6">
         <p className="text-ink-2 font-cond text-center">
           회원 정보를 불러올 수 없습니다
         </p>
@@ -151,7 +151,7 @@ export default function MemberDashboard() {
   }
 
   return (
-    <main className="min-h-screen bg-pt-0">
+    <main className="min-h-screen bg-[#121214]">
       <div className="pt-container with-bottom-nav">
         <PageHeader
           name={`${member.name}님`}

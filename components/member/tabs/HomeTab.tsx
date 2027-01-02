@@ -1,12 +1,13 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { AlertTriangle, Check, ChevronRight, Sparkles } from "lucide-react";
+import { AlertTriangle, Check, ChevronRight, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import type { Member, Session, ExerciseRecord, PersonalLog, Homework } from "@/lib/types";
 import { calcOneRM } from "@/lib/types";
 import { getTodayISO, getWeekStartISO, addDaysISO, parseHomeworkCategory } from "@/lib/utils";
-import { getNextUpcomingMemberSession } from "@/lib/memberSession";
+import { getNextUpcomingMemberSession, type MemberSessionRecord } from "@/lib/memberSession";
+import { modalCancelClass } from "@/lib/uiPresets";
 import { SmartCalendar } from "@/components/member/SmartCalendar";
 import { PersonalWorkoutModal } from "@/components/shared/PersonalWorkoutModal";
 
@@ -40,11 +41,92 @@ function formatRelativeDayTime(dateISO: string, time: string | null, todayISO: s
   return `${dayLabel} ${period} ${h12}:${String(m).padStart(2, "0")}`;
 }
 
+/* 같은 종목이 여러 세트로 기록된 경우 "60kg 12회 · 80kg 10회"처럼,
+   한 건뿐이면 "40kg 12회 · 4세트"처럼 묶어서 보여준다(트레이너 화면과 동일한 규칙) */
+function groupRecordsForDisplay(records: ExerciseRecord[]): { name: string; line: string }[] {
+  const order: string[] = [];
+  const byName = new Map<string, ExerciseRecord[]>();
+  records.forEach((r) => {
+    if (!byName.has(r.exercise_name)) { byName.set(r.exercise_name, []); order.push(r.exercise_name); }
+    byName.get(r.exercise_name)!.push(r);
+  });
+  return order.map((name) => {
+    const recs = byName.get(name)!;
+    const weightReps = (r: ExerciseRecord) => {
+      const parts: string[] = [];
+      if (r.weight != null) parts.push(`${r.weight}kg`);
+      if (r.reps != null) parts.push(`${r.reps}회`);
+      return parts.join(" ");
+    };
+    if (recs.length === 1) {
+      const r = recs[0];
+      const base = weightReps(r);
+      const line = r.sets != null ? (base ? `${base} · ${r.sets}세트` : `${r.sets}세트`) : base;
+      return { name, line };
+    }
+    return { name, line: recs.map(weightReps).filter(Boolean).join(" · ") };
+  });
+}
+
+/* "스케줄 확인" 클릭 시 여는 다음 수업 운동 프로그램 상세 모달 — 트레이너가
+   미리 입력해 둔 해당 회차 종목(exercise_records)을 보여주고, 아직 아무 것도
+   입력되지 않았으면 안내 문구만 보여준다 */
+function NextSessionProgramModal({
+  session, records, sessionLabel, onClose,
+}: {
+  session: MemberSessionRecord;
+  records: ExerciseRecord[];
+  sessionLabel: string;
+  onClose: () => void;
+}) {
+  const grouped = useMemo(() => groupRecordsForDisplay(records), [records]);
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      style={{ background: "rgba(0,0,0,0.7)", backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)" }}
+      onClick={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <div className="w-full max-w-md rounded-3xl p-6 flex flex-col gap-5 anim-fade-slide" style={{ background: "#1C1C1F", border: "1px solid rgba(255,255,255,0.08)" }}>
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex flex-col gap-1">
+            <h3 className="font-display text-xl text-ink-0 tracking-wide leading-none">다음 수업 운동 프로그램</h3>
+            <p className="text-sm font-cond tabular-nums text-neutral-300 leading-none">
+              {sessionLabel}
+              {session.session_number ? ` · PT ${session.session_number}회차` : ""}
+            </p>
+          </div>
+          <button type="button" onClick={onClose} className="tap-haptic shrink-0 text-ink-3 hover:text-ink-0">
+            <X size={20} />
+          </button>
+        </div>
+
+        {grouped.length > 0 ? (
+          <div className="flex flex-col gap-2">
+            {grouped.map((g) => (
+              <div key={g.name} className="rounded-xl px-3.5 py-3 flex items-center justify-between gap-3" style={{ background: "rgba(255,255,255,0.04)" }}>
+                <span className="text-sm font-cond font-bold text-ink-0">{g.name}</span>
+                <span className="text-xs font-cond tabular-nums text-neutral-300 shrink-0">{g.line}</span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="text-sm font-cond text-neutral-400 py-2">예정된 운동 프로그램이 아직 등록되지 않았어요</p>
+        )}
+
+        <button type="button" onClick={onClose} className={modalCancelClass("w-full")}>
+          닫기
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function HomeTab({ member, sessions, recordsBySession, personalLogs, homework, onUpdate }: Props) {
   const today = getTodayISO();
   // 렌더마다 새로 읽어서 "당일 수업 시작 시각이 지났는지"가 항상 최신 시각 기준으로 반영되게 함
   const now = new Date();
   const [pastLogDate, setPastLogDate] = useState<string | null>(null);
+  const [showProgramModal, setShowProgramModal] = useState(false);
   const [missionItems, setMissionItems] = useState(homework);
 
   /* PB 맵 — 과거 날짜 개인 운동 기록 모달의 PB 판정용 */
@@ -96,7 +178,7 @@ export function HomeTab({ member, sessions, recordsBySession, personalLogs, home
     <div className="anim-tab-slide flex flex-col gap-7 px-5 pt-2 pb-36">
       {/* ─── 1. 대시보드 / 오늘의 현황 ─── */}
       <header className="flex flex-col gap-1 px-1">
-        <p className="font-cond text-ink-3 text-xs leading-none">대시보드</p>
+        <p className="font-cond text-neutral-400 text-xs leading-none">대시보드</p>
         <h1 className="font-display text-ink-0" style={{ fontSize: "clamp(26px, 7vw, 32px)", letterSpacing: "-0.02em" }}>
           오늘의 현황
         </h1>
@@ -104,10 +186,10 @@ export function HomeTab({ member, sessions, recordsBySession, personalLogs, home
 
       {/* ─── 2. PT 수업 잔여 회차 카드 ─── */}
       <section
-        className="flex flex-col gap-3 rounded-2xl"
-        style={{ background: "rgba(255,255,255,0.04)", padding: 20 }}
+        className="flex flex-col gap-3 rounded-2xl border border-white/[0.08]"
+        style={{ background: "#1C1C1F", padding: 20 }}
       >
-        <p className="text-xs font-cond text-ink-3 leading-none">PT 수업 잔여 회차</p>
+        <p className="text-xs font-cond text-neutral-400 leading-none">PT 수업 잔여 회차</p>
         <div className="flex items-baseline justify-between gap-3">
           <p className="font-extrabold text-ink-0 leading-none" style={{ fontSize: 28 }}>
             {remaining}회 <span className="text-base font-cond font-semibold text-ink-2">남음</span>
@@ -116,7 +198,7 @@ export function HomeTab({ member, sessions, recordsBySession, personalLogs, home
             {progressPct}%
           </p>
         </div>
-        <p className="text-xs font-cond text-ink-3 leading-none">
+        <p className="text-xs font-cond text-neutral-400 leading-none">
           전체 {total}회 중 {used}회 진행
         </p>
         <div className="progress-track" style={{ height: 8, background: "var(--pt-5)" }}>
@@ -158,7 +240,7 @@ export function HomeTab({ member, sessions, recordsBySession, personalLogs, home
       )}
 
       {/* ─── 3. 이번 주 미션 (요약 체크리스트) ─── */}
-      <section className="flex flex-col gap-3 rounded-2xl" style={{ background: "rgba(255,255,255,0.04)", padding: 20 }}>
+      <section className="flex flex-col gap-3 rounded-2xl border border-white/[0.08]" style={{ background: "#1C1C1F", padding: 20 }}>
         <div className="flex items-center justify-between gap-3">
           <p className="text-sm font-cond font-bold text-ink-0 leading-none">이번 주 미션</p>
           <span className="text-xs font-cond font-bold text-ink-2 tabular-nums leading-none">
@@ -167,7 +249,7 @@ export function HomeTab({ member, sessions, recordsBySession, personalLogs, home
         </div>
 
         {currentMissionItems.length === 0 ? (
-          <p className="text-ink-4 font-cond text-xs py-1">이번 주 등록된 미션이 없어요</p>
+          <p className="text-neutral-400 font-cond text-xs py-1">이번 주 등록된 미션이 없어요</p>
         ) : (
           <div className="flex flex-col gap-2">
             {currentMissionItems.map((hw) => {
@@ -204,31 +286,40 @@ export function HomeTab({ member, sessions, recordsBySession, personalLogs, home
       </section>
 
       {/* ─── 4. 다음 수업 일정 (요약 카드) ─── */}
-      <section className="flex flex-col gap-2 rounded-2xl" style={{ background: "rgba(255,255,255,0.04)", padding: 20 }}>
-        <p className="text-xs font-cond text-ink-3 leading-none">다음 수업 일정</p>
+      <section className="flex flex-col gap-2 rounded-2xl border border-white/[0.08]" style={{ background: "#1C1C1F", padding: 20 }}>
+        <p className="text-xs font-cond text-neutral-400 leading-none">다음 수업 일정</p>
         {nextSession ? (
           <>
             <div className="flex items-center justify-between gap-3">
               <p className="text-base font-cond font-bold text-ink-0 tabular-nums leading-none">
                 {nextSessionLabel}
               </p>
-              <a
-                href="#attendance-calendar"
+              <button
+                type="button"
+                onClick={() => setShowProgramModal(true)}
                 className="tap-haptic flex items-center gap-1 text-xs font-cond font-bold text-ink-2 shrink-0"
               >
-                <Sparkles size={13} style={{ color: "#2FD172" }} />
                 스케줄 확인
                 <ChevronRight size={13} />
-              </a>
+              </button>
             </div>
-            <p className="text-xs font-cond text-ink-3 leading-none">
+            <p className="text-xs font-cond text-neutral-300 leading-none">
               트레이너: 신지용{nextSession.session_number ? ` · PT ${nextSession.session_number}회차` : ""}
             </p>
           </>
         ) : (
-          <p className="text-sm font-cond text-ink-3 py-1">아직 다음 수업 일정이 등록되지 않았어요</p>
+          <p className="text-sm font-cond text-neutral-400 py-1">아직 다음 수업 일정이 등록되지 않았어요</p>
         )}
       </section>
+
+      {showProgramModal && nextSession && (
+        <NextSessionProgramModal
+          session={nextSession}
+          records={recordsBySession[nextSession.id] ?? []}
+          sessionLabel={nextSessionLabel ?? ""}
+          onClose={() => setShowProgramModal(false)}
+        />
+      )}
 
       {/* ─── 5. 캘린더 ─── */}
       <section id="attendance-calendar" className="flex flex-col gap-4 scroll-mt-6">
