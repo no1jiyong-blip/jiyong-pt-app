@@ -188,7 +188,7 @@ export function HomeTab({ member, sessions, recordsBySession, personalLogs, home
   return (
     <div className="anim-tab-slide flex flex-col gap-7 px-5 pt-2 pb-36">
       {/* ─── 1. 대시보드 / 오늘의 현황 ─── */}
-      <TabHeader label="대시보드" title="오늘의 현황" />
+      <TabHeader title="오늘의 현황" />
 
       {/* ─── 2. PT 수업 잔여 회차 카드 ─── */}
       <section
@@ -310,7 +310,7 @@ export function HomeTab({ member, sessions, recordsBySession, personalLogs, home
               </button>
             </div>
             <p className="text-xs font-cond text-neutral-400 leading-none">
-              트레이너: 신지용{nextSessionNumber ? ` · PT ${nextSessionNumber}회차` : ""}
+              신지용 트레이너{nextSessionNumber ? ` · PT ${nextSessionNumber}회차` : ""}
             </p>
           </>
         ) : (

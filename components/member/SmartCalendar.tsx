@@ -24,12 +24,6 @@ interface AttendanceRecord {
   title: string;
 }
 
-/* "스쿼트 3세트 · 케틀벨 풀기 4세트"처럼 종목명 + 세트 수만 간단히 이어붙인
-   한 줄 요약 — 선택 날짜 카드 전용(상세 수치는 "상세 보기"에서 확인) */
-function summarizeRecords(records: ExerciseRecord[]): string {
-  return records.map((r) => `${r.exercise_name} ${r.sets ?? 0}세트`).join(" · ");
-}
-
 /* 개인 운동 완료 도트 — 수업 완료(에메랄드)와 셀 하단에서 바로 구분되도록
    세이지/그레이 톤 하나만 쓴다(components/member/tabs/HomeTab.tsx 상단 범례와 동일 색) */
 const PERSONAL_DOT_COLOR = "#8A9A8A";
@@ -221,7 +215,11 @@ export function SmartCalendar({ sessions, recordsBySession, personalLogs, onRequ
               <div className="flex items-center justify-between gap-2">
                 <span className="flex items-center gap-1.5 text-xs font-cond font-semibold text-neutral-400 leading-none tabular-nums">
                   {formatKoreanDate(selectedDate)}
-                  {selectedSessionNumber ? ` · PT ${selectedSessionNumber}회차` : ""}
+                  {selectedSessionNumber
+                    ? ` · PT ${selectedSessionNumber}회차`
+                    : selectedPersonalLogs.length > 0
+                    ? " · 개인운동"
+                    : ""}
                   {isSelectedScheduled && (
                     <span
                       className="text-[10px] font-cond font-bold px-1.5 py-0.5 rounded-full leading-none"
@@ -240,20 +238,9 @@ export function SmartCalendar({ sessions, recordsBySession, personalLogs, onRequ
                   <ChevronRight size={12} />
                 </button>
               </div>
-              {selectedSession?.title && (
-                <p className="text-sm font-cond font-bold text-ink-0 leading-snug">{selectedSession.title}</p>
-              )}
-              {selectedRecords.length > 0 && (
-                <p className="text-xs font-cond text-neutral-300 tabular-nums leading-relaxed">
-                  {summarizeRecords(selectedRecords)}
-                </p>
-              )}
-              {selectedPersonalLogs.length > 0 && (
-                <p className="text-xs font-cond text-neutral-300 leading-relaxed">
-                  <span className="font-bold" style={{ color: "#169C53" }}>개인운동</span>{" "}
-                  · {selectedPersonalLogs.map((l) => l.workout_memo || l.exercise_name).join(" · ")}
-                </p>
-              )}
+              <p className="text-sm font-cond font-bold text-ink-0 leading-snug">
+                {selectedSession ? selectedSession.title || "PT 수업" : "개인 운동"}
+              </p>
             </>
           ) : (
             <div className="flex items-center justify-between gap-3">

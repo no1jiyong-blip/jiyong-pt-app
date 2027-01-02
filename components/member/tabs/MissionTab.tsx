@@ -55,7 +55,7 @@ export function MissionTab({ homework, sessions, onUpdate }: Props) {
   return (
     <div className="anim-tab-slide flex flex-col gap-8 px-5 pt-2 pb-36">
       {/* ─── 헤더 ─── */}
-      <TabHeader label="숙제" title="이번 주 숙제" />
+      <TabHeader title="이번 주 숙제" />
 
       {/* ─── 이번 주 숙제 요약 (결론 우선) ─── */}
       <div className="pt-card flex flex-col gap-3" style={{ padding: 20 }}>
