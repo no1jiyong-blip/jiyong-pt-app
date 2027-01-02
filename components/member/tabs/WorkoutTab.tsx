@@ -6,13 +6,13 @@ import {
   ChevronDown, ChevronRight, ChevronLeft, Check, Clock,
   Search, AlertTriangle,
 } from "lucide-react";
-import { topExerciseNames, findExerciseOccurrences } from "@/lib/recordSearch";
+import { findExerciseOccurrences } from "@/lib/recordSearch";
 import { supabase } from "@/lib/supabase";
 import {
   type PersonalLog, type Session,
   type ExerciseRecord, type Member, type Homework, calcOneRM,
 } from "@/lib/types";
-import { getTodayISO, parseHomeworkCategory } from "@/lib/utils";
+import { getTodayISO, getWeekStartISO, parseHomeworkCategory } from "@/lib/utils";
 import { useTactilePress, type FeedbackTier } from "@/lib/tactileFeedback";
 import { computeTodayWorkoutState, isPendingWorkoutMemo, DURATION_LATER_LABEL } from "@/lib/todayWorkoutState";
 import { FEELING_CHOICES, PAIN_AREAS, parseMemo, type FeelingValue } from "@/lib/workoutMemo";
@@ -96,19 +96,18 @@ export function WorkoutTab({ member, sessions, recordsBySession, personalLogs, h
       .map((h) => h.content);
   }, [homework]);
 
-  /* 기간 필터 시작일 */
+  /* 기간 필터 시작일 — KST 기준 월요일 시작 주간(getWeekStartISO, lib/utils에서 이미
+     .toISOString() UTC 변환 버그를 고친 공용 함수)과 1일 시작 월간(getTodayISO 기준) */
   const periodStart = useMemo(() => {
-    const now = new Date();
-    if (periodFilter === "week") {
-      const dow = now.getDay();
-      const d = new Date(now);
-      d.setDate(now.getDate() - (dow === 0 ? 6 : dow - 1));
-      return d.toISOString().slice(0, 10);
-    }
-    if (periodFilter === "month")
-      return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
+    if (periodFilter === "week") return getWeekStartISO();
+    if (periodFilter === "month") return `${getTodayISO().slice(0, 7)}-01`;
     return null;
   }, [periodFilter]);
+
+  // 우측 상단 요약 뱃지(총 누적·이번 달·이번 주)용 기준 날짜 — 위 periodStart와 달리
+  // histFilter/periodFilter/issueOnly 등 현재 선택된 필터와 무관하게 항상 고정된 값
+  const weekStartKST = getWeekStartISO();
+  const monthStartKST = `${getTodayISO().slice(0, 7)}-01`;
 
   /* ─── 통합 히스토리 ─── */
   interface HItem {
@@ -123,14 +122,13 @@ export function WorkoutTab({ member, sessions, recordsBySession, personalLogs, h
     hasIssue: boolean;
   }
 
-  const history: HItem[] = useMemo(() => {
+  // 필터(기간·구분·불편만)와 무관한 전체 히스토리 원본 — 우측 상단 요약 뱃지(총 누적·
+  // 이번 달·이번 주)는 항상 이 원본을 기준으로 집계하고, 실제 리스트 표시는 아래
+  // history에서 이 원본에 현재 선택된 필터를 적용해 파생시킨다
+  const allHistoryItems: HItem[] = useMemo(() => {
     const items: HItem[] = [];
 
-    sessions.filter(s => {
-      if (s.status !== "completed") return false;
-      if (periodStart && s.date < periodStart) return false;
-      return true;
-    }).forEach(s => {
+    sessions.filter(s => s.status === "completed").forEach(s => {
       const recs = recordsBySession[s.id] ?? [];
       // 트레이너가 운동일지 작성 시 입력하는 "공개 피드백"은 세션 단위(sessions.feedback)로
       // 저장된다 — 종목별 exercise_records.feedback은 트레이너 전용(회원 비노출) 필드라서
@@ -153,11 +151,10 @@ export function WorkoutTab({ member, sessions, recordsBySession, personalLogs, h
     /* 개인 운동: 날짜별 그룹. 간편 기록(출석/카테고리·시간 요약) row는 sets 컬럼을 쓰지 않으므로
        상세 기록(sets > 0)과 분리해 집계해야 "0 세트"처럼 실제와 어긋나는 표기가 나오지 않는다 */
     const grp = new Map<string, PersonalLog[]>();
-    personalLogs.filter(l => !periodStart || l.log_date >= periodStart)
-      .forEach(l => {
-        if (!grp.has(l.log_date)) grp.set(l.log_date, []);
-        grp.get(l.log_date)!.push(l);
-      });
+    personalLogs.forEach(l => {
+      if (!grp.has(l.log_date)) grp.set(l.log_date, []);
+      grp.get(l.log_date)!.push(l);
+    });
 
     grp.forEach((logs, date) => {
       const detailedRows = logs.filter(l => (l.sets ?? 0) > 0);
@@ -203,21 +200,35 @@ export function WorkoutTab({ member, sessions, recordsBySession, personalLogs, h
       });
     });
 
-    return items
-      .filter(item => histFilter === "all" || item.type === histFilter)
-      .filter(item => !issueOnly || item.hasIssue)
-      .sort((a, b) => b.date.localeCompare(a.date));
-  }, [sessions, recordsBySession, personalLogs, histFilter, periodStart, issueOnly]);
+    return items.sort((a, b) => b.date.localeCompare(a.date));
+  }, [sessions, recordsBySession, personalLogs]);
+
+  // 실제로 화면에 보여줄 목록 — 원본(allHistoryItems)에 기간·구분·불편만 필터를 적용
+  const history: HItem[] = useMemo(
+    () =>
+      allHistoryItems
+        .filter(item => !periodStart || item.date >= periodStart)
+        .filter(item => histFilter === "all" || item.type === histFilter)
+        .filter(item => !issueOnly || item.hasIssue),
+    [allHistoryItems, periodStart, histFilter, issueOnly]
+  );
+
+  // 우측 상단 요약 뱃지 — 필터 선택과 무관하게 항상 회원의 총 누적/이번 달/이번 주 건수
+  const historyTotalCount = allHistoryItems.length;
+  const historyMonthCount = useMemo(
+    () => allHistoryItems.filter(i => i.date >= monthStartKST).length,
+    [allHistoryItems, monthStartKST]
+  );
+  const historyWeekCount = useMemo(
+    () => allHistoryItems.filter(i => i.date >= weekStartKST).length,
+    [allHistoryItems, weekStartKST]
+  );
 
   const [historyExpanded, setHistoryExpanded] = useState(false);
   useEffect(() => setHistoryExpanded(false), [histFilter, periodFilter, issueOnly]);
   const visibleHistory = historyExpanded ? history : history.slice(0, 3);
 
-  /* 종목별 이력 빠른 찾기 — 최근 수행 종목 칩 + 검색어로 날짜·중량·횟수·세트만 추려보기 */
-  const quickExercises = useMemo(
-    () => topExerciseNames(sessions, recordsBySession, personalLogs),
-    [sessions, recordsBySession, personalLogs]
-  );
+  /* 종목별 이력 빠른 찾기 — 검색어로 날짜·중량·횟수·세트만 추려보기 */
   const exerciseMatches = useMemo(
     () => (exerciseQuery.trim() ? findExerciseOccurrences(exerciseQuery, sessions, recordsBySession, personalLogs) : []),
     [exerciseQuery, sessions, recordsBySession, personalLogs]
@@ -284,44 +295,48 @@ export function WorkoutTab({ member, sessions, recordsBySession, personalLogs, h
           <span className="font-cond font-bold text-ink-0" style={{ fontSize: 15 }}>
             운동 히스토리
           </span>
-          <span className="px-2.5 py-1 rounded-full text-[10px] font-cond font-bold leading-none tabular-nums"
-            style={{ background: "var(--pt-3)", color: "var(--ink-2)", border: "1px solid var(--pt-5)" }}>
-            {history.length}건 완료
-          </span>
+          {/* 총 누적 · 이번 달 · 이번 주 — 현재 선택된 필터와 무관하게 항상 고정된 집계 */}
+          <div
+            data-testid="history-summary"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full shrink-0"
+            style={{ background: "var(--pt-3)", border: "1px solid var(--pt-5)" }}
+          >
+            <span data-testid="history-summary-total" className="text-[10px] font-cond font-bold tabular-nums text-ink-2 whitespace-nowrap">
+              총 {historyTotalCount}회
+            </span>
+            <span className="text-ink-4" style={{ fontSize: 9 }}>·</span>
+            <span data-testid="history-summary-month" className="text-[10px] font-cond font-bold tabular-nums text-ink-2 whitespace-nowrap">
+              이번달 {historyMonthCount}회
+            </span>
+            <span className="text-ink-4" style={{ fontSize: 9 }}>·</span>
+            <span data-testid="history-summary-week" className="text-[10px] font-cond font-bold tabular-nums whitespace-nowrap" style={{ color: "#2FD172" }}>
+              이번주 {historyWeekCount}회
+            </span>
+          </div>
         </div>
 
-        {/* 종목별 이력 검색 */}
-        <div className="relative">
-          <Search size={13} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-4" />
-          <input
-            type="text"
-            value={exerciseQuery}
-            onChange={(e) => setExerciseQuery(e.target.value)}
-            placeholder="종목명으로 검색 (예: 스쿼트)"
-            className="pt-input w-full"
-            style={{ paddingLeft: 34, fontSize: 13 }}
-          />
-        </div>
-        {quickExercises.length > 0 && (
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5" style={{ scrollbarWidth: "none" }}>
-            {quickExercises.map((name) => (
-              <button key={name} onClick={() => setExerciseQuery((q) => (q === name ? "" : name))}
-                className="tap-haptic rounded-full px-2.5 py-1 font-cond font-bold text-[11px] leading-none shrink-0 transition-colors"
-                style={exerciseQuery === name
-                  ? { background: "rgba(211,255,82,0.1)", color: "var(--volt)", border: "1px solid var(--volt-glow-2)" }
-                  : { background: "transparent", color: "var(--ink-3)", border: "1px solid var(--pt-5)" }}>
-                {name}
-              </button>
-            ))}
-            <button onClick={() => setIssueOnly((v) => !v)}
-              className="tap-haptic flex items-center gap-1 rounded-full px-2.5 py-1 font-cond font-bold text-[11px] leading-none shrink-0 transition-colors"
-              style={issueOnly
-                ? { background: "rgba(255,59,59,0.12)", color: "var(--danger)", border: "1px solid rgba(255,59,59,0.3)" }
-                : { background: "transparent", color: "var(--ink-3)", border: "1px solid var(--pt-5)" }}>
-              <AlertTriangle size={11} /> 불편만
-            </button>
+        {/* 종목별 이력 검색 — 최근/자주 쓴 종목 이름 칩 나열은 화면이 번잡해 보여 제거,
+            검색 입력창과 불편만 필터만 남긴다 */}
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1 min-w-0">
+            <Search size={13} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-4" />
+            <input
+              type="text"
+              value={exerciseQuery}
+              onChange={(e) => setExerciseQuery(e.target.value)}
+              placeholder="운동 종목 검색 (예: 스쿼트)"
+              className="pt-input w-full"
+              style={{ paddingLeft: 34, fontSize: 13 }}
+            />
           </div>
-        )}
+          <button onClick={() => setIssueOnly((v) => !v)}
+            className="tap-haptic flex items-center gap-1 rounded-full px-2.5 py-1.5 font-cond font-bold text-[11px] leading-none shrink-0 transition-colors"
+            style={issueOnly
+              ? { background: "rgba(255,59,59,0.12)", color: "var(--danger)", border: "1px solid rgba(255,59,59,0.3)" }
+              : { background: "transparent", color: "var(--ink-3)", border: "1px solid var(--pt-5)" }}>
+            <AlertTriangle size={11} /> 불편만
+          </button>
+        </div>
 
         {exerciseQuery.trim() ? (
           <div className="rounded-2xl overflow-hidden" style={{ background: "rgba(20,20,20,0.6)", border: "1px solid var(--pt-5)" }}>
@@ -1178,9 +1193,11 @@ function HistoryRow({ item }: { item: HItem }) {
               {item.totalSets}세트
             </span>
           )}
-          {expandable && (
+          {expandable ? (
             <ChevronDown size={14} className="text-ink-3 shrink-0 transition-transform"
               style={{ transform: open ? "rotate(180deg)" : undefined }} />
+          ) : (
+            <ChevronRight size={14} className="text-ink-4 shrink-0" />
           )}
         </div>
       </button>
