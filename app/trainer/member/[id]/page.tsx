@@ -1709,6 +1709,7 @@ function ProfileSection({
   const [goal, setGoal] = useState(member.goal ?? "");
   const [programTrack, setProgramTrack] = useState<Member["program_track"]>(member.program_track);
   const [togglingActive, setTogglingActive] = useState(false);
+  const router = useRouter();
 
   // 회원 목록 노출 여부 — 잔여 세션 0과 무관한 별개 플래그라 로컬 편집 상태 없이
   // member.is_active를 바로 쓰고, 토글 즉시 저장한다(일괄 저장 대상이 아님)
@@ -1723,6 +1724,9 @@ function ProfileSection({
       const { error } = await supabase.from("members").update({ is_active: !isActive }).eq("id", member.id);
       if (error) { alert(`상태 변경 실패: ${toKoreanErrorMessage(error)}`); return; }
       onUpdate();
+      // 뒤로가기로 돌아갈 회원 목록(/trainer)의 활성/비활성 카운트·탭이 캐시된
+      // 화면 없이 바로 새로 불러와지도록 라우터 캐시를 함께 무효화
+      router.refresh();
     } finally {
       setTogglingActive(false);
     }

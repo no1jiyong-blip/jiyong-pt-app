@@ -9,6 +9,7 @@ import { isSessionDateTimeInFuture } from "@/lib/memberSession";
 import { Input } from "@/components/ui/input";
 import { ExerciseProgramList, type ExerciseSetRow } from "@/components/trainer/ExerciseProgramList";
 import { CompactNoteField } from "@/components/trainer/CompactNoteField";
+import { CompactDatePicker, CompactTimePicker } from "@/components/trainer/CompactDateTimePicker";
 import { insertExerciseRecordsWithFallback } from "@/lib/exerciseRecords";
 import { modalCtaClass, modalCancelClass } from "@/lib/uiPresets";
 
@@ -391,29 +392,17 @@ export function LiveRecordModal({
           ) : (
             <>
               {/* 날짜·시작 시간 — 둘 다 edit/draft 공통으로 설정·수정 가능. "다음 수업" 판정이
-                  당일 수업의 시작 시간을 반영하므로 시간을 비워두면 그 판정이 날짜 단위로만 동작함 */}
+                  당일 수업의 시작 시간을 반영하므로 시간을 비워두면 그 판정이 날짜 단위로만 동작함.
+                  네이티브 date/time 인풋 대신 스케줄/일정 변경 모달과 동일한 컴팩트 칩+팝오버 피커 사용 */}
               <div className="grid grid-cols-2 gap-2.5">
                 <div className="min-w-0">
                   <Field label="날짜">
-                    <input
-                      type="date"
-                      value={draftDate}
-                      onChange={(e) => setDraftDate(e.target.value)}
-                      className="pt-input-slim w-full min-w-0 max-w-full overflow-hidden appearance-none"
-                      style={{ ...SLIM_INPUT_STYLE, colorScheme: "dark" }}
-                    />
+                    <CompactDatePicker date={draftDate} onChange={setDraftDate} />
                   </Field>
                 </div>
                 <div className="min-w-0">
                   <Field label="시작 시간">
-                    <input
-                      type="time"
-                      step={1800}
-                      value={time}
-                      onChange={(e) => setTime(e.target.value)}
-                      className="pt-input-slim w-full min-w-0 max-w-full overflow-hidden appearance-none"
-                      style={{ ...SLIM_INPUT_STYLE, colorScheme: "dark" }}
-                    />
+                    <CompactTimePicker time={time || "10:00"} onChange={setTime} />
                   </Field>
                 </div>
               </div>
