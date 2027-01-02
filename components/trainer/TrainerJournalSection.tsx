@@ -5,6 +5,7 @@ import { ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Plus } from "lucide-
 import { supabase } from "@/lib/supabase";
 import type { Member, Session, ExerciseRecord, PersonalLog } from "@/lib/types";
 import { buildSessionNumberMap } from "@/lib/sessionStatus";
+import { isSessionConsumingQuota } from "@/lib/sessionQuota";
 import { getTodayISO, addDaysISO } from "@/lib/utils";
 import { modalSegmentClass } from "@/lib/uiPresets";
 import { JournalMemberSelector, type JournalMemberOption } from "@/components/trainer/JournalMemberSelector";
@@ -104,7 +105,10 @@ export function TrainerJournalSection({
       return;
     }
 
-    if (session.status === "completed" && selectedMember && selectedMember.used_sessions > 0) {
+    // 완료든 결석이든 소진된(quota 차감된) 회차를 지우는 거라면 used_sessions도 함께
+    // 복구해야 한다 — 결석 삭제를 빠뜨리면 RosterCard에서 결석 처리 시 올라간 used_sessions가
+    // 영영 복구되지 않아 "PT N회차"·잔여 세션이 실제 데이터와 계속 어긋나는 원인이 된다
+    if (isSessionConsumingQuota(session) && selectedMember && selectedMember.used_sessions > 0) {
       const { error: usedSessionsError } = await supabase
         .from("members")
         .update({ used_sessions: selectedMember.used_sessions - 1 })
