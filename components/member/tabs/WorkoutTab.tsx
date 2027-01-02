@@ -812,7 +812,11 @@ function QuickLogCard({
   return (
     <div
       className="pt-card flex flex-col gap-3 relative overflow-hidden"
-      style={{ paddingTop: 18, paddingBottom: 18, paddingLeft: 20, paddingRight: 20, borderTop: "1px solid rgba(255,255,255,0.1)" }}
+      style={{
+        background: "#1C1C1F",
+        border: "1px solid rgba(255,255,255,0.08)",
+        paddingTop: 18, paddingBottom: 18, paddingLeft: 20, paddingRight: 20,
+      }}
     >
       {/* 우측 상단 아주 은은한 포인트 광원 — Step1~3 공통 표면 디테일 */}
       <div
@@ -836,11 +840,11 @@ function QuickLogCard({
 
       <StepMotionContainer stepKey={step} direction={direction}>
         {step === "attend" && (
-          <div className="flex flex-col gap-3 relative">
+          <div className="flex flex-col relative">
             <span className="text-[11px] font-cond font-semibold text-ink-3 tabular-nums leading-none relative">
               {new Date(today).getMonth() + 1}월 {new Date(today).getDate()}일 ({DAYS[new Date(today).getDay()]})
             </span>
-            <p className="font-bold text-ink-0 leading-snug relative" style={{ fontSize: 17 }}>
+            <p className="font-bold text-ink-0 leading-snug relative mt-1.5" style={{ fontSize: 17 }}>
               {hasTodayPtSession
                 ? "오늘 수업 외에 개인 운동을 추가로 하셨나요?"
                 : "오늘 운동하러 오셨나요?"}
@@ -848,27 +852,18 @@ function QuickLogCard({
             <PressableButton
               onClick={handleAttend}
               disabled={saving}
-              className={modalCtaClass(saving, "w-full px-5 relative")}
+              pressScale={0.985}
+              className={modalCtaClass(saving, "w-full px-5 relative mt-4 rounded-2xl")}
+              style={{ height: 48, boxShadow: "0 8px 24px rgba(22,156,83,0.28), inset 0 1px 0 rgba(255,255,255,0.22)" }}
             >
-              {(pressed) => (
-                <>
-                  <span className="flex items-center gap-2.5">
-                    <span
-                      className="w-6 h-6 rounded-full flex items-center justify-center shrink-0 transition-transform duration-150"
-                      style={{ background: "rgba(255,255,255,0.2)", transform: pressed ? "scale(0.95)" : "scale(1)" }}
-                    >
-                      {saving ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} strokeWidth={3} />}
-                    </span>
-                    네, 출석할게요
-                  </span>
-                  <ChevronRight
-                    size={16}
-                    strokeWidth={2.5}
-                    className="opacity-70 absolute right-4 top-1/2 transition-transform duration-150"
-                    style={{ transform: pressed ? "translateY(-50%) translateX(4px)" : "translateY(-50%)" }}
-                  />
-                </>
-              )}
+              <span className="flex items-center justify-center w-full font-semibold tracking-[-0.01em]">
+                {saving ? (
+                  <Loader2 size={16} className="w-4 h-4 mr-1.5 animate-spin" />
+                ) : (
+                  <Check size={16} strokeWidth={3} className="w-4 h-4 mr-1.5" />
+                )}
+                네, 출석할게요
+              </span>
             </PressableButton>
           </div>
         )}
