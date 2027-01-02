@@ -2,15 +2,16 @@
 
 import { useEffect, useState, useCallback, useMemo } from "react";
 import { useRouter } from "next/navigation";
-import { LogOut, Settings, Search, Plus, Check, Shuffle } from "lucide-react";
+import { LogOut, Settings, Search, Plus, Check, Shuffle, X, ImageIcon } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { getCurrentUser, logout } from "@/lib/auth";
-import type { Member, Session, RegistrationEvent } from "@/lib/types";
+import type { Member, Session, RegistrationEvent, MemberStatusImage } from "@/lib/types";
 import { getTodayISO, daysUntilISO, addMonthsISO } from "@/lib/utils";
 import { CompactDatePicker, CompactTimePicker } from "@/components/trainer/CompactDateTimePicker";
 import { matchesMemberNameOrChosung } from "@/lib/koreanSearch";
 import { resolveMemberAge, resolveAgeGroupLabel } from "@/lib/trainerStatistics";
 import { toKoreanErrorMessage } from "@/lib/errorMessages";
+import { getMemberStatusImageUrl } from "@/lib/statusImageStorage";
 import { Calendar } from "@/components/trainer/Calendar";
 import { RosterCard } from "@/components/trainer/RosterCard";
 import { IntegratedRegistrationSection } from "@/components/trainer/IntegratedRegistrationSection";
@@ -20,7 +21,7 @@ import { TrainerBottomNav, type TrainerTabKey } from "@/components/trainer/Train
 import { StatsDashboard } from "@/components/trainer/StatsDashboard";
 import { Input } from "@/components/ui/input";
 import { MODAL_INPUT, modalCtaClass, modalCancelClass, modalSegmentClass } from "@/lib/uiPresets";
-import { TopProgressBar, SkeletonCard, SkeletonList } from "@/components/shared/LoadingUI";
+import { TopProgressBar, SkeletonCard, SkeletonList, InlineSpinner } from "@/components/shared/LoadingUI";
 
 /* 만료일 D-day 배지 — 설정 안 됨: 표시 안 함 / 지남: 만료 / 7일 이내: 임박 강조 / 그 외: 조용한 날짜 표기 */
 function ExpiryBadge({ membershipEndDate }: { membershipEndDate: string | null }) {
@@ -39,6 +40,91 @@ function ExpiryBadge({ membershipEndDate }: { membershipEndDate: string | null }
     >
       {label}
     </span>
+  );
+}
+
+/* 운동일지 헤더의 "이미지" 칩 — 예전에는 개인 운동통계 카드 좌측에 썸네일로 박혀
+   있던 걸 이 칩 하나로 분리했다. 데이터는 회원별 "상태 이미지"(member_status_images,
+   회원 정보 탭에서 관리) 테이블을 그대로 읽어오지만, 여기서는 그 테이블/회원 상세
+   화면과 섞이지 않도록 "이미지" 조회·표시 전용 상태만 이 컴포넌트 안에 닫아 둔다.
+   클릭 시에만 조회해서 탭 전환마다 불필요한 쿼리가 나가지 않게 함 */
+function JournalImageChip({ memberId }: { memberId: string | null }) {
+  const [open, setOpen] = useState(false);
+  const [loadingImage, setLoadingImage] = useState(false);
+  const [imageUrl, setImageUrl] = useState<string | null>(null);
+
+  const openImageModal = async () => {
+    setOpen(true);
+    setImageUrl(null);
+    if (!memberId) return;
+    setLoadingImage(true);
+    try {
+      const { data } = await supabase
+        .from("member_status_images")
+        .select("*")
+        .eq("member_id", memberId)
+        .order("is_primary", { ascending: false })
+        .order("captured_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      const img = (data as MemberStatusImage | null) ?? null;
+      if (img) {
+        const signed = await getMemberStatusImageUrl(img.storage_path);
+        setImageUrl(signed);
+      }
+    } finally {
+      setLoadingImage(false);
+    }
+  };
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={openImageModal}
+        className="tap-haptic h-8 px-2.5 rounded-full bg-white/[0.06] text-xs font-cond font-bold text-neutral-300 hover:text-ink-0 transition-colors"
+      >
+        이미지
+      </button>
+
+      {open && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ background: "rgba(0,0,0,0.7)", backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)" }}
+          onClick={() => setOpen(false)}
+        >
+          <div
+            className="w-full max-w-md max-h-[85dvh] overflow-y-auto min-w-0 overflow-x-clip rounded-3xl p-5 flex flex-col gap-4 anim-fade-slide bg-pt-3"
+            style={{ border: "1px solid rgba(255,255,255,0.1)" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-xl text-ink-0 tracking-wider leading-none flex items-center gap-2">
+                <ImageIcon size={16} className="text-ink-3" />
+                이미지
+              </h3>
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                aria-label="이미지 닫기"
+                className="tap-haptic flex h-8 w-8 items-center justify-center rounded-full text-ink-3 transition-colors hover:bg-white/10 hover:text-ink-0"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {loadingImage ? (
+              <div className="py-10"><InlineSpinner label="불러오는 중" /></div>
+            ) : imageUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={imageUrl} alt="" className="w-full rounded-2xl object-contain" style={{ maxHeight: "65dvh" }} />
+            ) : (
+              <p className="text-ink-3 font-cond text-sm text-center py-10">등록된 이미지가 없어요</p>
+            )}
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -214,6 +300,7 @@ export default function TrainerDashboard() {
             </h1>
           </div>
           <div className="flex items-center gap-2 mt-1 shrink-0">
+            {activeTab === "journal" && <JournalImageChip memberId={journalMemberId} />}
             <button
               onClick={() => setShowChangePassword(true)}
               className="w-12 h-12 rounded-full flex items-center justify-center text-ink-2 hover:text-ink-0 hover:bg-pt-3 transition-colors"
