@@ -199,7 +199,7 @@ export function TrainerWorkoutJournalHub({
         >
           <Plus size={12} strokeWidth={3} /> 새 운동일지
         </button>
-        <span className="font-cond text-xs tabular-nums text-ink-3">{visibleSessions.length}건</span>
+        <span className="font-cond text-xs tabular-nums text-ink-3">일지 {visibleSessions.length}건</span>
       </div>
 
       {/* 프로그램 제목 · 종목명 · 날짜 키워드 검색 */}

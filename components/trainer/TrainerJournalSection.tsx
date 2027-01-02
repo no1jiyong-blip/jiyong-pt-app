@@ -115,6 +115,7 @@ export function TrainerJournalSection({
           <div className="flex-1 min-w-0">
             <MemberStatsSummary
               key={selectedMember.id}
+              member={selectedMember}
               sessions={memberSessions}
               recordsBySession={recordsBySession}
             />
@@ -159,8 +160,9 @@ export function TrainerJournalSection({
    보이게 한다. 자율 운동(personalLogs)은 숙제/모니터링 배제 방향에 맞춰
    집계에서 제외하고 PT 기록(exercise_records)만 사용한다. */
 function MemberStatsSummary({
-  sessions, recordsBySession,
+  member, sessions, recordsBySession,
 }: {
+  member: Member;
   sessions: Session[];
   recordsBySession: Record<string, ExerciseRecord[]>;
 }) {
@@ -221,7 +223,10 @@ function MemberStatsSummary({
       >
         <div className="flex items-center gap-3 min-w-0 flex-wrap text-[11px] font-cond text-ink-3 leading-none">
           <span className="font-cond font-bold text-ink-0 text-sm shrink-0">개인 운동통계</span>
-          <span>완료 <b className="text-ink-1 tabular-nums">{completedSessions.length}</b>회</span>
+          <span>
+            PT <b className="text-ink-1 tabular-nums">{member.used_sessions}/{member.total_sessions}</b>회 · 이번달{" "}
+            <b className="text-ink-1 tabular-nums">{monthCompletedCount}</b>회 참석
+          </span>
         </div>
         {open ? <ChevronUp size={16} className="text-ink-3 shrink-0" /> : <ChevronDown size={16} className="text-ink-3 shrink-0" />}
       </button>
