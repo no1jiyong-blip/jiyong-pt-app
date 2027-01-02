@@ -4,8 +4,9 @@ import { useEffect, useMemo, useState } from "react";
 import { Check } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import type { Homework, Session } from "@/lib/types";
-import { getWeekStartISO, parseHomeworkCategory } from "@/lib/utils";
+import { getWeekStartISO, shiftWeekStartISO, formatWeekRange, parseHomeworkCategory } from "@/lib/utils";
 import { cn } from "@/lib/utils";
+import { modalSegmentClass } from "@/lib/uiPresets";
 import { TabHeader } from "@/components/member/TabHeader";
 import { PastMissionsSection } from "@/components/member/PastMissionsSection";
 
@@ -21,7 +22,13 @@ const parseCategory = parseHomeworkCategory;
 
 export function MissionTab({ homework, sessions, onUpdate }: Props) {
   const [items, setItems] = useState(homework);
-  const weekStart = getWeekStartISO();
+  // 트레이너가 미리 등록해 둔 "다음 주 숙제"도 회원이 미리 볼 수 있도록 이번 주/다음
+  // 주 전환 토글을 둔다(트레이너 운동일지의 "이번 주"/"다음 주" 토글과 동일한 방식)
+  const [weekOffset, setWeekOffset] = useState<0 | 1>(0);
+  const thisMonday = getWeekStartISO();
+  const weekStart = shiftWeekStartISO(thisMonday, weekOffset);
+  const { rangeLabel } = formatWeekRange(weekStart);
+  const weekName = weekOffset === 0 ? "이번 주" : "다음 주";
 
   useEffect(() => setItems(homework), [homework]);
 
@@ -55,26 +62,43 @@ export function MissionTab({ homework, sessions, onUpdate }: Props) {
   return (
     <div className="anim-tab-slide flex flex-col gap-8 px-5 pt-2 pb-36">
       {/* ─── 헤더 ─── */}
-      <TabHeader title="이번 주 숙제" />
+      <TabHeader title="숙제" />
 
-      {/* ─── 이번 주 숙제 요약 (결론 우선) ─── */}
+      {/* ─── 이번 주 / 다음 주 전환 ─── */}
+      <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-1 p-1 rounded-full self-start" style={{ background: "rgba(255,255,255,0.04)" }}>
+          {([[0, "이번 주"], [1, "다음 주"]] as [0 | 1, string][]).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setWeekOffset(key)}
+              className={modalSegmentClass(weekOffset === key, "tap-haptic px-3.5 py-1.5 rounded-full font-cond font-bold text-xs leading-none transition-colors")}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <span className="text-[11px] font-cond text-ink-4 tabular-nums">{rangeLabel}</span>
+      </div>
+
+      {/* ─── 선택한 주 숙제 요약 (결론 우선) ─── */}
       <div className="pt-card flex flex-col gap-3" style={{ padding: 20 }}>
         <div className="flex items-center justify-between">
-          <span className="text-xs font-cond text-ink-3">이번 주 숙제</span>
+          <span className="text-xs font-cond text-ink-3">{weekName} 숙제</span>
           <span className="text-xs font-cond font-bold text-ink-2 tabular-nums">
             {completedCount}/{totalCount} 완료 · {pct}%
           </span>
         </div>
         <h1 className="font-display text-ink-0 leading-snug" style={{ fontSize: 21 }}>
           {totalCount === 0 ? (
-            "이번 주 등록된 숙제가 없습니다"
+            `${weekName} 등록된 숙제가 없습니다`
           ) : allCompleted ? (
             <>
-              이번 주 숙제를 <span className="text-volt">모두 끝냈어요</span>
+              {weekName} 숙제를 <span className="text-volt">모두 끝냈어요</span>
             </>
           ) : (
             <>
-              이번 주 숙제{" "}
+              {weekName} 숙제{" "}
               <span className="text-volt tabular-nums">{totalCount - completedCount}개</span>만 더 하면
               100%예요
             </>
@@ -102,7 +126,7 @@ export function MissionTab({ homework, sessions, onUpdate }: Props) {
       <section className="flex flex-col gap-5">
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <h2 className="font-cond font-bold text-ink-0" style={{ fontSize: 17 }}>
-            이주의 숙제
+            {weekName} 숙제 목록
           </h2>
           <span className="text-xs font-cond text-ink-3">터치해서 완료 체크</span>
         </div>
@@ -156,7 +180,7 @@ export function MissionTab({ homework, sessions, onUpdate }: Props) {
           </div>
         ) : (
           <p className="text-ink-3 text-sm font-cond text-center py-4">
-            이번 주 등록된 숙제가 없습니다
+            {weekName} 등록된 숙제가 없습니다
           </p>
         )}
       </section>

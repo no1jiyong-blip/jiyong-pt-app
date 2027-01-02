@@ -13,6 +13,7 @@ import {
 } from "@/lib/utils";
 import { modalSegmentClass } from "@/lib/uiPresets";
 import { InlineSpinner } from "@/components/shared/LoadingUI";
+import { toKoreanErrorMessage } from "@/lib/errorMessages";
 
 interface Props {
   memberId: string;
@@ -316,24 +317,34 @@ export function TrainerMissionCard({ memberId }: Props) {
   const prevItems = useMemo(() => homework.filter((h) => h.week_start === prevWeekStart), [homework, prevWeekStart]);
   const completedCount = currentItems.filter((h) => h.is_completed).length;
 
+  // 아래 쓰기 함수들은 전부 error를 반드시 확인한다 — 예전에는 insert/update/delete
+  // 실패를 그냥 무시하고 load()로 넘어가버려서, 저장이 실패해도(RLS·네트워크 오류 등)
+  // 화면엔 그냥 "추가했다가 새로고침하니 사라진 것"처럼 보였다(트레이너가 보고한 버그).
+  // 이제는 실패 시 폼을 닫지 않고 alert로 원인을 보여준다.
   const toggleComplete = async (hw: Homework) => {
     const newVal = !hw.is_completed;
     setHomework((prev) => prev.map((h) => (h.id === hw.id ? { ...h, is_completed: newVal } : h)));
-    await supabase.from("homework").update({ is_completed: newVal }).eq("id", hw.id);
+    const { error } = await supabase.from("homework").update({ is_completed: newVal }).eq("id", hw.id);
+    if (error) {
+      setHomework((prev) => prev.map((h) => (h.id === hw.id ? { ...h, is_completed: !newVal } : h)));
+      alert(`저장 실패: ${toKoreanErrorMessage(error)}`);
+    }
   };
 
   const saveNew = async (content: string) => {
     setSaving(true);
-    await supabase.from("homework").insert({ member_id: memberId, week_start: viewedWeekStart, content, is_completed: false });
+    const { error } = await supabase.from("homework").insert({ member_id: memberId, week_start: viewedWeekStart, content, is_completed: false });
     setSaving(false);
+    if (error) { alert(`저장 실패: ${toKoreanErrorMessage(error)}`); return; }
     setAdding(false);
     load();
   };
 
   const saveEdit = async (id: string, content: string) => {
     setSaving(true);
-    await supabase.from("homework").update({ content }).eq("id", id);
+    const { error } = await supabase.from("homework").update({ content }).eq("id", id);
     setSaving(false);
+    if (error) { alert(`저장 실패: ${toKoreanErrorMessage(error)}`); return; }
     setEditingId(null);
     load();
   };
@@ -341,7 +352,7 @@ export function TrainerMissionCard({ memberId }: Props) {
   const saveSlots = async (rows: { category: string; title: string; detail: string }[]) => {
     if (rows.length === 0) { setConfiguring(false); return; }
     setSaving(true);
-    await supabase.from("homework").insert(
+    const { error } = await supabase.from("homework").insert(
       rows.map((r) => ({
         member_id: memberId,
         week_start: viewedWeekStart,
@@ -350,14 +361,20 @@ export function TrainerMissionCard({ memberId }: Props) {
       }))
     );
     setSaving(false);
+    if (error) { alert(`저장 실패: ${toKoreanErrorMessage(error)}`); return; }
     setConfiguring(false);
     load();
   };
 
   const remove = async (id: string) => {
     if (!confirm("이 숙제를 삭제할까요?")) return;
+    const snapshot = homework;
     setHomework((prev) => prev.filter((h) => h.id !== id));
-    await supabase.from("homework").delete().eq("id", id);
+    const { error } = await supabase.from("homework").delete().eq("id", id);
+    if (error) {
+      setHomework(snapshot);
+      alert(`삭제 실패: ${toKoreanErrorMessage(error)}`);
+    }
   };
 
   /* 지난 주 숙제 복제 — 제목·카테고리·세부 구성이 그대로 담긴 content를
@@ -365,10 +382,11 @@ export function TrainerMissionCard({ memberId }: Props) {
   const copyFromLastWeek = async () => {
     if (prevItems.length === 0) return;
     setCopying(true);
-    await supabase.from("homework").insert(
+    const { error } = await supabase.from("homework").insert(
       prevItems.map((h) => ({ member_id: memberId, week_start: viewedWeekStart, content: h.content, is_completed: false }))
     );
     setCopying(false);
+    if (error) { alert(`복제 실패: ${toKoreanErrorMessage(error)}`); return; }
     load();
   };
 
