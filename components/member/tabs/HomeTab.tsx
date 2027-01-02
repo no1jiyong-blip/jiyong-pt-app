@@ -1,16 +1,16 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Check, ChevronRight, X } from "lucide-react";
+import { AlertTriangle, Check, ChevronRight } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import type { Member, Session, ExerciseRecord, PersonalLog, Homework } from "@/lib/types";
 import { calcOneRM } from "@/lib/types";
 import { getTodayISO, getWeekStartISO, addDaysISO, parseHomeworkCategory } from "@/lib/utils";
-import { getNextUpcomingMemberSession, type MemberSessionRecord } from "@/lib/memberSession";
+import { getNextUpcomingMemberSession } from "@/lib/memberSession";
 import { buildSessionNumberMap } from "@/lib/sessionStatus";
-import { modalCancelClass } from "@/lib/uiPresets";
 import { TabHeader } from "@/components/member/TabHeader";
 import { SmartCalendar } from "@/components/member/SmartCalendar";
+import { NextSessionProgramModal } from "@/components/member/NextSessionProgramModal";
 import { PersonalWorkoutModal } from "@/components/shared/PersonalWorkoutModal";
 
 interface Props {
@@ -41,91 +41,6 @@ function formatRelativeDayTime(dateISO: string, time: string | null, todayISO: s
   const period = h < 12 ? "오전" : "오후";
   const h12 = h % 12 === 0 ? 12 : h % 12;
   return `${dayLabel} ${period} ${h12}:${String(m).padStart(2, "0")}`;
-}
-
-/* 같은 종목이 여러 세트로 기록된 경우 "60kg 12회 · 80kg 10회"처럼,
-   한 건뿐이면 "40kg 12회 · 4세트"처럼 묶어서 보여준다(트레이너 화면과 동일한 규칙) */
-function groupRecordsForDisplay(records: ExerciseRecord[]): { name: string; line: string }[] {
-  const order: string[] = [];
-  const byName = new Map<string, ExerciseRecord[]>();
-  records.forEach((r) => {
-    if (!byName.has(r.exercise_name)) { byName.set(r.exercise_name, []); order.push(r.exercise_name); }
-    byName.get(r.exercise_name)!.push(r);
-  });
-  return order.map((name) => {
-    const recs = byName.get(name)!;
-    const weightReps = (r: ExerciseRecord) => {
-      const parts: string[] = [];
-      if (r.weight != null) parts.push(`${r.weight}kg`);
-      if (r.reps != null) parts.push(`${r.reps}회`);
-      return parts.join(" ");
-    };
-    if (recs.length === 1) {
-      const r = recs[0];
-      const base = weightReps(r);
-      const line = r.sets != null ? (base ? `${base} · ${r.sets}세트` : `${r.sets}세트`) : base;
-      return { name, line };
-    }
-    return { name, line: recs.map(weightReps).filter(Boolean).join(" · ") };
-  });
-}
-
-/* "스케줄 확인" 클릭 시 여는 다음 수업 운동 프로그램 상세 모달 — 트레이너가
-   미리 입력해 둔 해당 회차 종목(exercise_records)을 보여주고, 아직 아무 것도
-   입력되지 않았으면 안내 문구만 보여준다 */
-function NextSessionProgramModal({
-  session, records, sessionLabel, sessionNumber, onClose,
-}: {
-  session: MemberSessionRecord;
-  records: ExerciseRecord[];
-  sessionLabel: string;
-  sessionNumber: number | undefined;
-  onClose: () => void;
-}) {
-  const grouped = useMemo(() => groupRecordsForDisplay(records), [records]);
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      style={{ background: "rgba(0,0,0,0.7)", backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)" }}
-      onClick={(e) => e.target === e.currentTarget && onClose()}
-    >
-      <div className="w-full max-w-md rounded-3xl p-6 flex flex-col gap-5 anim-fade-slide" style={{ background: "#1C1C1F", border: "1px solid rgba(255,255,255,0.08)" }}>
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex flex-col gap-1">
-            <h3 className="font-display text-xl text-ink-0 tracking-wide leading-none">다음 수업 운동 프로그램</h3>
-            <p className="text-sm font-cond tabular-nums text-neutral-300 leading-none">
-              {sessionLabel}
-              {sessionNumber ? ` · PT ${sessionNumber}회차` : ""}
-            </p>
-          </div>
-          <button type="button" onClick={onClose} className="tap-haptic shrink-0 text-ink-3 hover:text-ink-0">
-            <X size={20} />
-          </button>
-        </div>
-
-        <p className="text-base font-cond font-bold text-ink-0 leading-snug">
-          {session.title || "운동 프로그램"}
-        </p>
-
-        {grouped.length > 0 ? (
-          <div className="flex flex-col gap-2">
-            {grouped.map((g) => (
-              <div key={g.name} className="rounded-xl px-3.5 py-3 flex items-center justify-between gap-3" style={{ background: "rgba(255,255,255,0.04)" }}>
-                <span className="text-sm font-cond font-bold text-ink-0">{g.name}</span>
-                <span className="text-xs font-cond tabular-nums text-neutral-300 shrink-0">{g.line}</span>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <p className="text-sm font-cond text-neutral-400 py-2">예정된 운동 프로그램이 아직 등록되지 않았어요</p>
-        )}
-
-        <button type="button" onClick={onClose} className={modalCancelClass("w-full")}>
-          닫기
-        </button>
-      </div>
-    </div>
-  );
 }
 
 export function HomeTab({ member, sessions, recordsBySession, personalLogs, homework, onUpdate }: Props) {
@@ -325,10 +240,9 @@ export function HomeTab({ member, sessions, recordsBySession, personalLogs, home
 
       {showProgramModal && nextSession && (
         <NextSessionProgramModal
-          session={nextSession}
+          date={nextSession.date}
+          time={nextSession.time ?? null}
           records={recordsBySession[nextSession.id] ?? []}
-          sessionLabel={nextSessionLabel ?? ""}
-          sessionNumber={nextSessionNumber}
           onClose={() => setShowProgramModal(false)}
         />
       )}

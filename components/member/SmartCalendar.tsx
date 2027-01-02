@@ -8,6 +8,7 @@ import { formatCompactSpec } from "@/lib/parseSetSequence";
 import { isScheduledSessionForMember } from "@/lib/memberSession";
 import { buildSessionNumberMap } from "@/lib/sessionStatus";
 import { modalCtaClass } from "@/lib/uiPresets";
+import { NextSessionProgramModal } from "@/components/member/NextSessionProgramModal";
 
 interface Props {
   /** 수업이 있던 날짜 리스트 (sessions로부터 자동 추출) */
@@ -262,19 +263,29 @@ export function SmartCalendar({ sessions, recordsBySession, personalLogs, onRequ
         </div>
       </div>
 
-      {/* 상세 보기 모달 */}
+      {/* 상세 보기 모달 — 예정된 수업은 홈 "스케줄 확인 >"과 동일한 공용 모달을 쓰고,
+          완료된 수업/개인 기록은 트레이너 메모·피드백까지 보여주는 DayModal을 그대로 쓴다 */}
       {showDetail && (
-        <DayModal
-          date={selectedDate}
-          session={selectedSession}
-          records={selectedRecords}
-          personalLogs={selectedPersonalLogs}
-          onClose={() => setShowDetail(false)}
-          onRequestPersonalLog={(date) => {
-            setShowDetail(false);
-            onRequestPersonalLog(date);
-          }}
-        />
+        isSelectedScheduled ? (
+          <NextSessionProgramModal
+            date={selectedDate}
+            time={selectedSession?.time ?? null}
+            records={selectedRecords}
+            onClose={() => setShowDetail(false)}
+          />
+        ) : (
+          <DayModal
+            date={selectedDate}
+            session={selectedSession}
+            records={selectedRecords}
+            personalLogs={selectedPersonalLogs}
+            onClose={() => setShowDetail(false)}
+            onRequestPersonalLog={(date) => {
+              setShowDetail(false);
+              onRequestPersonalLog(date);
+            }}
+          />
+        )
       )}
     </>
   );
