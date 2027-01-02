@@ -20,6 +20,7 @@ import { TrainerBottomNav, type TrainerTabKey } from "@/components/trainer/Train
 import { StatsDashboard } from "@/components/trainer/StatsDashboard";
 import { Input } from "@/components/ui/input";
 import { MODAL_INPUT, modalCtaClass, modalCancelClass, modalSegmentClass } from "@/lib/uiPresets";
+import { TopProgressBar, SkeletonCard, SkeletonList } from "@/components/shared/LoadingUI";
 
 /* 만료일 D-day 배지 — 설정 안 됨: 표시 안 함 / 지남: 만료 / 7일 이내: 임박 강조 / 그 외: 조용한 날짜 표기 */
 function ExpiryBadge({ membershipEndDate }: { membershipEndDate: string | null }) {
@@ -192,10 +193,10 @@ export default function TrainerDashboard() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-pt-0">
-        <p className="font-display text-3xl tracking-wide-3 text-volt anim-pulse">
-          LOADING...
-        </p>
+      <div className="min-h-screen bg-pt-0 pt-container px-4 pt-6 pb-10 flex flex-col gap-4">
+        <TopProgressBar />
+        <SkeletonCard height={280} />
+        <SkeletonList rows={3} />
       </div>
     );
   }

@@ -27,6 +27,7 @@ import { Input } from "@/components/ui/input";
 import { ResetMemberPasswordModal } from "@/components/trainer/ResetMemberPasswordModal";
 import { SessionEditModal } from "@/components/trainer/SessionEditModal";
 import { DateField } from "@/components/trainer/DateField";
+import { TopProgressBar, SkeletonCard, SkeletonList } from "@/components/shared/LoadingUI";
 
 const FEELING_LABEL: Record<string, string> = {
   full: "제대로 함",
@@ -103,8 +104,10 @@ export default function TrainerMemberDetailPage({
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-pt-0">
-        <p className="font-display text-3xl tracking-wide-3 text-volt anim-pulse">LOADING...</p>
+      <div className="min-h-screen bg-pt-0 pt-container px-4 pt-6 pb-10 flex flex-col gap-4">
+        <TopProgressBar />
+        <SkeletonCard height={120} />
+        <SkeletonList rows={3} rowHeight={64} />
       </div>
     );
   }

@@ -15,6 +15,7 @@ import type { BodyMeasurement } from "@/lib/types";
 import { getAge } from "@/lib/types";
 import { InBodyPhotoCapture } from "@/components/shared/InBodyPhotoCapture";
 import type { InBodyValues } from "@/lib/inbody";
+import { InlineSpinner } from "@/components/shared/LoadingUI";
 
 const VOLT = "#D3FF52";
 
@@ -258,8 +259,8 @@ export function BodyMetrics({ memberId, gender, age }: Props) {
 
   if (loading) {
     return (
-      <div className="py-12 text-center">
-        <p className="text-ink-3 font-cond anim-pulse text-sm">데이터 불러오는 중...</p>
+      <div className="py-12">
+        <InlineSpinner label="데이터 불러오는 중" />
       </div>
     );
   }

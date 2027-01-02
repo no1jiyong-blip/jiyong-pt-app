@@ -13,6 +13,7 @@ import { modalSegmentClass } from "@/lib/uiPresets";
 import { JournalMemberSelector, type JournalMemberOption } from "@/components/trainer/JournalMemberSelector";
 import { TrainerWorkoutJournalHub } from "@/components/trainer/TrainerWorkoutJournalHub";
 import { LiveRecordModal, type LiveRecordModalMode } from "@/components/trainer/LiveRecordModal";
+import { InlineSpinner } from "@/components/shared/LoadingUI";
 
 interface Props {
   members: Member[];
@@ -126,7 +127,7 @@ export function TrainerJournalSection({
       {!selectedMember ? (
         <p className="text-ink-3 font-cond text-sm text-center py-10">회원을 선택하면 운동일지를 볼 수 있어요</p>
       ) : loadingRecords ? (
-        <div className="py-12 text-center"><Loader2 className="animate-spin text-volt mx-auto" size={24} /></div>
+        <div className="py-12"><InlineSpinner label="운동일지 불러오는 중" /></div>
       ) : (
         <TrainerWorkoutJournalHub
           key={selectedMember.id}

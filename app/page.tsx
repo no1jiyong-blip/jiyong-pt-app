@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
+import { TopProgressBar, InlineSpinner } from "@/components/shared/LoadingUI";
 
 export default function Home() {
   const router = useRouter();
@@ -21,9 +22,8 @@ export default function Home() {
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-pt-0">
-      <p className="font-display text-3xl tracking-wide-3 text-volt anim-pulse">
-        LOADING...
-      </p>
+      <TopProgressBar />
+      <InlineSpinner label="불러오는 중" size={22} />
     </div>
   );
 }

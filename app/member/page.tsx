@@ -13,6 +13,7 @@ import type {
 } from "@/lib/types";
 import { PageHeader } from "@/components/shared/Header";
 import { BottomNav, type TabKey } from "@/components/member/BottomNav";
+import { TopProgressBar, SkeletonCard, SkeletonList } from "@/components/shared/LoadingUI";
 import { HomeTab } from "@/components/member/tabs/HomeTab";
 import { WorkoutTab } from "@/components/member/tabs/WorkoutTab";
 import { GrowthTab } from "@/components/member/tabs/GrowthTab";
@@ -126,10 +127,15 @@ export default function MemberDashboard() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-pt-0">
-        <p className="font-display text-3xl tracking-wide-3 text-volt anim-pulse">
-          LOADING...
-        </p>
+      <div className="min-h-screen bg-pt-0 pt-container px-4 pt-6 pb-10 flex flex-col gap-4">
+        <TopProgressBar />
+        <div className="grid grid-cols-3 gap-2.5">
+          <SkeletonCard height={76} />
+          <SkeletonCard height={76} />
+          <SkeletonCard height={76} />
+        </div>
+        <SkeletonCard height={220} />
+        <SkeletonList rows={2} rowHeight={64} />
       </div>
     );
   }
