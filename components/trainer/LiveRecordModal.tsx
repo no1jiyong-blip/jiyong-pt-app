@@ -61,8 +61,20 @@ const SLIM_INPUT_STYLE: React.CSSProperties = {
   boxShadow: "none",
 };
 
+/* crypto.randomUUID()는 보안 컨텍스트(HTTPS) + 최신 브라우저 지원이 필요해서,
+   일부 인앱 웹뷰/구버전 환경에서는 호출 시점에 예외가 던져진다 — "새 운동일지"를
+   누르자마자(= emptyRow()가 가장 먼저 실행되는 순간) 페이지 전체가 죽는 원인이었다.
+   여기 id는 화면에서 행을 구분하는 임시값일 뿐 저장 시 실제 DB id로 대체되므로,
+   충돌 걱정 없이 쓸 수 있는 가벼운 대체 구현으로 교체한다 */
+function generateTempId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `tmp-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 const emptyRow = (): ExerciseSetRow => ({
-  id: crypto.randomUUID(),
+  id: generateTempId(),
   name: "",
   weightKg: "",
   reps: "",
@@ -142,7 +154,7 @@ export function LiveRecordModal({
     setRows(
       recs.length > 0
         ? recs.map((r) => ({
-            id: crypto.randomUUID(),
+            id: generateTempId(),
             name: r.exercise_name,
             weightKg: r.weight ?? "",
             reps: r.reps ?? "",
@@ -192,7 +204,7 @@ export function LiveRecordModal({
         setRows(
           (recs ?? []).length > 0
             ? (recs as ExerciseRecord[]).map((r) => ({
-                id: crypto.randomUUID(),
+                id: generateTempId(),
                 name: r.exercise_name,
                 weightKg: r.weight ?? "",
                 reps: r.reps ?? "",

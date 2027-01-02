@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Copy, Minus, Plus, Trash2 } from "lucide-react";
 import {
   parseRandomSetSequence,
   summarizeParsedSets,
@@ -23,8 +24,7 @@ export interface ExerciseSetRow {
 }
 
 const SCORE_PRESETS = [60, 70, 80, 90, 100] as const;
-const WEIGHT_STEPS = [-5, -2.5, 2.5, 5] as const;
-const REPS_PRESETS = [8, 10, 12, 15] as const;
+const WEIGHT_STEP = 2.5;
 
 function clampScore(raw: string): number | "" {
   if (raw === "") return "";
@@ -93,15 +93,15 @@ export function ExerciseProgramList({
   );
 }
 
-function StepBtn({ label, onClick }: { label: string; onClick: () => void }) {
+function StepBtn({ icon, onClick }: { icon: React.ReactNode; onClick: () => void }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="tap-haptic shrink-0 rounded-md flex items-center justify-center text-xs font-cond font-bold tabular-nums"
-      style={{ width: 32, height: 28, background: "rgba(255,255,255,0.06)", color: "var(--ink-1)" }}
+      className="tap-haptic shrink-0 rounded-md flex items-center justify-center"
+      style={{ width: 26, height: 26, background: "rgba(255,255,255,0.07)", color: "var(--ink-1)" }}
     >
-      {label}
+      {icon}
     </button>
   );
 }
@@ -126,9 +126,9 @@ function ProgramRow({
   const listId = `ex-opt-${row.id}`;
   const parseRowSets = () => parseRandomSetSequence(row.setSequenceSummary || formatWorkoutSpec(row));
 
-  // 세트 칩 빌더 — 탭 몇 번으로 무게/횟수를 기록하는 기본 모드
+  // 세트 빌더 — 세트마다 독립된 행으로 항상 펼쳐 보여줘서, 선택 단계 없이
+  // 바로 무게/횟수 스텝퍼를 탭해 실시간으로 기록할 수 있게 한다
   const [sets, setSets] = useState<ParsedSetEntry[]>(parseRowSets);
-  const [activeSetIndex, setActiveSetIndex] = useState<number | null>(sets.length > 0 ? 0 : null);
   // 텍스트 직접 입력 — 기존 자유 입력 포맷과의 하위 호환 모드(토글로 전환)
   const [textMode, setTextMode] = useState(false);
   const [quickSpecText, setQuickSpecText] = useState(() => row.setSequenceSummary || formatWorkoutSpec(row));
@@ -136,15 +136,13 @@ function ProgramRow({
 
   // row.id가 바뀌거나(종목 교체, 직전 회차 불러오기 등) 외부에서 row 값이 새로 주입되면 재동기화
   useEffect(() => {
-    const parsed = parseRowSets();
-    setSets(parsed);
-    setActiveSetIndex(parsed.length > 0 ? 0 : null);
+    setSets(parseRowSets());
     setQuickSpecText(row.setSequenceSummary || formatWorkoutSpec(row));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [row.id]);
 
   // 세트 배열이 바뀔 때마다 요약 텍스트(setSequenceSummary)와 통계용 요약값(weightKg/reps/sets)을
-  // 함께 재계산해서 저장 — 재진입 시 이 요약 텍스트에서 세트 칩이 다시 복원된다
+  // 함께 재계산해서 저장 — 재진입 시 이 요약 텍스트에서 세트 행이 다시 복원된다
   const commitSets = (nextSets: ParsedSetEntry[]) => {
     setSets(nextSets);
     const summary = summarizeParsedSets(nextSets);
@@ -161,31 +159,24 @@ function ProgramRow({
 
   const addSet = () => {
     const last = sets[sets.length - 1];
-    const next = [...sets, last ? { ...last } : { weightKg: null, reps: 10 }];
-    commitSets(next);
-    setActiveSetIndex(next.length - 1);
+    commitSets([...sets, last ? { ...last } : { weightKg: null, reps: 10 }]);
   };
 
-  const duplicateActiveSet = () => {
-    if (activeSetIndex === null || !sets[activeSetIndex]) return;
+  const duplicateSet = (i: number) => {
     const next = [...sets];
-    next.splice(activeSetIndex + 1, 0, { ...sets[activeSetIndex] });
+    next.splice(i + 1, 0, { ...sets[i] });
     commitSets(next);
-    setActiveSetIndex(activeSetIndex + 1);
   };
 
   const removeSet = (i: number) => {
-    const next = sets.filter((_, idx) => idx !== i);
-    commitSets(next);
-    setActiveSetIndex(next.length === 0 ? null : Math.min(i, next.length - 1));
+    commitSets(sets.filter((_, idx) => idx !== i));
   };
 
-  const updateActiveSet = (patch: Partial<ParsedSetEntry>) => {
-    if (activeSetIndex === null) return;
-    commitSets(sets.map((s, i) => (i === activeSetIndex ? { ...s, ...patch } : s)));
+  const updateSet = (i: number, patch: Partial<ParsedSetEntry>) => {
+    commitSets(sets.map((s, idx) => (idx === i ? { ...s, ...patch } : s)));
   };
 
-  // 텍스트 직접 입력 — 자유 텍스트를 그대로 파싱해 저장하되, 칩 모드로 되돌아가도
+  // 텍스트 직접 입력 — 자유 텍스트를 그대로 파싱해 저장하되, 세트 행 모드로 되돌아가도
   // 같은 세트 배열을 그대로 보여줄 수 있게 sets 상태도 함께 갱신한다
   const handleQuickSpecChange = (value: string) => {
     setQuickSpecText(value);
@@ -207,11 +198,9 @@ function ProgramRow({
     if (parsedSets.length > 0) {
       const summary = formatSetSequenceSummary(parsedSets);
       if (summary) setQuickSpecText(summary);
-      setActiveSetIndex(parsedSets.length > 0 ? 0 : null);
     }
   };
 
-  const activeSet = activeSetIndex !== null ? sets[activeSetIndex] : undefined;
   const nameSuggestions = recentExerciseNames.filter((n) => n !== row.name).slice(0, 6);
 
   return (
@@ -287,99 +276,73 @@ function ProgramRow({
           />
         ) : (
           <>
-            <div className="flex flex-wrap gap-1.5">
-              {sets.map((s, i) => (
-                <button
-                  key={i}
-                  type="button"
-                  onClick={() => setActiveSetIndex(i)}
-                  className="tap-haptic flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-cond font-bold tabular-nums"
-                  style={
-                    i === activeSetIndex
-                      ? { background: "rgba(47,209,114,0.15)", color: "#2FD172", border: "1px solid rgba(47,209,114,0.4)" }
-                      : { background: "rgba(255,255,255,0.05)", color: "var(--ink-2)", border: "1px solid transparent" }
-                  }
-                >
-                  {i + 1}세트 {s.weightKg != null ? `${s.weightKg}kg` : "-"} × {s.reps != null ? s.reps : "-"}
-                </button>
-              ))}
-              <button
-                type="button"
-                onClick={addSet}
-                className="tap-haptic flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-cond font-bold"
-                style={{ background: "rgba(255,255,255,0.05)", color: "#2FD172", border: "1px dashed rgba(47,209,114,0.35)" }}
-              >
-                + 세트 추가
-              </button>
-            </div>
-
-            {activeSet && (
-              <div className="rounded-lg p-2.5 flex flex-col gap-2" style={{ background: "rgba(255,255,255,0.03)" }}>
-                {/* 무게 스텝퍼 */}
-                <div className="flex items-center gap-2">
-                  <span className="text-[10px] font-cond text-ink-4 w-8 shrink-0">무게</span>
-                  <div className="flex items-center gap-1 flex-1">
-                    {WEIGHT_STEPS.slice(0, 2).map((d) => (
-                      <StepBtn key={d} label={`${d}`} onClick={() => updateActiveSet({ weightKg: clampWeight((activeSet.weightKg ?? 0) + d) })} />
-                    ))}
-                    <span className="flex-1 text-center font-mono-num font-bold text-sm tabular-nums text-ink-0">
-                      {activeSet.weightKg ?? 0}kg
+            {sets.length === 0 ? (
+              <p className="text-[11px] font-cond text-ink-4 py-1">세트를 추가해 기록을 시작하세요</p>
+            ) : (
+              <div className="flex flex-col gap-1.5">
+                {sets.map((s, i) => (
+                  <div key={i} className="flex items-center gap-1.5">
+                    <span className="text-[11px] font-cond font-bold text-ink-3 tabular-nums w-5 shrink-0 text-center">
+                      {i + 1}
                     </span>
-                    {WEIGHT_STEPS.slice(2).map((d) => (
-                      <StepBtn key={d} label={`+${d}`} onClick={() => updateActiveSet({ weightKg: clampWeight((activeSet.weightKg ?? 0) + d) })} />
-                    ))}
+                    {/* 무게 — 탭 한 번에 2.5kg 단위로 조정, 숫자를 직접 눌러 입력도 가능 */}
+                    <div className="flex items-center rounded-lg overflow-hidden shrink-0" style={{ background: "rgba(255,255,255,0.05)" }}>
+                      <StepBtn icon={<Minus size={12} />} onClick={() => updateSet(i, { weightKg: clampWeight((s.weightKg ?? 0) - WEIGHT_STEP) })} />
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        value={s.weightKg ?? ""}
+                        onChange={(e) => updateSet(i, { weightKg: e.target.value === "" ? null : Number(e.target.value) })}
+                        placeholder="0"
+                        className="w-11 text-center bg-transparent font-mono-num font-bold text-sm tabular-nums text-ink-0"
+                        style={{ border: "none", outline: "none" }}
+                      />
+                      <span className="text-[10px] font-cond text-ink-4 pr-2 shrink-0">kg</span>
+                      <StepBtn icon={<Plus size={12} />} onClick={() => updateSet(i, { weightKg: clampWeight((s.weightKg ?? 0) + WEIGHT_STEP) })} />
+                    </div>
+                    {/* 횟수 — 탭 한 번에 1회 단위로 조정 */}
+                    <div className="flex items-center rounded-lg overflow-hidden shrink-0" style={{ background: "rgba(255,255,255,0.05)" }}>
+                      <StepBtn icon={<Minus size={12} />} onClick={() => updateSet(i, { reps: Math.max(0, (s.reps ?? 0) - 1) })} />
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        value={s.reps ?? ""}
+                        onChange={(e) => updateSet(i, { reps: e.target.value === "" ? null : Number(e.target.value) })}
+                        placeholder="0"
+                        className="w-9 text-center bg-transparent font-mono-num font-bold text-sm tabular-nums text-ink-0"
+                        style={{ border: "none", outline: "none" }}
+                      />
+                      <span className="text-[10px] font-cond text-ink-4 pr-2 shrink-0">회</span>
+                      <StepBtn icon={<Plus size={12} />} onClick={() => updateSet(i, { reps: (s.reps ?? 0) + 1 })} />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => duplicateSet(i)}
+                      aria-label="세트 복제"
+                      className="tap-haptic shrink-0 ml-auto p-1.5 text-ink-3"
+                    >
+                      <Copy size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => removeSet(i)}
+                      aria-label="세트 삭제"
+                      className="tap-haptic shrink-0 p-1.5 text-ink-3 hover:text-danger"
+                    >
+                      <Trash2 size={14} />
+                    </button>
                   </div>
-                </div>
-
-                {/* 횟수 스텝퍼 + 퀵 칩 */}
-                <div className="flex items-center gap-2">
-                  <span className="text-[10px] font-cond text-ink-4 w-8 shrink-0">횟수</span>
-                  <div className="flex items-center gap-1">
-                    <StepBtn label="-" onClick={() => updateActiveSet({ reps: Math.max(0, (activeSet.reps ?? 0) - 1) })} />
-                    <span className="w-10 text-center font-mono-num font-bold text-sm tabular-nums text-ink-0">
-                      {activeSet.reps ?? 0}
-                    </span>
-                    <StepBtn label="+" onClick={() => updateActiveSet({ reps: (activeSet.reps ?? 0) + 1 })} />
-                  </div>
-                  <div className="flex items-center gap-1 flex-1 justify-end">
-                    {REPS_PRESETS.map((n) => (
-                      <button
-                        key={n}
-                        type="button"
-                        onClick={() => updateActiveSet({ reps: n })}
-                        className="rounded-md text-[10px] font-cond font-bold tabular-nums px-1.5 py-1"
-                        style={
-                          activeSet.reps === n
-                            ? { background: "rgba(47,209,114,0.15)", color: "#2FD172" }
-                            : { background: "rgba(255,255,255,0.05)", color: "var(--ink-3)" }
-                        }
-                      >
-                        {n}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 pt-0.5">
-                  <button
-                    type="button"
-                    onClick={duplicateActiveSet}
-                    className="tap-haptic flex-1 text-[11px] font-cond font-bold text-ink-2 rounded-lg py-1.5"
-                    style={{ background: "rgba(255,255,255,0.05)" }}
-                  >
-                    직전 세트 복제
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => removeSet(activeSetIndex as number)}
-                    className="tap-haptic flex-1 text-[11px] font-cond font-bold text-danger rounded-lg py-1.5"
-                    style={{ background: "rgba(255,59,59,0.08)" }}
-                  >
-                    세트 삭제
-                  </button>
-                </div>
+                ))}
               </div>
             )}
+            <button
+              type="button"
+              onClick={addSet}
+              className="tap-haptic flex items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-cond font-bold"
+              style={{ background: "rgba(255,255,255,0.05)", color: "#2FD172", border: "1px dashed rgba(47,209,114,0.35)" }}
+            >
+              <Plus size={12} /> 세트 추가
+            </button>
           </>
         )}
       </div>
