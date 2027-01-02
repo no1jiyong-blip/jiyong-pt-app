@@ -823,11 +823,16 @@ function AddMemberModal({
       className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/85 backdrop-blur-sm"
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
-      <div className="w-full md:max-w-md max-h-[92vh] overflow-y-auto overflow-x-hidden bg-pt-3 anim-fade-slide flex flex-col gap-4 p-7 safe-pb box-border border border-white/10 rounded-3xl">
-        <h3 className="font-display text-2xl text-ink-0 tracking-wider leading-none">
-          새 회원 등록
-        </h3>
+      {/* 셸은 높이만 고정(max-h-[90dvh])하고 스크롤은 본문에만 줘서, 키보드가 뜨거나
+          내용이 길어져도 헤더·CTA가 찌그러지거나 잘리지 않게 분리 */}
+      <div className="w-full md:max-w-md max-h-[90dvh] flex flex-col overflow-hidden bg-pt-3 anim-fade-slide box-border border border-white/10 rounded-3xl">
+        <div className="shrink-0 px-7 pt-7 pb-3">
+          <h3 className="font-display text-2xl text-ink-0 tracking-wider leading-none">
+            새 회원 등록
+          </h3>
+        </div>
 
+        <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-7 pb-4 space-y-4">
         <Input
           placeholder="이름 *"
           value={name}
@@ -1030,8 +1035,9 @@ function AddMemberModal({
             {error}
           </div>
         )}
+        </div>
 
-        <div className="grid grid-cols-2 gap-3 pt-2">
+        <div className="shrink-0 grid grid-cols-2 gap-3 px-7 pt-3 pb-7 safe-pb">
           <button onClick={save} disabled={saving} className={modalCtaClass(saving)}>
             {saving ? "등록 중..." : "등록"}
           </button>
