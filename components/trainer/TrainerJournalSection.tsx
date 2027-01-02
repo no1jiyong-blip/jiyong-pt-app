@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { supabase } from "@/lib/supabase";
-import type { Member, Session, ExerciseRecord } from "@/lib/types";
+import type { Member, Session, ExerciseRecord, PersonalLog } from "@/lib/types";
 import { buildSessionNumberMap } from "@/lib/sessionStatus";
 import { getTodayISO, addDaysISO } from "@/lib/utils";
 import { modalSegmentClass } from "@/lib/uiPresets";
@@ -28,6 +28,9 @@ export function TrainerJournalSection({
 }: Props) {
   const [recordsBySession, setRecordsBySession] = useState<Record<string, ExerciseRecord[]>>({});
   const [loadingRecords, setLoadingRecords] = useState(false);
+  // 선택 회원의 자율 개인운동 기록(personal_logs) — 개인 운동통계 캘린더·선택 날짜
+  // 카드에서 PT 수업 일지와 합산해 보여주기 위해 별도로 조회
+  const [personalLogs, setPersonalLogs] = useState<PersonalLog[]>([]);
   // null = 모달 닫힘. "저장"을 누르기 전까지는 draft 모드에서 DB에 아무 것도 생성되지 않는다
   const [modalMode, setModalMode] = useState<LiveRecordModalMode | null>(null);
 
@@ -59,6 +62,15 @@ export function TrainerJournalSection({
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedMemberId, sessions]);
+
+  useEffect(() => {
+    if (!selectedMemberId) { setPersonalLogs([]); return; }
+    (async () => {
+      const { data } = await supabase
+        .from("personal_logs").select("*").eq("member_id", selectedMemberId).order("log_date", { ascending: false });
+      setPersonalLogs((data ?? []) as PersonalLog[]);
+    })();
+  }, [selectedMemberId]);
 
   useEffect(() => {
     if (!focusSessionId) return;
@@ -115,6 +127,7 @@ export function TrainerJournalSection({
           member={selectedMember}
           sessions={memberSessions}
           recordsBySession={recordsBySession}
+          personalLogs={personalLogs}
           sessionNumberMap={sessionNumberMap}
           onCreateNew={openDraft}
           onEditSession={(s) => setModalMode({ type: "edit", session: s })}
@@ -160,11 +173,12 @@ export function TrainerJournalSection({
    보이게 한다. 자율 운동(personalLogs)은 숙제/모니터링 배제 방향에 맞춰
    집계에서 제외하고 PT 기록(exercise_records)만 사용한다. */
 function MemberStatsSummary({
-  member, sessions, recordsBySession, sessionNumberMap, onCreateNew, onEditSession,
+  member, sessions, recordsBySession, personalLogs, sessionNumberMap, onCreateNew, onEditSession,
 }: {
   member: Member;
   sessions: Session[];
   recordsBySession: Record<string, ExerciseRecord[]>;
+  personalLogs: PersonalLog[];
   sessionNumberMap: Record<string, number>;
   onCreateNew: (forDate?: string) => void;
   onEditSession: (session: Session) => void;
@@ -201,10 +215,17 @@ function MemberStatsSummary({
   const daysElapsedInMonth = isCurrentMonth ? new Date().getDate() : new Date(year, month + 1, 0).getDate();
   const monthWeeklyPace = (monthCompletedCount / (daysElapsedInMonth / 7)).toFixed(1);
 
-  // 선택한 날짜의 운동 기록 — 같은 날짜에 잡힌 세션(없으면 null)과 그 세션의 종목 기록
+  // 선택한 날짜의 운동 기록 — 같은 날짜에 잡힌 세션(없으면 null)과 그 세션의 종목 기록,
+  // 그리고 같은 날짜의 자율 개인운동 기록(PT 세션 유무와 무관하게 별도로 존재 가능)
   const selectedSession = sessions.find((s) => s.date === selectedDate) ?? null;
   const selectedRecords = selectedSession ? recordsBySession[selectedSession.id] ?? [] : [];
   const selectedSessionNumber = selectedSession ? sessionNumberMap[selectedSession.id] : undefined;
+  const selectedPersonalLogs = useMemo(
+    () => personalLogs.filter((p) => p.log_date === selectedDate),
+    [personalLogs, selectedDate]
+  );
+  // 캘린더 도트 구분용 — PT 수업 없이 개인운동만 기록된 날짜 집합(PT 완료일과는 별도 마커로 표시)
+  const personalLogDates = useMemo(() => new Set(personalLogs.map((p) => p.log_date)), [personalLogs]);
 
   return (
     <section className="flex flex-col gap-2">
@@ -258,6 +279,7 @@ function MemberStatsSummary({
 
           <MiniJournalCalendar
             sessions={sessions}
+            personalLogDates={personalLogDates}
             current={current}
             onNavigate={setCurrent}
             selectedDate={selectedDate}
@@ -268,6 +290,7 @@ function MemberStatsSummary({
             dateISO={selectedDate}
             session={selectedSession}
             records={selectedRecords}
+            personalLogs={selectedPersonalLogs}
             sessionNumber={selectedSessionNumber}
             onCreateNew={() => onCreateNew(selectedDate)}
             onEditSession={() => selectedSession && onEditSession(selectedSession)}
@@ -295,17 +318,20 @@ function MiniStatCard({ label, value, accent = false }: { label: string; value: 
 
 /* 같은 exercise_name으로 여러 세트가 서로 다른 중량/횟수로 기록된 경우
    "60kg 12회 · 80kg 10회"처럼 나열하고, 한 종목에 기록이 하나뿐이면
-   "40kg 12회 · 4세트"처럼 세트 수까지 붙여 보여준다 */
-function groupRecordsForDisplay(records: ExerciseRecord[]): { name: string; line: string }[] {
+   "40kg 12회 · 4세트"처럼 세트 수까지 붙여 보여준다. PT 종목 기록(ExerciseRecord)과
+   자율 개인운동 기록(PersonalLog)이 공통으로 가진 필드만 써서 두 타입 모두에 재사용 */
+function groupRecordsForDisplay(
+  records: { exercise_name: string; weight: number | null; reps: number | null; sets: number | null }[]
+): { name: string; line: string }[] {
   const order: string[] = [];
-  const byName = new Map<string, ExerciseRecord[]>();
+  const byName = new Map<string, typeof records>();
   records.forEach((r) => {
     if (!byName.has(r.exercise_name)) { byName.set(r.exercise_name, []); order.push(r.exercise_name); }
     byName.get(r.exercise_name)!.push(r);
   });
   return order.map((name) => {
     const recs = byName.get(name)!;
-    const weightReps = (r: ExerciseRecord) => {
+    const weightReps = (r: (typeof records)[number]) => {
       const parts: string[] = [];
       if (r.weight != null) parts.push(`${r.weight}kg`);
       if (r.reps != null) parts.push(`${r.reps}회`);
@@ -330,45 +356,65 @@ function formatMonthDayWeekday(iso: string): string {
   return `${pad(m)}월 ${pad(d)}일 (${weekdays[dt.getDay()]})`;
 }
 
-/* 캘린더에서 선택한 날짜의 운동 기록 — 그 날짜에 잡힌 세션이 있으면 종목·세트를,
-   없으면 "이날은 운동 기록이 없어요" 안내와 새 운동일지 작성 버튼을 보여준다 */
+/* 캘린더에서 선택한 날짜의 운동 기록 — PT 세션 종목·세트와 자율 개인운동 기록을
+   각각 "PT N회차"/"개인운동" 배지로 구분해 함께 보여준다. 둘 다 없으면 "이날은
+   운동 기록이 없어요" 안내와 새 운동일지 작성 버튼(PT 전용, 개인운동은 회원 본인만
+   기록 가능하므로 트레이너 화면에서 대신 작성하지 않는다)을 보여준다 */
 function SelectedDateJournalCard({
-  dateISO, session, records, sessionNumber, onCreateNew, onEditSession,
+  dateISO, session, records, personalLogs, sessionNumber, onCreateNew, onEditSession,
 }: {
   dateISO: string;
   session: Session | null;
   records: ExerciseRecord[];
+  personalLogs: PersonalLog[];
   sessionNumber: number | undefined;
   onCreateNew: () => void;
   onEditSession: () => void;
 }) {
   const grouped = useMemo(() => groupRecordsForDisplay(records), [records]);
+  const personalGrouped = useMemo(() => groupRecordsForDisplay(personalLogs), [personalLogs]);
+  const hasAnyRecord = session !== null || personalLogs.length > 0;
 
   return (
-    <div className="rounded-xl p-3 flex flex-col gap-2" style={{ background: "rgba(255,255,255,0.04)" }}>
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-cond font-bold text-ink-0 leading-none">{formatMonthDayWeekday(dateISO)} 운동 기록</span>
-        {session && (
-          <span className="shrink-0 text-[10px] font-cond font-bold px-1.5 py-0.5 rounded leading-none" style={{ background: "rgba(255,255,255,0.06)", color: "var(--ink-3)" }}>
+    <div className="rounded-xl p-3 flex flex-col gap-3" style={{ background: "rgba(255,255,255,0.04)" }}>
+      <span className="text-xs font-cond font-bold text-ink-0 leading-none">{formatMonthDayWeekday(dateISO)} 운동 기록</span>
+
+      {!hasAnyRecord && (
+        <p className="text-xs font-cond text-ink-4">이날은 운동 기록이 없어요</p>
+      )}
+
+      {session && (
+        <div className="flex flex-col gap-1.5">
+          <span className="w-fit shrink-0 text-[10px] font-cond font-bold px-1.5 py-0.5 rounded leading-none" style={{ background: "rgba(255,255,255,0.06)", color: "var(--ink-3)" }}>
             {sessionNumber ? `PT ${sessionNumber}회차` : "PT 수업"}
           </span>
-        )}
-      </div>
+          {grouped.length > 0 ? (
+            <div className="flex flex-col gap-1">
+              {grouped.map((g) => (
+                <p key={g.name} className="text-xs font-cond text-neutral-300 leading-relaxed">
+                  <b className="text-ink-1">{g.name}</b> {g.line}
+                </p>
+              ))}
+            </div>
+          ) : (
+            <p className="text-xs font-cond text-ink-4">아직 입력된 종목이 없어요</p>
+          )}
+        </div>
+      )}
 
-      {session ? (
-        grouped.length > 0 ? (
+      {personalGrouped.length > 0 && (
+        <div className="flex flex-col gap-1.5">
+          <span className="w-fit shrink-0 text-[10px] font-cond font-bold px-1.5 py-0.5 rounded leading-none" style={{ background: "rgba(91,168,255,0.12)", color: "#5BA8FF" }}>
+            개인운동
+          </span>
           <div className="flex flex-col gap-1">
-            {grouped.map((g) => (
+            {personalGrouped.map((g) => (
               <p key={g.name} className="text-xs font-cond text-neutral-300 leading-relaxed">
                 <b className="text-ink-1">{g.name}</b> {g.line}
               </p>
             ))}
           </div>
-        ) : (
-          <p className="text-xs font-cond text-ink-4">아직 입력된 종목이 없어요</p>
-        )
-      ) : (
-        <p className="text-xs font-cond text-ink-4">이날은 운동 기록이 없어요</p>
+        </div>
       )}
 
       <div className="flex justify-end pt-0.5">
@@ -402,9 +448,10 @@ function SelectedDateJournalCard({
    다른 색 점, 오늘 날짜엔 미세한 링으로만 구분하는 미니멀 월간 캘린더.
    요일 라벨은 흐리게 낮춰 날짜 숫자가 먼저 읽히게 한다 */
 function MiniJournalCalendar({
-  sessions, current, onNavigate, selectedDate, onSelectDate,
+  sessions, personalLogDates, current, onNavigate, selectedDate, onSelectDate,
 }: {
   sessions: Session[];
+  personalLogDates: Set<string>;
   current: Date;
   onNavigate: (d: Date) => void;
   selectedDate: string;
@@ -467,6 +514,11 @@ function MiniJournalCalendar({
           const iso = toISO(day);
           const done = completedDates.has(iso);
           const cancelledDay = !done && cancelledDates.has(iso);
+          const hasPersonalLog = personalLogDates.has(iso);
+          // 점 색 우선순위: PT 완료(에메랄드) > 결석·취소(레드) > 개인운동만 있는 날(차분한 보조 톤)
+          const dotColor = done ? "#2FD172" : cancelledDay ? "var(--danger)" : hasPersonalLog ? "rgba(91,168,255,0.8)" : "transparent";
+          // PT 완료와 개인운동이 같은 날 겹치면 날짜 원에 옅은 링을 더해 "추가 기록 있음"을 표시
+          const hasExtraActivity = done && hasPersonalLog;
           const isSelected = iso === selectedDate;
           return (
             <button
@@ -480,7 +532,12 @@ function MiniJournalCalendar({
                 style={
                   isSelected
                     ? { width: 28, height: 28, background: "#169C53", color: "#fff", fontSize: 12 }
-                    : { width: 28, height: 28, fontSize: 11 }
+                    : {
+                        width: 28,
+                        height: 28,
+                        fontSize: 11,
+                        boxShadow: hasExtraActivity ? "0 0 0 1px rgba(91,168,255,0.5)" : undefined,
+                      }
                 }
               >
                 {day}
@@ -491,7 +548,7 @@ function MiniJournalCalendar({
                   width: 4,
                   height: 4,
                   marginTop: 2,
-                  background: done ? "#2FD172" : cancelledDay ? "var(--danger)" : "transparent",
+                  background: dotColor,
                 }}
               />
             </button>

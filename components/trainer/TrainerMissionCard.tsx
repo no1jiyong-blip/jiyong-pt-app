@@ -287,6 +287,31 @@ export function TrainerMissionCard({ memberId }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [memberId, viewedWeekStart]);
 
+  // 회원이 자기 MISSION 탭/홈 화면에서 완료 체크를 토글해도, 이 카드가 열려 있는 동안
+  // 별도 리얼타임 구독 없이 polling으로 N/M 완료 카운트를 최신 상태로 맞춘다
+  // (app/member/page.tsx의 refresh 폴링과 동일한 패턴) — 진행 중인 입력 폼을
+  // 건드리지 않도록 로딩 스피너 없이 조용히 다시 조회만 한다
+  useEffect(() => {
+    const silentReload = async () => {
+      const { data } = await supabase
+        .from("homework")
+        .select("*")
+        .eq("member_id", memberId)
+        .in("week_start", [viewedWeekStart, prevWeekStart])
+        .order("created_at", { ascending: true });
+      setHomework((data ?? []) as Homework[]);
+    };
+    const onVisible = () => { if (document.visibilityState === "visible") silentReload(); };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+    const interval = setInterval(silentReload, 30000);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+      clearInterval(interval);
+    };
+  }, [memberId, viewedWeekStart, prevWeekStart]);
+
   const currentItems = useMemo(() => homework.filter((h) => h.week_start === viewedWeekStart), [homework, viewedWeekStart]);
   const prevItems = useMemo(() => homework.filter((h) => h.week_start === prevWeekStart), [homework, prevWeekStart]);
   const completedCount = currentItems.filter((h) => h.is_completed).length;
