@@ -17,8 +17,9 @@ import type { Member, Session } from "@/lib/types";
 import { formatKoreanDateWithWeekday, isSessionDateTimeInFuture, isActuallyCompletedSession } from "@/lib/memberSession";
 import { isSessionConsumingQuota } from "@/lib/sessionQuota";
 import { useTactilePress } from "@/lib/tactileFeedback";
-import { Input } from "@/components/ui/input";
 import { ScheduleDetailModal, type ScheduleSessionItem } from "@/components/trainer/ScheduleDetailModal";
+import { CompactDatePicker, CompactTimePicker } from "@/components/trainer/CompactDateTimePicker";
+import { modalCtaClass, modalCancelClass } from "@/lib/uiPresets";
 
 interface Props {
   member: Member;
@@ -310,36 +311,17 @@ export function RosterCard({
 
       {showReschedule && (
         <div className="px-4 pb-4 flex flex-col gap-3 anim-fade-slide" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+          {/* 큰 네이티브 date/time 인풋 대신 컴팩트 칩 + 팝오버로 — 텍스트 겹침과
+              연두색 포커스 테두리 없이 날짜/시간을 바로 고를 수 있다 */}
           <div className="grid grid-cols-2 gap-2.5 pt-3">
-            <Input
-              type="date"
-              value={newDate}
-              onChange={(e) => setNewDate(e.target.value)}
-              className="pt-input-slim w-full"
-              style={{ minHeight: 0, height: 40, borderRadius: 10, border: "none", background: "var(--pt-4)", padding: "0 12px", lineHeight: "40px", colorScheme: "dark" }}
-            />
-            <Input
-              type="time"
-              value={newTime}
-              onChange={(e) => setNewTime(e.target.value)}
-              className="pt-input-slim w-full"
-              style={{ minHeight: 0, height: 40, borderRadius: 10, border: "none", background: "var(--pt-4)", padding: "0 12px", lineHeight: "40px", colorScheme: "dark" }}
-            />
+            <CompactDatePicker date={newDate} onChange={setNewDate} />
+            <CompactTimePicker time={newTime} onChange={setNewTime} />
           </div>
           <div className="grid grid-cols-2 gap-2.5">
-            <button
-              onClick={reschedule}
-              disabled={busy !== null}
-              className="tap-haptic font-cond font-bold text-sm"
-              style={{ minHeight: 44, borderRadius: 10, background: "var(--pt-5)", color: "var(--volt)" }}
-            >
+            <button onClick={reschedule} disabled={busy !== null} className={modalCtaClass(busy !== null)}>
               저장
             </button>
-            <button
-              onClick={() => setShowReschedule(false)}
-              className="btn-ghost"
-              style={{ minHeight: 44 }}
-            >
+            <button onClick={() => setShowReschedule(false)} className={modalCancelClass()}>
               취소
             </button>
           </div>

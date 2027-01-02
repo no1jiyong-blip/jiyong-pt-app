@@ -76,50 +76,50 @@ export function ScheduleDetailModal({ session, onClose, onOpenJournal }: Schedul
         style={{ border: "1px solid rgba(255,255,255,0.1)" }}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* 상단 날짜 + 닫기 버튼 */}
-        <div className="flex items-center justify-between">
-          <span className="text-[13px] font-cond font-semibold text-ink-3 tabular-nums leading-none">
-            {session.dateLabel}
-          </span>
+        {/* 닫기 버튼 — 위계상 가장 눈에 덜 띄는 위치로 오른쪽 상단에만 */}
+        <div className="flex items-start justify-between">
+          {/* 메인 타이틀 + 상태 뱃지가 먼저, 날짜는 그 아래 보조 메타로 — 토스식 정보 위계 */}
+          <div className="flex flex-col gap-1.5 min-w-0">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <h2
+                id="schedule-modal-title"
+                className="font-display text-2xl text-ink-0 tracking-wider leading-none tabular-nums"
+              >
+                {session.focusPart} · Session {session.sessionNumber}
+              </h2>
+              {isCompleted ? (
+                <span
+                  className="inline-flex shrink-0 items-center rounded-full px-2.5 py-1 text-[11px] font-cond font-bold leading-none"
+                  style={{ background: "rgba(211,255,82,0.15)", color: "var(--volt)" }}
+                >
+                  완료
+                </span>
+              ) : (
+                <span
+                  className="inline-flex shrink-0 items-center rounded-full px-2.5 py-1 text-[11px] font-cond font-bold leading-none"
+                  style={{ background: "rgba(68,136,255,0.12)", color: "var(--info)" }}
+                >
+                  예정
+                </span>
+              )}
+            </div>
+            <span className="text-[13px] font-cond font-semibold text-ink-3 tabular-nums leading-none">
+              {session.dateLabel}
+            </span>
+          </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="일정 상세 닫기"
-            className="tap-haptic flex h-8 w-8 items-center justify-center rounded-full text-ink-3 transition-colors hover:bg-white/10 hover:text-ink-0"
+            className="tap-haptic shrink-0 flex h-8 w-8 items-center justify-center rounded-full text-ink-3 transition-colors hover:bg-white/10 hover:text-ink-0"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        {/* 메인 타이틀 + 상태 뱃지 */}
-        <div className="flex items-center gap-2.5 -mt-2">
-          <h2
-            id="schedule-modal-title"
-            className="font-display text-2xl text-ink-0 tracking-wider leading-none tabular-nums"
-          >
-            {session.focusPart} · Session {session.sessionNumber}
-          </h2>
-
-          {isCompleted ? (
-            <span
-              className="inline-flex shrink-0 items-center rounded-full px-2.5 py-1 text-[11px] font-cond font-bold leading-none"
-              style={{ background: "rgba(211,255,82,0.15)", color: "var(--volt)" }}
-            >
-              완료
-            </span>
-          ) : (
-            <span
-              className="inline-flex shrink-0 items-center rounded-full px-2.5 py-1 text-[11px] font-cond font-bold leading-none"
-              style={{ background: "rgba(68,136,255,0.12)", color: "var(--info)" }}
-            >
-              예정
-            </span>
-          )}
-        </div>
-
-        {/* 종목 리스트 영역 (구분선 없이 여백과 인덱스로 정리) */}
-        <div className="flex flex-col gap-2.5">
-          <div className="flex items-center justify-between">
+        {/* 종목 리스트 — 라벨·개수·목록을 하나의 카드로 묶어, 0개일 때도 단일 행 카드로 자연스럽게 보인다 */}
+        <div className="rounded-xl bg-pt-2 overflow-hidden divide-y divide-white/[0.06]">
+          <div className="flex items-center justify-between px-4 py-2.5">
             <span className="text-[13px] font-cond font-semibold text-ink-2">
               {isCompleted ? "수행 종목" : "예정 종목"}
             </span>
@@ -128,34 +128,38 @@ export function ScheduleDetailModal({ session, onClose, onOpenJournal }: Schedul
             </span>
           </div>
 
-          <ul className="rounded-xl bg-pt-2 px-4 divide-y divide-white/[0.06]">
-            {session.exercises.map((exercise, index) => (
-              <li
-                key={`${exercise}-${index}`}
-                className="flex items-center gap-3 py-2.5 text-sm font-cond font-semibold leading-tight text-ink-1"
-              >
-                <span className="w-4 shrink-0 text-xs font-cond font-bold text-ink-4 tabular-nums">
-                  {index + 1}
-                </span>
-                <span className="truncate">{exercise}</span>
-              </li>
-            ))}
-          </ul>
+          {session.exercises.map((exercise, index) => (
+            <div
+              key={`${exercise}-${index}`}
+              className="flex items-center gap-3 px-4 py-2.5 text-sm font-cond font-semibold leading-tight text-ink-1"
+            >
+              <span className="w-4 shrink-0 text-xs font-cond font-bold text-ink-4 tabular-nums">
+                {index + 1}
+              </span>
+              <span className="truncate">{exercise}</span>
+            </div>
+          ))}
         </div>
 
-        {/* 운동일지 작성 / 수정 연동 CTA */}
-        <button
-          type="button"
-          onClick={handleJournalAction}
-          className="tap-haptic w-full rounded-xl py-3.5 text-sm font-cond font-bold transition-colors active:scale-[0.99]"
-          style={
-            isCompleted
-              ? { background: "var(--pt-4)", color: "var(--ink-1)" }
-              : { background: "var(--pt-5)", color: "var(--volt)" }
-          }
-        >
-          {isCompleted ? "운동 일지 수정하기" : "운동 일지 작성하기"}
-        </button>
+        {/* 운동일지 작성 / 수정 연동 CTA — 새로 작성할 때는 에메랄드 그린 그라데이션으로 확정 액션임을 분명히 함 */}
+        {isCompleted ? (
+          <button
+            type="button"
+            onClick={handleJournalAction}
+            className="tap-haptic w-full rounded-2xl h-[50px] text-sm font-semibold transition-colors active:scale-[0.99]"
+            style={{ background: "var(--pt-4)", color: "var(--ink-1)" }}
+          >
+            운동 일지 수정하기
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={handleJournalAction}
+            className="tap-haptic w-full h-[50px] rounded-2xl font-semibold text-sm text-white bg-gradient-to-b from-[#2FD172] to-[#169C53] transition-colors active:scale-[0.99]"
+          >
+            운동 일지 작성하기
+          </button>
+        )}
       </div>
     </div>
   );
